@@ -31,6 +31,8 @@ What was decided while building the NERV screensaver, and why. Newest decisions 
   - The footage shows monitors filmed at an angle.
   - A WebGL camera (homography) frames scenes at fixed angles.
   - The user asked twice that it **never pans or zooms during a shot**, and that framing **stays wide**, so most of the panel is visible and the bezel shows on the far side.
+  - **Steeper angles** (owner's request, 2026-12-10): the steepest shots went from about 24–35° to about 52–57°. The ranges still start shallow, so every shot is a fixed angle somewhere in between. At the steep end, 82–90 % of the panel is still in shot (`docs/VISUALS.md` → Camera).
+- **696, not 666** (owner's request, 2026-12-10): the PROTECT screens (`protect`, `magihex`) read 696 where the footage reads 666. That covers the label, the banner and the glyph fields. In `protect`, the glyph field's lower half is turned upright, because 696 upside down would read 969.
 
 ## 3. NERV logo
 
@@ -132,9 +134,13 @@ Three generations:
 - **Request (2026-12-10):** use the sound effects in the reference videos instead of the generated ones, from every video except v4 (Interfaces of NGE, upscaled).
 - **What the footage is:** v1–v3 are fan-made sound redesigns. Each shot carries its own designed sound, cut with the picture, and there is no music under it.
 - **Decision:**
-  - One cue per catalogued shot, played as the scene that draws the shot comes on, and the last scene's sound is cut with the picture, as in the videos.
-  - The scenes' existing sfx() events play cues of a matching category (alarm, error, stamp, glitch, collapse, data, power, signal), preferring the scene's own.
-  - Scenes with no shot in v1–v3 (title, seele, yashima …) get only the category stand-ins.
+  - One cue per catalogued shot. The last scene's sound is cut with the picture, as in the videos.
+  - The scenes' existing sfx() events play cues of a matching category (alarm, error, stamp, glitch, collapse, data, power, signal).
+- **Correction, the same day:** the owner heard sub-second snippets and asked for the sound to cover the entire scene.
+  - **Cause:** a shot in the videos lasts 0.5–2.4 s, but our scenes run 6–13 s. On top of that, the scene's cue was the oldest voice, so it was the first stopped once more than six sounds played.
+  - **Now:** each scene plays a **bed**, its own cues joined and looped seamlessly until the next scene comes on. The bed is exempt from the voice limit.
+  - **Scenes with no shot in v1–v3** borrow the beds of the most similar screens, apart from title, SEELE and Instrumentality, which stay with the music. The monitor wall gets a quiet bed of data cues.
+  - **Events:** an event whose category the bed already holds plays nothing extra, because the bed carries it.
 - **Licensing:** the cues are someone else's work. They live in the git-ignored `sfx/`, are never committed or published, and the hosted copy keeps the synthesized effects. The repo holds only the cut list and the tool (`tools/sfx/`).
 - **Earlier sound brief:** "mechanical 1990s, nothing tonal" (§5) now describes only the fallback set. The videos' cues include tonal alarms and data chirps; the owner asked for them by name.
 - **Hard cuts:** the audit for missing screens found single white frames and short black lead-ins between shots (v4-S23b–S26, v4-S19 → S20a, v4-S20b). `go()` now makes 10 % of screen changes a one-frame white flash, and another 15 % of changes away from a full-screen scene about three black frames. These cuts play no glitch sound, so the next scene's cue starts on the cut.

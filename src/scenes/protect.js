@@ -5,11 +5,11 @@ import { FR, banner } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
-// v1-S31 / v2-S18 / v3-S22 / v4-S48: DANANG TYPE-B DEFENSE SCREEN / PROTECT NO. 666. Nothing rotates. The picture
-// holds, then once a second a dark ripple crosses the mint "666" field from left to right by sector groups, and
-// the two counters blank their last two digits for one anime frame and step by one (223,231 → 230 …,
-// 000,007 → 008 …). Inner rings shade olive at the top to red at the bottom; a static three-armed trefoil sits on
-// top.
+// v1-S31 / v2-S18 / v3-S22 / v4-S48: DANANG TYPE-B DEFENSE SCREEN / PROTECT NO. 666 in the footage; ours reads 696
+// (owner's request, 2026-12-10). Nothing rotates. The picture holds, then once a second a dark ripple crosses the
+// mint "696" field from left to right by sector groups, and the two counters blank their last two digits for one
+// anime frame and step by one (223,231 → 230 …, 000,007 → 008 …). Inner rings shade olive at the top to red at the
+// bottom; a static three-armed trefoil sits on top.
 const OR = '#ff8a1a',
   MINT = '#5ce8a0',
   ARMS = [
@@ -36,7 +36,8 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
       rmax = Math.hypot(W / 2 + 20, H / 2 + 20) / u + BW;
     return { u, cx, cy, rmax, nb: Math.ceil((rmax - B0) / BW) };
   }
-  // the mint "666" field, pre-rendered once: glyphs laid along two lanes per band, upright pointing outwards
+  // the mint "696" field, pre-rendered once: glyphs laid along two lanes per band, pointing outwards in the upper
+  // half and inwards in the lower
   function tiles(G) {
     const key = W + 'x' + H + '@' + DPR;
     if (cache.key === key) return cache.cv;
@@ -44,26 +45,30 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
       cv = document.createElement('canvas'),
       g = cv.getContext('2d'),
       gs = Math.max(4, Math.round(40 * u * DPR)),
-      gl = document.createElement('canvas');
+      // one small canvas per digit: the 6s at the ends of a group, the 9 in its middle
+      [six, nine] = ['6', '9'].map(d => {
+        const gl = document.createElement('canvas');
+        gl.width = Math.ceil(gs * 0.8);
+        gl.height = Math.ceil(gs * 0.95);
+        const gg = gl.getContext('2d');
+        gg.font = `900 ${gs}px "Archivo","Arial Black",sans-serif`;
+        gg.fillStyle = MINT;
+        gg.textAlign = 'center';
+        gg.textBaseline = 'middle';
+        gg.fillText(d, gl.width / 2, gl.height * 0.54);
+        return gl;
+      });
     cv.width = Math.max(2, Math.round(W * DPR));
     cv.height = Math.max(2, Math.round(H * DPR));
-    gl.width = Math.ceil(gs * 0.8);
-    gl.height = Math.ceil(gs * 0.95);
-    const gg = gl.getContext('2d');
-    gg.font = `900 ${gs}px "Archivo","Arial Black",sans-serif`;
-    gg.fillStyle = MINT;
-    gg.textAlign = 'center';
-    gg.textBaseline = 'middle';
-    gg.fillText('6', gl.width / 2, gl.height * 0.54);
     g.scale(DPR, DPR);
-    const gw = gl.width / DPR,
-      gh = gl.height / DPR,
-      put = (x, y, a) => {
+    const gw = six.width / DPR,
+      gh = six.height / DPR,
+      put = (x, y, a, k) => {
         if (x < -gh || y < -gh || x > W + gh || y > H + gh) return;
         g.save();
         g.translate(x, y);
         g.rotate(a);
-        g.drawImage(gl, -gw / 2, -gh / 2, gw, gh);
+        g.drawImage(k === 1 ? nine : six, -gw / 2, -gh / 2, gw, gh);
         g.restore();
       };
     for (let r0 = B0; r0 < rmax; r0 += BW)
@@ -77,12 +82,13 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
           const d0 = Math.abs(Math.asin(Math.sin(a))),
             dV = Math.abs(Math.asin(Math.cos(a)));
           if (d0 < gapH || dV < gapV) continue;
-          put(cx + Math.cos(a) * r * u, cy + Math.sin(a) * r * u, a + Math.PI / 2);
+          // the lower half turns its glyphs upright (pointing inwards): upside down, 696 would read 969
+          put(cx + Math.cos(a) * r * u, cy + Math.sin(a) * r * u, up(a + Math.PI / 2), k % 4);
         }
       });
     // a few glyphs lie in the horizontal channel itself
     [-1, 1].forEach(sg => {
-      for (let k = 0; k < 3; k++) put(cx + sg * (RD + 78 + k * 22) * u, cy, Math.PI / 2);
+      for (let k = 0; k < 3; k++) put(cx + sg * (RD + 78 + k * 22) * u, cy, Math.PI / 2, k);
     });
     cache.key = key;
     cache.cv = cv;
@@ -307,14 +313,14 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
       });
       cbox(Wd - 475, 30, (x, y) => counter(x, y, 'TIME REMAINING TO COLLAPSE', left));
       cbox(85, Hd - 155, (x, y) => {
-        fitT('PROTECT  NO. 666', x + 18, y + 46, 62, 0.8);
+        fitT('PROTECT  NO. 696', x + 18, y + 46, 62, 0.8);
         sub(x, y);
       });
       cbox(Wd - 475, Hd - 155, (x, y) => counter(x, y, 'TIME SINCE SCREEN RAISED', since));
       X.restore();
       if (lt > 11) {
         once('e', true, () => sfx('stamp'));
-        banner(lt, '防壁維持', 'PROTECT 666 HOLDING // INTRUSION REPELLED', 'g', 11);
+        banner(lt, '防壁維持', 'PROTECT 696 HOLDING // INTRUSION REPELLED', 'g', 11);
       }
     },
   };

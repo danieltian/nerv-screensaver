@@ -36,10 +36,15 @@ A full-screen generative screensaver that recreates the command-centre monitors 
   - Flat colour, chunky outlined labels, giant condensed words.
   - **Two-cel flashing** (hard toggles between two stills, `flip(t,hz)`) rather than fades.
   - Check new screens against the stills and videos in the reference folder outside the repo.
-- **Camera:** off-angle shots are good, but the camera is **stationary** (no pan or zoom during a shot) and framing stays **wide** (most of the panel visible).
+  - Where the footage shows **666** (the PROTECT screens), ours reads **696**.
+- **Camera:**
+  - Off-angle shots are good, and steep ones are welcome: up to about 52–57° since 2026-12-10.
+  - The camera is **stationary** (no pan or zoom during a shot).
+  - Framing stays **wide** (most of the panel visible).
 - **CRT:** full glow; visible but not heavy colour fringing; no heavy blur at the corners.
 - **Sound:**
   - Since 2026-12-10 the effects are the ones in the three sound-design videos (v1–v3, not v4), cut per shot into `sfx/` and played with the scene that draws that shot (`src/audio/cues.js`, `docs/AUDIO.md`).
+  - A scene's sound lasts the **whole scene**: its shots are joined and looped seamlessly until the next scene. The owner rejected sub-second snippets.
   - The synthesized set is the fallback (hosted copy, or before extraction). Its brief still stands: mechanical and 1990s (keyboards, relays, switches, counters, drives, printer, bells, buzzers, freight lift), never tonal "beep boop", modal synthesis.
 - **Settings and scenes:**
   - The NERV emblem (bottom right) toggles settings; the panel never auto-hides; there's no X button.

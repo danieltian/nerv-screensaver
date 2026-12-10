@@ -5,6 +5,7 @@
 //   node tools/shoot.mjs dash --wid osc,route,city   → a monitor wall made of these widgets
 //
 // Options: --era tv|eoe|rb (tv)  --t seconds (4)  --size 1280x720  --cam ev|mon|tilt|low|none (none)
+//          --yaw radians (pins how oblique the --cam shot is)
 //          --seed n (7)  --wid ids  --crt 0  --out dir (shots)  --nogpu  --import scenes/new.js
 //          --t also takes a list: --t 0.5,1,2.25 shoots each time;  --v <variant> pins a scene variant
 import path from 'node:path';
@@ -42,6 +43,8 @@ for (const id of ids)
       seed: String(o.seed || 7),
     });
     if (o.wid) q.set('wid', o.wid);
+    // --yaw <radians>: pins how oblique the --cam shot is (the side stays random)
+    if (o.yaw) q.set('yaw', String(o.yaw));
     // --v <variant>: scenes with variants (danger, word, alert …) pin one for the capture
     if (o.v) q.set('v', String(o.v));
     // --import scenes/new.js[,…]: modules not yet listed in scenes/index.js (new scenes in progress)

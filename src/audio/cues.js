@@ -1,4 +1,4 @@
-import { R, pick, rr } from '../core/util.js';
+import { R, pick, rr, shuffle } from '../core/util.js';
 import { state } from '../core/state.js';
 import { AU, ct } from './engine.js';
 import { aGN } from './synth.js';
@@ -6,9 +6,12 @@ import { aGN } from './synth.js';
 /* ---------- sound effects cut from the sound-design videos ----------
    tools/sfx/extract.mjs cuts one cue per reference shot into sfx/ (git-ignored and never published: someone else's
    recordings). Each cue belongs to the scenes that draw its shot, and to a category of sfx() calls it can stand in for.
-   - A scene with its own cue plays it as the scene comes on, the way each shot in the videos carries its own sound.
-   - sfx(name) plays a cue of the name's category, preferring the current scene's own cues.
-   - The monitor wall's ambient ticks play short slices of the data cues.
+   - Every scene has a bed: its own cues joined end to end and looped without a seam for as long as the scene is on
+     screen. The videos cut every 0.5–2.4 s, so a shot's sound alone is far shorter than one of our scenes (6–13 s).
+     The first cue plays whole, with the hit of its cut; the loop then skips that hit.
+   - Scenes with no shot in the videos borrow the cues of the screens most like them (KIN); the monitor wall's bed is
+     a few data cues, quiet. Title, SEELE and Instrumentality stay with the music.
+   - sfx(name) plays a cue of the name's category, unless the bed already holds that category (it carries the sound).
    Without sfx/index.json (the hosted copy, or before extraction) every call stays on the synthesized effects. */
 export const CUE = { state: 'off', list: [], buf: new Map() };
 
@@ -50,8 +53,31 @@ const SHAPE = {
   radio: { g: 0.55, cut: [0.4, 0.7] },
   roar: { g: 0.85 },
 };
-const SCENE_GAIN = 0.8,
-  MAX_VOICES = 6;
+const SCENE_GAIN = 0.8, // the bed's first cue, the hit of the cut
+  BED_GAIN = 0.6, // the bed once it loops
+  DASH_GAIN = 0.2, // the monitor wall's bed
+  MAX_VOICES = 6, // event voices; the bed is never stolen
+  XF = 0.03, // crossfade between the cues of a bed, s
+  SKIP = 0.15, // the loop starts this far into the first cue, past the hit of its cut, s
+  SEAM = 0.06; // crossfade at the loop point, s
+// scenes with no shot in the sound-design videos borrow the cues of the screens most like them
+const KIN = {
+  activate: ['sysboot', 'syncbars'],
+  yashima: ['atproject', 'reserve'],
+  bloodtype: ['pattern', 'angel'],
+  solenoid: ['harmonics', 'fieldlines'],
+  energy: ['reserve', 'harmonics'],
+  fuel: ['reserve', 'levelwall'],
+  intruder: ['trace', 'hexemerg'],
+  coolant: ['levelwall', 'schematic'],
+  logic: ['magi', 'netmap'],
+  genetic: ['pattern', 'neuron'],
+  mentox: ['psycho', 'syncbars'],
+  torus: ['net3d', 'fieldlines'],
+  capture: ['trace', 'atproject'],
+  decon: ['levelwall', 'slots'],
+  life: ['battery', 'syncbars'],
+};
 
 function decode(ab) {
   return new Promise((res, rej) => {
@@ -89,6 +115,9 @@ export async function cueLoad(force = false) {
       }
   } catch (e) {}
   CUE.state = CUE.list.length ? 'ready' : 'none';
+  // the scene already on screen gets its bed as soon as the cues arrive
+  const sc = state.scene;
+  if (!AU.test && sc) cueScene(sc.type === 'ev' ? sc.id : 'dash', sc.snd);
   return CUE.list.length;
 }
 
@@ -143,38 +172,107 @@ function play(c, g, cut) {
   while (live.filter(q => !q.done).length > MAX_VOICES) stop(live.find(q => !q.done));
   return v;
 }
-const ownCues = (id, snd) =>
-  CUE.list.filter(c => {
-    const v = c.scenes[id];
-    return v && (v === '*' || v === snd);
-  });
+// a scene's own cues: those of its variant, else any of the scene's, else those of its KIN screens
+function sceneCues(id, snd) {
+  const of = (sid, exact) =>
+    CUE.list.filter(c => {
+      const v = c.scenes[sid];
+      return v && (!exact || v === '*' || v === snd);
+    });
+  let own = of(id, true);
+  if (!own.length) own = of(id, false);
+  if (!own.length && KIN[id]) own = [...new Set(KIN[id].flatMap(k => of(k, false)))];
+  return own;
+}
 
-// a scene comes on: the last scene's sound is cut with the picture, and this scene's own cue plays if it has one
+// joins cues end to end with short equal-power crossfades, then folds the end into the loop start so the loop
+// [a, end) plays without a seam. Returns { buf, a, first, cues } (a and first in seconds), or null.
+export function cueBed(cues) {
+  const bs = cues.map(c => CUE.buf.get(c.id)).filter(Boolean);
+  if (!bs.length || !AU.C) return null;
+  const sr = bs[0].sampleRate,
+    x = Math.round(XF * sr),
+    n = bs.reduce((s, b) => s + b.length, 0) - x * (bs.length - 1),
+    out = AU.C.createBuffer(2, n, sr),
+    a = Math.min(Math.round(SKIP * sr), Math.floor(bs[0].length * 0.2)),
+    xl = Math.max(1, Math.min(a, Math.round(SEAM * sr), Math.floor((n - a) / 3)));
+  for (let ch = 0; ch < 2; ch++) {
+    const o = out.getChannelData(ch);
+    let pos = 0;
+    bs.forEach((b, j) => {
+      const d = b.getChannelData(Math.min(ch, b.numberOfChannels - 1)),
+        L = d.length;
+      for (let i = 0; i < L; i++) {
+        let v = d[i];
+        if (j > 0 && i < x) v *= Math.sin(((i / x) * Math.PI) / 2);
+        if (j < bs.length - 1 && i >= L - x) v *= Math.cos((((i - (L - x)) / x) * Math.PI) / 2);
+        o[pos + i] += v;
+      }
+      pos += L - x;
+    });
+    // the last xl samples fade into the xl samples just before a, so the jump from the end back to a continues
+    // the signal exactly where it would have gone on
+    for (let i = 0; i < xl; i++) {
+      const k = ((i + 0.5) / xl) * (Math.PI / 2),
+        e = n - xl + i;
+      o[e] = o[e] * Math.cos(k) + o[a - xl + i] * Math.sin(k);
+    }
+  }
+  return { buf: out, a: a / sr, first: bs[0].duration, cues };
+}
+function playBed(bed, g0, g1) {
+  const t = ct(),
+    s = AU.C.createBufferSource(),
+    gn = aGN(0);
+  s.buffer = bed.buf;
+  s.loop = true;
+  s.loopStart = bed.a;
+  s.loopEnd = bed.buf.duration;
+  s.connect(gn);
+  gn.connect(bus());
+  gn.gain.setValueAtTime(0, t);
+  gn.gain.linearRampToValueAtTime(g0, t + 0.002);
+  if (g1 !== g0) {
+    gn.gain.setValueAtTime(g0, t + bed.first);
+    gn.gain.linearRampToValueAtTime(g1, t + bed.first + 0.6);
+  }
+  s.start(t);
+  return { s, gn, done: false, cues: bed.cues, t0: t, bed };
+}
+
+// a scene comes on: the last scene's sound is cut with the picture, and this scene's bed starts and loops until
+// the next scene comes on
 export function cueScene(id, snd) {
   if (CUE.state !== 'ready' || !AU.on || !AU.C) return false;
   stop(sceneVoice);
   sceneVoice = null;
-  const own = ownCues(id, snd);
-  if (!own.length) return false;
-  sceneVoice = play(pick(own), SCENE_GAIN);
+  const dash = id === 'dash',
+    pool = dash ? CUE.list.filter(c => c.cat === 'data') : sceneCues(id, snd);
+  if (!pool.length) return false;
+  const order = shuffle(pool.slice()).slice(0, dash ? 5 : 6),
+    bed = cueBed(order);
+  if (!bed) return false;
+  sceneVoice = dash ? playBed(bed, DASH_GAIN, DASH_GAIN) : playBed(bed, SCENE_GAIN, BED_GAIN);
+  CUE.bed = { id, cues: order.map(c => c.id), dur: bed.buf.duration, loop: bed.buf.duration - bed.a, bed };
   return true;
 }
-// sfx(name): true when a cue played instead of the synthesized effect
+const bedHas = cat => sceneVoice && !sceneVoice.done && sceneVoice.cues.some(c => c.cat === cat);
+// sfx(name): true when a cue played instead of the synthesized effect, or when the bed already carries it
 export function cueEvent(name) {
   if (CUE.state !== 'ready') return false;
   const cat = CAT_OF[name];
   if (!cat) return false;
+  if (bedHas(cat)) return true;
   const pool = CUE.list.filter(c => c.cat === cat);
   if (!pool.length) return false;
-  const sc = state.scene,
-    own = sc && sc.type === 'ev' ? pool.filter(c => ownCues(sc.id, sc.snd).includes(c)) : [],
-    sh = SHAPE[name] || { g: 0.6 };
-  play(pick(own.length ? own : pool), sh.g, sh.cut);
+  const sh = SHAPE[name] || { g: 0.6 };
+  play(pick(pool), sh.g, sh.cut);
   return true;
 }
-// the monitor wall's background: a short slice of a data or signal cue, quiet
+// the monitor wall's background: its bed carries it; before the bed exists, a short slice of a data cue, quiet
 export function cueAmbient() {
   if (CUE.state !== 'ready') return false;
+  if (bedHas('data')) return true;
   const pool = CUE.list.filter(c => c.cat === 'data' || c.cat === 'signal');
   if (!pool.length) return false;
   play(pick(pool), rr(0.12, 0.2), [0.15, 0.5]);

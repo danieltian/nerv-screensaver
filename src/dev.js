@@ -24,7 +24,7 @@ import { ERAS, setEra } from './core/era.js';
 import { AU } from './audio/engine.js';
 import { auInit } from './audio/init.js';
 import { SFX } from './audio/sfx.js';
-import { CAT, cueEvent, cueLoad } from './audio/cues.js';
+import { CAT, CUE, cueEvent, cueLoad, cueScene } from './audio/cues.js';
 import { WID } from './dash/widget.js';
 import { makeDash, makePanel } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
@@ -196,7 +196,7 @@ function perf() {
 
 async function audioTest() {
   const SR = 48000,
-    oc = new OfflineAudioContext(2, SR * 90, SR);
+    oc = new OfflineAudioContext(2, SR * 120, SR);
   const t0 = performance.now();
   auInit(oc);
   const initMs = Math.round(performance.now() - t0);
@@ -242,6 +242,29 @@ async function audioTest() {
       segs.push(['cue:' + cat, t, t + 2.5]);
       t += 2.8;
     }
+  // scene beds: each must still sound at the end of a 5 s stretch, and its loop point must not click (the jump
+  // from the end back to the loop start is no bigger than the bed's own sample-to-sample steps)
+  if (nCue)
+    for (const [id, snd] of [['alert', 'chev'], ['battery'], ['protect'], ['life'], ['dash']]) {
+      AU.tOv = t;
+      if (!cueScene(id, snd)) errs.push(`bed ${id}: nothing played`);
+      else {
+        const { buf, a } = CUE.bed.bed,
+          o = buf.getChannelData(0),
+          ai = Math.round(a * buf.sampleRate),
+          steps = [];
+        for (let i = 1; i < o.length; i += 7) steps.push(Math.abs(o[i] - o[i - 1]));
+        steps.sort((p, q) => p - q);
+        const jump = Math.abs(o[ai] - o[o.length - 1]),
+          p99 = steps[Math.floor(steps.length * 0.99)];
+        if (jump > p99) errs.push(`bed ${id}: loop seam jumps ${jump.toFixed(4)} (p99 step ${p99.toFixed(4)})`);
+      }
+      segs.push(['bed:' + id + ' 0-1s', t, t + 1]);
+      segs.push(['bed:' + id + ' 4-5s', t + 4, t + 5]);
+      t += 5;
+    }
+  AU.tOv = t;
+  cueScene('title'); // no bed: stops the last one
   AU.tOv = null;
   const buf = await oc.startRendering();
   const c0 = buf.getChannelData(0),
@@ -262,9 +285,11 @@ async function audioTest() {
       ss += c0[i] * c0[i];
       c++;
     }
-    return `${name.padEnd(14)} peak ${db(pk)} dB  rms ${(10 * Math.log10(ss / Math.max(1, c) + 1e-12)).toFixed(1)} dB${nan ? '  NaN ' + nan : ''}`;
+    const rms = 10 * Math.log10(ss / Math.max(1, c) + 1e-12);
+    if (name.startsWith('bed:') && name.endsWith('4-5s') && rms < -50) errs.push(`${name}: the bed went quiet`);
+    return `${name.padEnd(20)} peak ${db(pk)} dB  rms ${(10 * Math.log10(ss / Math.max(1, c) + 1e-12)).toFixed(1)} dB${nan ? '  NaN ' + nan : ''}`;
   });
-  const bad = rows.filter(r => r.includes('NaN')).length + errs.length;
+  const bad = rows.filter(r => r.includes('NaN')).length + errs.length; // after rows: they add quiet beds to errs
   report(
     `AUDIOTEST effects=${segs.length} cues=${nCue} errors=${bad} init=${initMs}ms\n${errs.join('\n')}${errs.length ? '\n' : ''}${rows.join('\n')}`
   );
@@ -298,7 +323,7 @@ export async function setup(q) {
     applyDur(state.scene);
   }
   if (q.has('wid')) forceWidgets(q.get('wid').split(','));
-  if (q.has('cam')) camSet(q.get('cam') === 'none' ? null : q.get('cam'), state.scene.dur);
+  if (q.has('cam')) camSet(q.get('cam') === 'none' ? null : q.get('cam'), state.scene.dur, { yaw: +q.get('yaw') || 0 });
   const t = +q.get('t') || 0;
   if (t > 0) fastForward(t);
   if (q.get('freeze') === '1') state.paused = true;

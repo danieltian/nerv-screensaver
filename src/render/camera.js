@@ -33,8 +33,10 @@ function homog(P, Q) {
   return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
 }
 // camera kinds: 'ev' an angled close-up of a full screen, 'mon' the whole monitor at an angle with its bezel,
-// 'tilt' a steep dutch angle (the BLOOD TYPE: BLUE shots), 'dash' a slow push-in on part of the monitor wall
-export function camSet(kind, dur) {
+// 'tilt' a steep dutch angle (the BLOOD TYPE: BLUE shots), 'dash' a slow push-in on part of the monitor wall.
+// Angles are in radians; the steepest shots (ev 0.9, low 0.95, mon 1.0: 52–57°) follow the owner's
+// 2026-12-10 request for more oblique views. opt.yaw (test mode) pins the yaw's size; its side stays random.
+export function camSet(kind, dur, opt = {}) {
   const K = GL.cam;
   if (!kind || !GL.on) {
     K.on = 0;
@@ -45,8 +47,8 @@ export function camSet(kind, dur) {
   // framing stays wide: most of the panel remains in shot, as in the 1995 footage
   if (kind === 'ev')
     Object.assign(p, {
-      yaw: rr(0.22, 0.42) * sg,
-      pitch: rr(-0.15, 0.15),
+      yaw: rr(0.22, 0.9) * sg,
+      pitch: rr(-0.2, 0.2),
       roll: rr(-0.08, 0.08),
       zoom: rr(1, 1.12),
       fx: rr(0.44, 0.56),
@@ -54,8 +56,8 @@ export function camSet(kind, dur) {
     });
   else if (kind === 'mon')
     Object.assign(p, {
-      yaw: rr(0.32, 0.5) * sg,
-      pitch: rr(-0.12, 0.12),
+      yaw: rr(0.32, 1) * sg,
+      pitch: rr(-0.16, 0.16),
       roll: rr(-0.14, 0.14),
       zoom: rr(0.92, 1.02),
       fx: 0.5 + sg * rr(0.03, 0.07),
@@ -63,9 +65,9 @@ export function camSet(kind, dur) {
     });
   else if (kind === 'tilt')
     Object.assign(p, {
-      yaw: rr(0.1, 0.25) * sg,
+      yaw: rr(0.1, 0.45) * sg,
       pitch: rr(-0.1, 0.1),
-      roll: rr(0.16, 0.3) * pick([-1, 1]),
+      roll: rr(0.16, 0.34) * pick([-1, 1]),
       zoom: rr(0.95, 1.06),
       fx: rr(0.45, 0.55),
       fy: rr(0.45, 0.55),
@@ -74,7 +76,7 @@ export function camSet(kind, dur) {
     const fy = rr(0.72, 0.82),
       z = rr(1, 1.1);
     Object.assign(p, {
-      yaw: rr(0.45, 0.62) * sg,
+      yaw: rr(0.45, 0.95) * sg,
       pitch: 0,
       roll: rr(-0.03, 0.03),
       zoom: z,
@@ -85,21 +87,24 @@ export function camSet(kind, dur) {
     });
   } else
     Object.assign(p, {
-      yaw: rr(0.15, 0.3) * sg,
+      yaw: rr(0.15, 0.5) * sg,
       pitch: rr(-0.15, 0.15),
       roll: rr(-0.07, 0.07),
       zoom: rr(1.2, 1.45),
       fx: rr(0.32, 0.68),
       fy: rr(0.35, 0.65),
     });
+  if (opt.yaw > 0) p.yaw = opt.yaw * sg;
   // the camera holds still for the whole shot: angle and framing are set once, never panned or pushed
   Object.assign(K, { on: 1, a: p, b: p, t0: state.now, dur: Math.max(2, dur || 12), kind });
 }
 export function camH() {
   const K = GL.cam,
     p = K.a;
+  // the camera stands further back from panels wider than 16:9, so at the steepest angles the near edge of an
+  // ultrawide window stays well in front of the camera instead of blowing up or flipping behind it
   const ar = W / H,
-    D = p.D || 2.2,
+    D = (p.D || 2.2) * Math.max(1, ar / (16 / 9)),
     cr = Math.cos(p.roll),
     sr = Math.sin(p.roll),
     cy = Math.cos(p.yaw),

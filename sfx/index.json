@@ -1,0 +1,594 @@
+{
+ "cues": [
+  {
+   "id": "v1-S02",
+   "file": "v1-S02.wav",
+   "dur": 0.569,
+   "scenes": {},
+   "cat": "glitch"
+  },
+  {
+   "id": "v1-S09",
+   "file": "v1-S09.wav",
+   "dur": 0.522,
+   "scenes": {
+    "word": "cover"
+   },
+   "cat": "stamp"
+  },
+  {
+   "id": "v1-S10",
+   "file": "v1-S10.wav",
+   "dur": 0.685,
+   "scenes": {
+    "slots": "*",
+    "trace": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v1-S11",
+   "file": "v1-S11.wav",
+   "dur": 0.551,
+   "scenes": {
+    "brain": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v1-S12",
+   "file": "v1-S12.wav",
+   "dur": 1.19,
+   "scenes": {
+    "fieldlines": "*"
+   },
+   "cat": "collapse"
+  },
+  {
+   "id": "v1-S13",
+   "file": "v1-S13.wav",
+   "dur": 1.086,
+   "scenes": {
+    "warnbig": "*"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v1-S14",
+   "file": "v1-S14.wav",
+   "dur": 0.743,
+   "scenes": {
+    "danger": "danger"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v1-S15",
+   "file": "v1-S15.wav",
+   "dur": 0.737,
+   "scenes": {
+    "danger": "error"
+   },
+   "cat": "error"
+  },
+  {
+   "id": "v1-S16",
+   "file": "v1-S16.wav",
+   "dur": 0.476,
+   "scenes": {
+    "sysboot": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v1-S22",
+   "file": "v1-S22.wav",
+   "dur": 0.9,
+   "scenes": {
+    "die": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v1-S23",
+   "file": "v1-S23.wav",
+   "dur": 0.859,
+   "scenes": {
+    "hexemerg": "*"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v1-S25",
+   "file": "v1-S25.wav",
+   "dur": 1.393,
+   "scenes": {
+    "dump": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v1-S28",
+   "file": "v1-S28.wav",
+   "dur": 1.579,
+   "scenes": {
+    "net3d": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v1-S29",
+   "file": "v1-S29.wav",
+   "dur": 1.753,
+   "scenes": {
+    "netmap": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v1-S30",
+   "file": "v1-S30.wav",
+   "dur": 1.939,
+   "scenes": {
+    "magihex": "*"
+   },
+   "cat": "error"
+  },
+  {
+   "id": "v1-S31",
+   "file": "v1-S31.wav",
+   "dur": 2.363,
+   "scenes": {
+    "protect": "*"
+   },
+   "cat": "stamp"
+  },
+  {
+   "id": "v1-S32",
+   "file": "v1-S32.wav",
+   "dur": 1.329,
+   "scenes": {
+    "atproject": "*"
+   },
+   "cat": "stamp"
+  },
+  {
+   "id": "v1-S33a",
+   "file": "v1-S33a.wav",
+   "dur": 1.08,
+   "scenes": {
+    "reserve": "*"
+   },
+   "cat": "power"
+  },
+  {
+   "id": "v1-S33b",
+   "file": "v1-S33b.wav",
+   "dur": 2.159,
+   "scenes": {
+    "lost": "*",
+    "word": "vanished"
+   },
+   "cat": "collapse"
+  },
+  {
+   "id": "v1-S33c",
+   "file": "v1-S33c.wav",
+   "dur": 1.921,
+   "scenes": {
+    "topo": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v1-S34",
+   "file": "v1-S34.wav",
+   "dur": 1.039,
+   "scenes": {
+    "terrain": "*"
+   },
+   "cat": "glitch"
+  },
+  {
+   "id": "v1-S42",
+   "file": "v1-S42.wav",
+   "dur": 1.155,
+   "scenes": {
+    "schematic": "*"
+   },
+   "cat": "power"
+  },
+  {
+   "id": "v1-S43",
+   "file": "v1-S43.wav",
+   "dur": 0.888,
+   "scenes": {
+    "harmonics": "*"
+   },
+   "cat": "power"
+  },
+  {
+   "id": "v1-S44",
+   "file": "v1-S44.wav",
+   "dur": 1.097,
+   "scenes": {
+    "overlay": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v1-S45",
+   "file": "v1-S45.wav",
+   "dur": 0.737,
+   "scenes": {
+    "levelwall": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v1-S46b",
+   "file": "v1-S46b.wav",
+   "dur": 0.993,
+   "scenes": {
+    "sysboot": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v1-S47",
+   "file": "v1-S47.wav",
+   "dur": 0.952,
+   "scenes": {
+    "bodymesh": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v1-S48",
+   "file": "v1-S48.wav",
+   "dur": 0.488,
+   "scenes": {
+    "die": "*"
+   },
+   "cat": "glitch"
+  },
+  {
+   "id": "v1-S64a",
+   "file": "v1-S64a.wav",
+   "dur": 0.691,
+   "scenes": {
+    "word": "count",
+    "angel": "*"
+   },
+   "cat": "error"
+  },
+  {
+   "id": "v1-S64b",
+   "file": "v1-S64b.wav",
+   "dur": 1.124,
+   "scenes": {
+    "neuron": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v2-S01a",
+   "file": "v2-S01a.wav",
+   "dur": 1.135,
+   "scenes": {
+    "atstatus": "*"
+   },
+   "cat": "stamp"
+  },
+  {
+   "id": "v2-S01b",
+   "file": "v2-S01b.wav",
+   "dur": 1.091,
+   "scenes": {
+    "neuron": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v2-S02",
+   "file": "v2-S02.wav",
+   "dur": 1.445,
+   "scenes": {
+    "essence": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v2-S03",
+   "file": "v2-S03.wav",
+   "dur": 1.399,
+   "scenes": {
+    "deleted": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v2-S04",
+   "file": "v2-S04.wav",
+   "dur": 1.115,
+   "scenes": {
+    "magi": "*"
+   },
+   "cat": "error"
+  },
+  {
+   "id": "v2-S05",
+   "file": "v2-S05.wav",
+   "dur": 1.463,
+   "scenes": {
+    "psycho": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v2-S07",
+   "file": "v2-S07.wav",
+   "dur": 0.691,
+   "scenes": {
+    "multinom": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v2-S08",
+   "file": "v2-S08.wav",
+   "dur": 1.08,
+   "scenes": {
+    "brain": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v2-S09",
+   "file": "v2-S09.wav",
+   "dur": 1.474,
+   "scenes": {
+    "fieldlines": "*"
+   },
+   "cat": "collapse"
+  },
+  {
+   "id": "v2-S10",
+   "file": "v2-S10.wav",
+   "dur": 1.405,
+   "scenes": {
+    "syncbars": "*"
+   },
+   "cat": "power"
+  },
+  {
+   "id": "v2-S14",
+   "file": "v2-S14.wav",
+   "dur": 1.445,
+   "scenes": {
+    "hexpen": "*"
+   },
+   "cat": "error"
+  },
+  {
+   "id": "v2-S16",
+   "file": "v2-S16.wav",
+   "dur": 1.074,
+   "scenes": {
+    "hexpen": "*"
+   },
+   "cat": "error"
+  },
+  {
+   "id": "v2-S17",
+   "file": "v2-S17.wav",
+   "dur": 0.737,
+   "scenes": {
+    "psycho": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v2-S18",
+   "file": "v2-S18.wav",
+   "dur": 2.159,
+   "scenes": {
+    "protect": "*"
+   },
+   "cat": "stamp"
+  },
+  {
+   "id": "v3-S01",
+   "file": "v3-S01.wav",
+   "dur": 0.537,
+   "scenes": {
+    "word": "cover"
+   },
+   "cat": "stamp"
+  },
+  {
+   "id": "v3-S02",
+   "file": "v3-S02.wav",
+   "dur": 0.493,
+   "scenes": {
+    "hexemerg": "*"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v3-S03",
+   "file": "v3-S03.wav",
+   "dur": 1.498,
+   "scenes": {
+    "pattern": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v3-S04",
+   "file": "v3-S04.wav",
+   "dur": 0.801,
+   "scenes": {
+    "word": "topsecret"
+   },
+   "cat": "stamp"
+  },
+  {
+   "id": "v3-S05",
+   "file": "v3-S05.wav",
+   "dur": 0.546,
+   "scenes": {
+    "alert": "chev"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v3-S06",
+   "file": "v3-S06.wav",
+   "dur": 0.656,
+   "scenes": {
+    "alert": "chev",
+    "danger": "emerg"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v3-S07",
+   "file": "v3-S07.wav",
+   "dur": 0.72,
+   "scenes": {
+    "deleted": "*",
+    "slots": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v3-S08",
+   "file": "v3-S08.wav",
+   "dur": 0.627,
+   "scenes": {
+    "brain": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v3-S09",
+   "file": "v3-S09.wav",
+   "dur": 1.091,
+   "scenes": {
+    "fieldlines": "*"
+   },
+   "cat": "collapse"
+  },
+  {
+   "id": "v3-S10",
+   "file": "v3-S10.wav",
+   "dur": 0.714,
+   "scenes": {
+    "battery": "*"
+   },
+   "cat": "power"
+  },
+  {
+   "id": "v3-S11a",
+   "file": "v3-S11a.wav",
+   "dur": 1.132,
+   "scenes": {
+    "warnbig": "*"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v3-S11b",
+   "file": "v3-S11b.wav",
+   "dur": 0.714,
+   "scenes": {
+    "danger": "danger"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v3-S12",
+   "file": "v3-S12.wav",
+   "dur": 0.76,
+   "scenes": {
+    "danger": "error"
+   },
+   "cat": "error"
+  },
+  {
+   "id": "v3-S13",
+   "file": "v3-S13.wav",
+   "dur": 0.557,
+   "scenes": {
+    "sysboot": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v3-S21",
+   "file": "v3-S21.wav",
+   "dur": 0.801,
+   "scenes": {
+    "trace": "*",
+    "die": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v3-S22",
+   "file": "v3-S22.wav",
+   "dur": 2.281,
+   "scenes": {
+    "protect": "*"
+   },
+   "cat": "stamp"
+  },
+  {
+   "id": "v3-S23",
+   "file": "v3-S23.wav",
+   "dur": 0.975,
+   "scenes": {
+    "hexemerg": "*"
+   },
+   "cat": "alarm"
+  },
+  {
+   "id": "v3-S25",
+   "file": "v3-S25.wav",
+   "dur": 1.265,
+   "scenes": {
+    "dump": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v3-S27",
+   "file": "v3-S27.wav",
+   "dur": 1.66,
+   "scenes": {
+    "net3d": "*"
+   },
+   "cat": "data"
+  },
+  {
+   "id": "v3-S28",
+   "file": "v3-S28.wav",
+   "dur": 1.736,
+   "scenes": {
+    "netmap": "*"
+   },
+   "cat": "signal"
+  },
+  {
+   "id": "v3-S29",
+   "file": "v3-S29.wav",
+   "dur": 1.982,
+   "scenes": {
+    "magihex": "*"
+   },
+   "cat": "error"
+  }
+ ],
+ "made": "2026-12-10T18:56:28.447Z"
+}

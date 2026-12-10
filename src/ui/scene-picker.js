@@ -46,7 +46,7 @@ const SCENES = [
   ['dump', 'Memory dump'],
   ['trace', 'Intruder trace path'],
   ['netmap', 'MAGI network'],
-  ['magihex', 'Protect 666 lattice'],
+  ['magihex', 'Protect 696 lattice'],
   ['atproject', 'A.T. Field project'],
   ['terrain', 'Terrain contours'],
   ['logic', 'LOGICsys'],

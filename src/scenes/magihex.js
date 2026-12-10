@@ -5,10 +5,11 @@ import { DS, FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
-// v1-S30 / v3-S29 / v4-S46: PROTECT 666. Rows of wide, squashed, outlined "666" groups slide sideways (alternate
-// rows in opposite directions, near rows faster, with ghost trails) over a static double-line hex lattice. The
-// MAGI-01 badge flashes on every anime frame between FRONT (bright, white labels, over everything) and BEHIND
-// (dark, buried under the rows). v1: the rows multiply until the badge is barely visible.
+// v1-S30 / v3-S29 / v4-S46: PROTECT 666 in the footage; ours reads 696 (owner's request, 2026-12-10).
+// Rows of wide, squashed, outlined "696" groups slide sideways (alternate rows in opposite directions, near rows
+// faster, with ghost trails) over a static double-line hex lattice. The MAGI-01 badge flashes on every anime frame
+// between FRONT (bright, white labels, over everything) and BEHIND (dark, buried under the rows). v1: the rows
+// multiply until the badge is barely visible.
 const COLS = ['#7ee0a0', '#f0e0a0', '#f09a30', '#e03024'],
   GH = 40, // glyph height in design units; a "6" is about twice as wide as it is tall
   GW = 76,
@@ -32,6 +33,14 @@ function six(g, x, y) {
   g.quadraticCurveTo(x, y, x + GH * 0.32, y);
   g.lineTo(x + GW * 0.9, y);
   g.lineTo(x + GW * 0.97, y + GH * 0.1);
+}
+// a "9" is the same glyph turned half a turn about its centre
+function nine(g, x, y) {
+  g.save();
+  g.translate(x + GW, y + GH);
+  g.rotate(Math.PI);
+  six(g, 0, 0);
+  g.restore();
 }
 function hexLat(x0, y0, x1, y1, ox, oy) {
   const dx = 1.5 * HR,
@@ -111,7 +120,7 @@ EV('magihex', { tv: 1.6, eoe: 2.4, rb: 1 }, 'tension', () => {
     r.t0 = i < 14 ? 0 : r.d === 2 && i > 20 ? pick(BURST.slice(7)) : pick(BURST.slice(2, 7));
   });
   rows.sort((a, b) => a.d - b.d);
-  // pre-rendered "666" groups, one per colour, at the current resolution
+  // pre-rendered "696" groups, one per colour, at the current resolution
   function sprites(k) {
     if (spr.k === k) return spr;
     spr.k = k;
@@ -128,7 +137,7 @@ EV('magihex', { tv: 1.6, eoe: 2.4, rb: 1 }, 'tension', () => {
         g.strokeStyle = p ? 'rgba(255,255,255,.55)' : c;
         g.lineWidth = p ? GH * 0.06 : GH * 0.2;
         for (let n = 0; n < 3; n++) {
-          six(g, n * (GW + GP), 0);
+          (n === 1 ? nine : six)(g, n * (GW + GP), 0);
           g.stroke();
         }
       }

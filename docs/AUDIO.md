@@ -76,15 +76,23 @@ The owner asked (2026-12-10) for the effects in the reference videos to replace 
 
 **Playback** (`src/audio/cues.js`):
 - `cueLoad()` runs at audio start. Without `sfx/index.json` (the hosted copy) nothing changes.
-- **Scene cue:** when a scene comes on, the previous scene's cue is cut (30 ms fade) and one of the new scene's own cues plays at 0.8. Variants pick their own cue: scenes return `snd` (`word`: the variant; `danger`: the variant; `alert`: `chev` or `hex`).
-- **Events:** `sfx(name)` plays a cue of the name's category instead of the synthesized effect, preferring the current scene's own cues. Frequent small events (`blip`, `tick`, `type`, `chatter`, `relay`, `stat`, `ok` …) play a random slice of 0.05–0.9 s with short fades. At most 6 cue voices sound at once.
-- **Monitor wall:** the ambient tick plays a quiet 0.15–0.5 s slice of a data or signal cue instead of the modelled machine room.
+- **Scene bed** (owner's correction, 2026-12-10: the sound must last the whole scene, not under a second):
+  - **Why a bed:** the videos cut every 0.5–2.4 s (median 1.1 s), so one shot's sound is far shorter than one of our scenes (6–13 s).
+  - **Building it:** when a scene comes on, the previous scene's bed is cut (30 ms fade). The new scene's own cues are shuffled and joined end to end with 30 ms equal-power crossfades, up to six cues.
+  - **Looping:** the joined sound loops until the next scene comes on. The first cue plays whole, with the hit of its cut, at 0.8, then the level settles to 0.6. The loop starts 0.15 s into the first cue (or a fifth of it, for short cues), past the hit. The last 60 ms fold into the 60 ms before the loop start, so the loop point is seamless.
+  - **Variants:** scenes return `snd` (`word`: the variant; `danger`: the variant; `alert`: `chev` or `hex`). A variant with no cue of its own uses the scene's other cues.
+  - **Scenes with no shot in v1–v3** borrow the cues of the screens most like them (`KIN` in `cues.js`; for example `life` → battery + SYNC, `intruder` → trace + hex wall). Title, SEELE and Instrumentality have no bed and stay with the music.
+  - **Monitor wall:** five random data cues at 0.2. They replace the ambient slices and the modelled machine room.
+  - **Never stolen:** the voice limit (6) applies to events only. If the cues finish loading after a scene has started, that scene gets its bed then.
+- **Events:** `sfx(name)` plays a cue of the name's category instead of the synthesized effect, unless the bed already holds a cue of that category: the bed carries it, as in the videos, where a shot's sound is all there is.
+  - Frequent small events (`blip`, `tick`, `type`, `chatter`, `relay`, `stat`, `ok` …) play a random slice of 0.05–0.9 s with short fades.
+  - At most 6 event voices sound at once.
 
 | category | stands in for | cues from |
 |---|---|---|
 | alarm | `alarm`, `alarm3`, `klaxon` | WARNING, DANGER, ALERT, EMERGENCY, hex wall |
-| error | `ng`, `fire` | ERROR, 666 flood, MAGI overrun, PENETRATING, 601 |
-| stamp | `stamp`, `ok`, `lock`, `field` | covers, 極秘 stamp, PROTECT 666, A.T. Field |
+| error | `ng`, `fire` | ERROR, 696 flood, MAGI overrun, PENETRATING, 601 |
+| stamp | `stamp`, `ok`, `lock`, `field` | covers, 極秘 stamp, PROTECT 696, A.T. Field |
 | glitch | `stat` (scene change) | the uploader's analog glitch, TV static, circuit interstitial |
 | collapse | `down` | field lines collapsing, VANISHED |
 | data | `blip`, `tick`, `type`, `chatter`, `relay` | boot logs, text dumps, network views, registers |
@@ -94,6 +102,11 @@ The owner asked (2026-12-10) for the effects in the reference videos to replace 
 The categories were assigned from what each shot shows and its spectrogram, not by ear; retune them in `cues.json` and rerun the extractor.
 
 **Levels** (audio test, offline render, 2.5 s windows): alarm cue −25.8 dB RMS against −24.6 for the synthesized `alarm`; error −22.4; stamp −28.8; collapse −22.5; power −24.8; signal −30.6; the sliced glitch and data cues −47 to −49.
+
+**Bed levels:**
+- Offline (1 s windows): scene beds measure about −21 dB RMS in their first second and −23 to −26 dB four seconds in. The monitor wall's bed measures −33 dB.
+- In the running app, the music measured −14 to −19 dB over the same stretch, so a bed sits a few dB under the music.
+- The audio test checks that each bed still sounds at 4–5 s, and that its loop point jumps no more than its own sample-to-sample steps.
 
 ## Effects: modal synthesis of mechanical parts
 

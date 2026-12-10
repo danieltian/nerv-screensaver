@@ -47,7 +47,7 @@ Every full-screen scene, its file, its mood (which music track it brings up, see
 | `dump` | Memory dump | plan | `{tv:1.6,eoe:1.2,rb:1.4}` | v1-S25–S27, v1-S46a, v3-S25–S26 |
 | `trace` | Intruder trace path | battle | `{tv:1.8,eoe:2,rb:1}` | v1-S10, v3-S21, v4-S27a, v4-S34b |
 | `netmap` | MAGI network | battle | `{tv:2,eoe:1.8,rb:1.2}` | v1-S29, v3-S28, v4-S44–S45 |
-| `magihex` | Protect 666 lattice | tension | `{tv:1.6,eoe:2.4,rb:1}` | v1-S30, v3-S29, v4-S46–S47 |
+| `magihex` | Protect 696 lattice | tension | `{tv:1.6,eoe:2.4,rb:1}` | v1-S30, v3-S29, v4-S46–S47 |
 | `atproject` | A.T. Field project | battle | `{tv:2,eoe:1.6,rb:1}` | v1-S32 |
 | `terrain` | Terrain contours | plan | `{tv:1.6,eoe:1.2,rb:1.4}` | v1-S34–S41 |
 | `logic` | LOGICsys | tension | `{tv:1.6,eoe:2,rb:1}` | v4-S34c |
@@ -94,8 +94,8 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
   - `vote`: asymmetric blinks (4/2, 審議中 9/3).
   - `hack`: the ep-13 intrusion timeline with a blocky blue dissolve.
   - `code`: CODE:132, a fresh random set of lit panels every anime frame.
-- **netmap / net3d / magihex**: strict two-cel swaps every anime frame. Over the scene, the netmap web thickens, net3d's links are cut, and the "666" rows bury the MAGI badge.
-- **protect**: nothing rotates. A 1 s cycle of hold → dark ripple → counters tick (`000,000 sec.`).
+- **netmap / net3d / magihex**: strict two-cel swaps every anime frame. Over the scene, the netmap web thickens, net3d's links are cut, and the "696" rows bury the MAGI badge (the footage reads 666; ours reads 696 at the owner's request).
+- **protect**: nothing rotates. A 1 s cycle of hold → dark ripple → counters tick (`000,000 sec.`). It reads PROTECT NO. 696 (666 in the footage, changed at the owner's request); the mint field is groups of 6-9-6, turned upright in the lower half so none read 969.
 - **intruder**: a stepped magenta spear probing forward.
 - **logic**: green → red state machine, ending in the MAIN close-up.
 

@@ -45,14 +45,19 @@ The 2D frame is texture-mapped through a 4-point **homography**: output uv → s
 
 ### Kinds
 
+Yaw and pitch are in radians (0.9 ≈ 52°).
+
 | kind | yaw | other | zoom |
 |---|---|---|---|
-| `ev` angled close-up | ±0.22–0.42 | | 1.00–1.12 |
-| `mon` whole monitor, bezel visible | ±0.32–0.5 | | 0.92–1.02 |
-| `tilt` dutch angle | small | roll ±0.16–0.3 | 0.95–1.06 |
-| `low` looking up at a monitor from below and to one side | ±0.45–0.62 | eye level near the lower edge (`fy` 0.72–0.82, image shifted down by `oy`), stronger perspective (`D` 1.3–1.6) | |
-| `dash` push-in on part of the monitor wall | | | 1.2–1.45 |
+| `ev` angled close-up | ±0.22–0.9 | pitch ±0.2 | 1.00–1.12 |
+| `mon` whole monitor, bezel visible | ±0.32–1.0 | pitch ±0.16 | 0.92–1.02 |
+| `tilt` dutch angle | ±0.1–0.45 | roll ±0.16–0.34 | 0.95–1.06 |
+| `low` looking up at a monitor from below and to one side | ±0.45–0.95 | eye level near the lower edge (`fy` 0.72–0.82, image shifted down by `oy`), stronger perspective (`D` 1.3–1.6) | |
+| `dash` push-in on part of the monitor wall | ±0.15–0.5 | | 1.2–1.45 |
 
+- **How oblique:** the owner asked for steeper angles (2026-12-10). The upper limits went from 0.42 / 0.5 / 0.62 (`ev` / `mon` / `low`) to 0.9 / 1.0 / 0.95, about 52–57°. Near the top of the range, the far side of the panel is about half the height of the near side. The near side spills past the top and bottom of the frame, and the far side ends at the bezel with black beyond it. About 82–90 % of the panel stays in shot.
+- **Wide windows:** for windows wider than 16:9, `camH` moves the camera back (`D` × aspect ÷ 16:9). Without this, the near edge of an ultrawide panel would reach the camera at the steepest angles. The nearest corner stays at least 40 % of the camera distance away at every aspect ratio.
+- **Testing:** `?cam=ev&yaw=0.9` (or `tools/shoot.mjs --cam ev --yaw 0.9`) pins how oblique a shot is; the side stays random.
 - With `low`, the bottom stays level and everything above it converges toward the far side. This matches the internal-battery timer shot.
 - **Stationary:** the user asked that the camera never pans or zooms. The angle is chosen once per shot, and only film gate weave (~1 px) moves.
 - **When it's used:**

@@ -1,12 +1,5 @@
-# commercial recordings: each person supplies their own copies
-music/*.mp3
-# reference footage and frames from the anime: local study material, not redistributable
-videos/
-screenshots/
 # tool output
 shots/
 node_modules/
-# sound effects cut from the reference videos by tools/sfx/extract.mjs: someone else's recordings, local use only
-/sfx/
 # per-machine Claude Code settings
 .claude/settings.local.json
