@@ -2,7 +2,7 @@
 
 Every full-screen scene, its file, its mood (which music track it brings up, see `docs/AUDIO.md`) and its era weights (how often random mode picks it in each era). The last column lists the reference shots it follows. They are catalogued frame by frame in `docs/video/`: search those files for the shot id, e.g. `v4-S10`.
 
-- `dash` is the monitor wall: a BSP layout of the 45 widgets in `src/dash/widgets/`. The widgets `slant` (slot board), `life` and `pump` follow v4 shots too.
+- `dash` is the monitor wall: a BSP layout of the 45 widgets in `src/dash/widgets/`. The widgets `slant` (slot board), `life` and `pump` follow v4 shots too; `slant` and `life` share their drawing with the `slots` and `life` scenes.
 - Keys 1–9 call `alert`, `magi`, `title`, `seele`, `battery`, `activate`, `angel`, `yashima` and `tree`; key 0 calls the monitor wall.
 
 | id | name in the picker | mood | era weights | reference shots |
@@ -63,17 +63,21 @@ Every full-screen scene, its file, its mood (which music track it brings up, see
 | `slots` | Circuit disconnect | tension | `{tv:1.6,eoe:1.4,rb:0.5}` | v1-S10, v3-S07, v4-S03–S04, v4-S11c |
 | `die` | Circuit die (interstitial) | tension | `{tv:0.7,eoe:0.6,rb:0.4}` | v1-S22, v1-S48–S63, v3-S21 |
 | `overlay` | EVA plate overlay | plan | `{tv:1.4,eoe:1,rb:0.6}` | v1-S44 |
+| `life` | LIFE bars (safety line) | tension | `{tv:1.6,eoe:1.2,rb:0.6}` | v4-S18a |
 
 ## Variants, arcs and decisions
 
 Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.mjs --v`) where noted.
 
 ### Flashing words and warnings
-- **danger** (`?v=danger|error|emerg|refused`):
+- **danger** (`?v=danger|error|emerg|refused`; `?v=emerg-v3|emerg-v4` also pins the EMERGENCY timing):
   - DANGER stays on, with single-anime-frame dropouts on an 8-frame loop.
   - ERROR swaps the whole screen red ↔ black every anime frame, in a thin extended face, ending on an inverse frame.
-  - EMERGENCY has static hazard bands on an asymmetric 0.5 s envelope and a ticker at 0.41 W/s.
+  - EMERGENCY has static hazard bands and comes in two timings, picked at random:
+    - v4-S02b: the bands on an asymmetric 0.5 s envelope (on, fade with [ ] brackets, off); the word ≈1.0 W long, scrolling at 0.41 W/s.
+    - v3-S06: a video-rate loop of 4 frames at 30 fps (≈7.5 Hz): bright, bright, dim (≈55 %) with the bracket bars, black with only the bars; the word ≈1.06 W long with ≈0.4 W between repeats, scrolling at ≈1.6 W/s; both 非常事態 boxed.
   - REFUSED is a pulse card.
+  - The scene returns `snd: v` (the variant name), which picks the variant's own sound cue.
 - **alert** (`?v=<ALERTS word>`): the chevron entries are the red card with static V/Λ bands, cycling CAUTION bar → word → stepped fade.
 - **warnbig**:
   - A stencil WARNING, rotated 11–15° and drawn in-scene (`cam: null`).
@@ -118,14 +122,19 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
   - FULL / STOP state machine.
   - Pump-chart opener in 40 % of showings.
 - **mentox**: the crimson count alternates base ↔ spike every anime frame. The three-subject panel opener appears in 45 % of showings.
+- **life**: the LIFE board full frame. Four red bars of thin bricks creep up one brick at a time, each at its own irregular moments (0.2–1.7 s apart, the last step at 4–5.4 s); 0.25–0.4 s after the last one, with every bar over the SAFETY LINE, all four switch at once to mint with a big glow, heights unchanged, and hold 2 s. Longer cycles replay it with fresh climbs. The bars are filled at 72 % (red) and 62 % (mint) so they render near the footage's colours through the CRT glow.
 
 ### Text, maps, anatomy
 - **sysboot**:
   - An already-printed page panning up; no typing.
   - Three text sets: green JA reboot, red JA boot, MAGI.
-- **dump**:
-  - `soup` (60 %): a key=value crop jumping every anime frame, with 1-frame red flashes.
-  - `protein` (40 %): blocks flashed in, field-exact.
+- **dump** (`?v=soup|protein|hex`):
+  - `soup` (48 %): a key=value crop jumping every anime frame, with 1-frame red flashes.
+  - `protein` (32 %): blocks flashed in, field-exact.
+  - `hex` (20 %): the red hex dump from the end of trace's montage, as page flips: runs of a new page every anime frame, then a page held 0.3–1.2 s. No reference shot holds this screen; the timing borrows the soup's.
+- **trace** (`?v=montage|path`):
+  - `montage` (60 %): a different dense red board every anime frame for 1 s, ending on the legible red hex dump (1 af, still videoframe_72503: 8-digit addresses and two-digit bytes, 24 columns in 4:3, more on wider screens), noise (2 af) and one orange board (1 af); then INTRUDER TRACE PATH, with a shorter second burst later.
+  - `path`: INTRUDER TRACE PATH alone: the maze jumps a quarter screen every anime frame under the orange overlay, which is on for 1 af and off for 1.
 - **topo**: filled red relief with a lake and the octagonal Tokyo-3, panning down at 0.65 H/s. This is screen content scrolling, not the camera.
 - **terrain**: static → top-down roll-in → triple needle that pops in one field.
 - **schematic**: starts empty, then rows print in bursts to 21 by 1.4 s; about 21 static joint markers.
@@ -153,7 +162,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 - **overlay**: an EVA bust under red and cyan plate layers, in a 3-phase 10.7 Hz cycle; the layers step apart.
 
 ### Not in the reference videos
-`title`, `seele`, `activate`, `yashima`, `tree` and the hex-wall entries of `alert` follow the reference stills (`NERV\screenshots`) and the series in general. They were retimed to the anime-frame grid where they flash.
+`title`, `seele`, `activate`, `yashima`, `tree` and the hex-wall entries of `alert` follow the series in general: none of the 173 reference stills (`NERV\screenshots`) shows these screens. They were retimed to the anime-frame grid where they flash.
 
 ## Brightness
 The CRT glow brightens large flat areas about 1.5–1.8×. Several scenes therefore fill big areas at about 55–70 % of the colour sampled from the footage, so that the rendered result matches. Thin lines and text use the sampled colours.

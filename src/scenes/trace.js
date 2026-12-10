@@ -1,5 +1,5 @@
 import { H, W, X } from '../core/canvas.js';
-import { chance, clamp, hash, mkOnce, pick, ri, rr } from '../core/util.js';
+import { R, chance, clamp, hash, mkOnce, pick, ri, rr } from '../core/util.js';
 import { A, CEL } from '../core/era.js';
 import { FB, FT, MW, T } from '../core/type.js';
 import { DS } from '../core/draw.js';
@@ -117,19 +117,115 @@ function tri(g, x, y, s, up, c) {
   g.closePath();
   g.fill();
 }
+/* --- the red hex dump: the one legible frame at the end of the v4-S27a burst (still videoframe_72503) ---
+   An 8-digit address column stepping 0x10 a row, then two-digit bytes: 24 columns across the 4:3 picture. Bright red
+   condensed glyphs (#e92d2a) with a soft glow on a dark-red panel (#210301); drawn darker here (#d8261e on #120100)
+   because the CRT pass lifts both. Measured in units of the picture height:
+   rows 0.0322 apart from 0.074 down (the last one cut by the bottom edge), cap height 0.025, address 0.111 wide, bytes
+   0.0296 wide at a 0.041 pitch, 0.028 after the address. Wider screens get more columns at the same density.
+   The bytes read like 16-bit x86 code: an instruction stream, broken by rows of 00, little tables of repeating
+   records and repeated runs. */
+// prettier-ignore
+const OPS = [
+  '55', '8B EC', '83 EC ??', 'FF 76 ??', '9A ?? ?? ?? ??', '9A FF FF 00 00', '8D 46 ??', '16', '50', '6A 00', '6A ??',
+  '0E', 'E8 ?? ??', '8B E5', '5D', 'CA ?? 00', 'C3', 'CB', 'B8 ?? ??', '89 46 ??', '8B 46 ??', 'C4 5E ??', '26 8B 07',
+  '9B DD ??', '9B DF ??', 'DE ??', 'DC ??', 'EB ??', '74 ??', '75 ??', '3D ?? ??', '1E', '1F', '56', '57', '5E', '5F',
+  '33 C0', '0B C0', 'C7 46 ?? ?? ??', 'FF 36 ?? ??', 'A1 ?? ??', 'A3 ?? ??', '90', '47', '02', '07', 'FF FF', '00 00',
+];
+const hx = n => n.toString(16).toUpperCase().padStart(2, '0');
+// n rows of `cols` bytes (two-digit strings), from the shared random stream (so a seeded capture repeats)
+function hexRows(n, cols) {
+  const rows = [];
+  let q = [], // pending bytes of the instruction stream, which runs on from row to row
+    zero = -1; // where the last run of 00 rows ended (two runs never touch)
+  const code = () => {
+    while (q.length < cols)
+      for (const b of pick(OPS).split(' ')) q.push(b === '??' ? hx(chance(0.3) ? ri(0, 15) : ri(0, 255)) : b);
+    return q.splice(0, cols);
+  };
+  while (rows.length < n) {
+    const r = R();
+    if (r < 0.62) rows.push(code());
+    else if (r < 0.72) {
+      if (zero !== rows.length) for (let k = ri(1, 2); k > 0; k--) rows.push(Array(cols).fill('00'));
+      zero = rows.length;
+    } else if (r < 0.88) {
+      // a table: 4- or 8-byte records, mostly constant, the low bytes counting
+      const rec = Array.from({ length: pick([4, 8]) }, (_, i) =>
+        i % 2 ? hx(ri(0, 0x7f)) : hx(chance(0.7) ? 0 : ri(1, 6))
+      );
+      for (let k = ri(2, 3); k > 0; k--)
+        rows.push(
+          Array.from({ length: cols }, (_, i) =>
+            i % rec.length === 1 && chance(0.4) ? hx(ri(0, 15)) : rec[i % rec.length]
+          )
+        );
+    } else {
+      const m = code().slice(0, ri(8, 12));
+      rows.push(Array.from({ length: cols }, (_, i) => m[i % m.length]));
+    }
+  }
+  return rows.slice(0, n);
+}
+let hexScr = null; // [canvas, context] the glyphs are drawn on before the glow pass
+/* One page of the dump into context g (w×h), starting at address addr. Returns the address of the next page
+   (the row cut by the bottom edge is shown again at its top). */
+export function hexPage(g, w, h, addr, ink = '#d8261e', panel = '#120100') {
+  const ADW = 0.111,
+    GAP = 0.028,
+    BW = 0.0296,
+    PITCH = 0.041,
+    blk = n => ADW + GAP + (n - 1) * PITCH + BW;
+  // the unit k is the picture height, shrunk if even 8 columns would not fit the width
+  let k = h,
+    cols = Math.round(((0.84 * w) / k - (ADW + GAP + BW)) / PITCH) + 1;
+  if (cols < 8) {
+    cols = 8;
+    k = (0.84 * w) / blk(8);
+  }
+  cols = Math.min(cols, 48);
+  const rp = 0.0322 * k,
+    y0 = 0.074 * k,
+    nr = Math.max(1, Math.ceil((h - y0) / rp + 0.5)),
+    x0 = (w - blk(cols) * k) / 2 - 0.006 * w,
+    fs = (0.025 * k) / 0.72,
+    rows = hexRows(nr, cols);
+  if (!hexScr || hexScr[0].width !== w || hexScr[0].height !== h) hexScr = mk(w, h);
+  const [tc, t] = hexScr;
+  t.clearRect(0, 0, w, h);
+  t.font = FT(fs);
+  t.fillStyle = ink;
+  t.textAlign = 'left';
+  t.textBaseline = 'middle';
+  // squeeze the glyphs to the measured cell widths (the screen font is tall and narrow)
+  const sB = Math.min(1, (BW * k) / t.measureText('8D').width),
+    sA = Math.min(1, (ADW * k) / t.measureText('0000088D').width),
+    put = (s, x, y, sx) => {
+      t.setTransform(sx, 0, 0, 1, x, y);
+      t.fillText(s, 0, 0);
+    };
+  rows.forEach((r, i) => {
+    const y = y0 + i * rp;
+    put((addr + i * 16).toString(16).toUpperCase().padStart(8, '0'), x0, y, sA);
+    r.forEach((b, j) => put(b, x0 + (ADW + GAP + j * PITCH) * k, y, sB));
+  });
+  t.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = panel;
+  g.fillRect(0, 0, w, h);
+  // a soft glow under crisp glyphs, as the filmed screen shows it
+  g.save();
+  g.filter = `blur(${Math.max(0.6, fs * 0.1).toFixed(2)}px)`;
+  g.globalAlpha = 0.35;
+  g.drawImage(tc, 0, 0);
+  g.restore();
+  g.drawImage(tc, 0, 0);
+  return addr + (nr - 1) * 16;
+}
 function montageTex(w, h, kind, P) {
   const [c, g] = mk(w, h),
     u = w / 160;
   g.fillStyle = P.bg;
   g.fillRect(0, 0, w, h);
-  if (kind === 'glyph') {
-    // the last burst: a grid of tiny glyphs
-    g.fillStyle = P.hi;
-    for (let y = 0; y < h; y += 5 * u)
-      for (let x = 0; x < w; x += 4 * u)
-        for (let b = 0; b < 15; b++) if (chance(0.38)) g.fillRect(x + (b % 3) * u, y + Math.floor(b / 3) * u, u, u);
-    return c;
-  }
   if (kind === 'noise') {
     const im = g.createImageData(w, h);
     for (let i = 0; i < im.data.length; i += 4) {
@@ -327,10 +423,12 @@ const DIG = [
      flash shows the next timecode pair from a fixed cycle of five (0.42 s round). The maze under it jumps a quarter
      screen every anime frame.
    - 'montage' (v4-S27a) chained in front of it: a different dense red board every anime frame for about a second,
-     a last burst (glyph grid, then noise, then one orange board), then the trace path. A shorter montage burst
-     cuts in again later, as a second trace pass. */
+     a last burst (the legible red hex dump, then noise, then one orange board), then the trace path. A shorter
+     montage burst cuts in again later, as a second trace pass. */
 EV('trace', { tv: 1.8, eoe: 2, rb: 1 }, 'battle', () => {
-  const v = chance(0.6) ? 'montage' : 'path',
+  // ?v=montage|path pins the variant for test captures
+  const pin = new URLSearchParams(location.search).get('v'),
+    v = ['montage', 'path'].includes(pin) ? pin : chance(0.6) ? 'montage' : 'path',
     tw = clamp(Math.round(W * 0.5), 160, 800),
     th = Math.max(90, Math.round((tw * H) / W)),
     maze = mazeTile(tw, th * 2),
@@ -343,7 +441,11 @@ EV('trace', { tv: 1.8, eoe: 2, rb: 1 }, 'battle', () => {
     const mw = clamp(Math.round(W * 0.4), 120, 560),
       mh = Math.max(68, Math.round((mw * H) / W));
     mont = Array.from({ length: 8 }, (_, i) => montageTex(mw, mh, ['pcb', 'bars', 'tri'][i % 3], RED));
-    fin = [montageTex(mw, mh, 'glyph', RED), montageTex(mw, mh, 'noise', RED), montageTex(mw, mh, 'pcb', ORG)];
+    // the hex dump is the one legible frame, so it is drawn at up to 1280 px wide, not at montage size
+    const hw = clamp(Math.round(W), 320, 1280),
+      [hc, hg] = mk(hw, Math.max(120, Math.round((hw * H) / W)));
+    hexPage(hg, hc.width, hc.height, ri(0x20, 0x7ff) * 16);
+    fin = [hc, montageTex(mw, mh, 'noise', RED), montageTex(mw, mh, 'pcb', ORG)];
     const b2 = rr(5.2, 6.2);
     bursts = [
       [0, 1.0, 0],
@@ -355,7 +457,7 @@ EV('trace', { tv: 1.8, eoe: 2, rb: 1 }, 'battle', () => {
     const t = lt - b[0],
       f = Math.floor(t * 24),
       left = Math.floor((b[1] - lt) * 24);
-    // the last frames of the burst: glyph grid (1 af), noise (2 af), one orange board (1 af)
+    // the last frames of the burst: hex dump (1 af), noise (2 af), one orange board (1 af)
     let img;
     if (left < 4) img = fin[left === 3 ? 0 : left === 0 ? 2 : 1];
     else {

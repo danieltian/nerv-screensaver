@@ -6,11 +6,48 @@ import { FR, SR } from '../core/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
-// ?v=<variant> pins a variant for test captures
+// ?v=<variant> pins a variant for test captures; ?v=emerg-v3 / emerg-v4 also pins the EMERGENCY timing
+const pinQ = () => new URLSearchParams(location.search).get('v') || '';
 const pinV = vs => {
-  const q = new URLSearchParams(location.search).get('v');
+  const q = pinQ().split('-')[0];
   return vs.includes(q) ? q : pick(vs);
 };
+/* The EMERGENCY screen in its two timings (fractions of W and H, measured on the frames):
+   - v4-S02b: the bands on a 0.5 s envelope, the word about 1.0 W long at 0.41 W/s, only the bottom 非常事態 boxed.
+   - v3-S06 (fast): the bands loop every 4 video frames at 30 fps; the word ≈1.06 W long (cap height ≈0.24 H) with
+     ≈0.4 W between repeats, at ≈1.6 W/s; both 非常事態 boxed; the bracket bars at 21 % and 79 % W. */
+const EM4 = {
+    tb: 0.3, // top band bottom edge
+    bt: 0.71, // bottom band top edge
+    cap: 0.22,
+    len: 1.0,
+    gap: 0.33, // between repeats, in word lengths
+    spd: 0.41,
+    my: 0.505,
+    clip: [0.33, 0.68],
+    rule: 0.685,
+    tx: [0.3, 0.7],
+    ty: [
+      [0.08, 0.2],
+      [0.8, 0.92],
+    ],
+  },
+  EM3 = {
+    tb: 0.27,
+    bt: 0.72,
+    cap: 0.242,
+    len: 1.06,
+    gap: 0.4 / 1.06,
+    spd: 1.6,
+    my: 0.465,
+    clip: [0.3, 0.62],
+    rule: 0.64,
+    tx: [0.206, 0.794],
+    ty: [
+      [0.065, 0.19],
+      [0.79, 0.915],
+    ],
+  };
 // anime frame index (1/24 s): every flash in these shots changes on whole anime frames
 const AF = t => Math.floor(t * 24);
 const GOTH = s => `900 ${Math.max(1, s)}px "Yu Gothic","Hiragino Sans","Noto Sans JP","Meiryo",sans-serif`;
@@ -92,6 +129,9 @@ export function errorCel(inv = false) {
 
 EV('danger', { tv: 2.6, eoe: 2, rb: 1 }, 'battle', () => {
   const v = pinV(['danger', 'refused', 'emerg', 'error']),
+    pq = pinQ(),
+    // the EMERGENCY timing: v3-S06's fast loop or v4-S02b's slow envelope
+    fast = pq === 'emerg-v3' ? true : pq === 'emerg-v4' ? false : chance(0.5),
     once = mkOnce(),
     dp = chance(0.65)
       ? ['DUMMYPLUG', 'REI-00']
@@ -102,6 +142,8 @@ EV('danger', { tv: 2.6, eoe: 2, rb: 1 }, 'battle', () => {
         ]);
   return {
     dur: 9,
+    // the variant picks its own sound cue (src/audio/cues.js)
+    snd: v,
     // the DANGER and ERROR inserts are full-bleed and head-on (v1-S14, v1-S15)
     cam: v === 'danger' || v === 'error' ? null : undefined,
     draw(lt) {
@@ -211,61 +253,84 @@ EV('danger', { tv: 2.6, eoe: 2, rb: 1 }, 'battle', () => {
         return;
       }
       if (v === 'emerg') {
-        // v4-S02b: bands on a 0.5 s envelope (hard on 0.27 s, fade 0.125 s with [ ] brackets, off 0.1 s);
-        // the stripes never move; EMERGENCY scrolls smoothly at 0.41 W/s (composited on video, so not quantised)
-        const ph = lt % 0.5,
-          lvl = ph < 0.27 ? 1 : ph < 0.395 ? 1 - (ph - 0.27) / 0.125 : 0,
+        // the stripes never move; EMERGENCY scrolls smoothly (composited on video, so not quantised)
+        const G = fast ? EM3 : EM4,
           cyc = Math.floor(lt / 0.5);
+        let lvl;
+        if (fast) {
+          // v3-S06: a video-rate loop of 4 frames at 30 fps (7.5 Hz): bright, bright, dim (≈55 %) with the bracket
+          // bars beside the boxes, then black with only the bars left (measured levels 102 102 54 9 | 102 102 72 6 …)
+          lvl = [1, 1, 0.55, 0][Math.floor(lt * 30) % 4];
+        } else {
+          // v4-S02b: a 0.5 s envelope: hard on 0.27 s, fade 0.125 s with [ ] brackets, off 0.1 s
+          const ph = lt % 0.5;
+          lvl = ph < 0.27 ? 1 : ph < 0.395 ? 1 - (ph - 0.27) / 0.125 : 0;
+        }
         once('s', true, () => sfx('klaxon'));
         if (cyc % 2 === 0) once('a' + cyc, cyc < 16, () => sfx('alarm'));
         FR(0, 0, W, H, '#000');
-        const red = CEL() ? '#b80404' : A('r'),
-          tb = H * 0.3,
-          bt = H * 0.71;
+        // v3's red is filled at ≈70 % of the sampled #a50008: the CRT glow brightens big flat areas
+        const red = CEL() ? (fast ? '#760006' : '#b80404') : A('r'),
+          tb = H * G.tb,
+          bt = H * G.bt;
         if (lvl > 0) {
           X.save();
           X.globalAlpha = lvl;
           vBand(0, tb, red, 1, H * 0.2, H * 0.085);
           vBand(bt, H - bt, red, -1, H * 0.2, H * 0.085);
-          const jf = FM(Math.min(H * 0.085, W * 0.065)),
-            jw = MW('非常事態', jf),
-            dk = '#4a0000';
-          T('非常事態', W / 2, H * 0.135, jf, dk, 'center', 'middle');
-          FR(W / 2 - jw * 0.62, H * 0.855 - H * 0.06, jw * 1.24, H * 0.12, '#3a0000');
-          SR(W / 2 - jw * 0.62, H * 0.855 - H * 0.06, jw * 1.24, H * 0.12, red, Math.max(1.5, H * 0.004));
-          T('非常事態', W / 2, H * 0.858, jf, red, 'center', 'middle');
+          if (fast) {
+            // v3: both 非常事態 sit in near-black boxes, the characters spaced wide, in the stripes' red
+            const cs = Math.min(H * 0.125, W * 0.09),
+              jf = FM(cs),
+              pitch = Math.min(W * 0.13, cs * 2);
+            for (const yc of [0.128, 0.853]) {
+              const bw = pitch * 3 + cs * 1.5;
+              FR(W / 2 - bw / 2, H * (yc - 0.068), bw, H * 0.136, '#140002');
+              SR(W / 2 - bw / 2, H * (yc - 0.068), bw, H * 0.136, '#4a0006', Math.max(1, H * 0.003));
+              [...'非常事態'].forEach((ch, i) =>
+                T(ch, W / 2 + (i - 1.5) * pitch, H * (yc + 0.004), jf, red, 'center', 'middle')
+              );
+            }
+          } else {
+            const jf = FM(Math.min(H * 0.085, W * 0.065)),
+              jw = MW('非常事態', jf),
+              dk = '#4a0000';
+            T('非常事態', W / 2, H * 0.135, jf, dk, 'center', 'middle');
+            FR(W / 2 - jw * 0.62, H * 0.855 - H * 0.06, jw * 1.24, H * 0.12, '#3a0000');
+            SR(W / 2 - jw * 0.62, H * 0.855 - H * 0.06, jw * 1.24, H * 0.12, red, Math.max(1.5, H * 0.004));
+            T('非常事態', W / 2, H * 0.858, jf, red, 'center', 'middle');
+          }
           X.restore();
         }
         // the bracket ticks: beside the 非常事態 boxes while the bands dim, alone once they are off
         if (lvl < 1) {
-          X.fillStyle = '#ff6a1a';
-          const tw = Math.max(2, W * 0.007);
-          for (const xx of [W * 0.3, W * 0.7])
-            for (const [y0, y1] of [
-              [0.08, 0.2],
-              [0.8, 0.92],
-            ]) {
+          // v3's are plain bars, darker while the bands are dim; v4's grow [ ] serifs while the bands fade
+          X.fillStyle = fast && lvl > 0 ? '#b02a0c' : fast ? '#e8582a' : '#ff6a1a';
+          const tw = Math.max(2, W * (fast ? 0.017 : 0.007));
+          for (const xx of G.tx.map(f => W * f))
+            for (const [y0, y1] of G.ty) {
               X.fillRect(xx - tw / 2, H * y0, tw, H * (y1 - y0));
-              if (lvl > 0) {
+              if (lvl > 0 && !fast) {
                 const d = xx < W / 2 ? 1 : -1;
                 X.fillRect(xx, H * y0, d * W * 0.012, tw);
                 X.fillRect(xx, H * y1 - tw, d * W * 0.012, tw);
               }
             }
         }
-        const { fs, sx } = capFit('EMERGENCY', z => FB(z, 800), H * 0.22, W * 1.0, 0.6, 1.25),
-          f2 = FB(fs, 800),
+        const wt = fast ? 700 : 800,
+          { fs, sx } = capFit('EMERGENCY', z => FB(z, wt), H * G.cap, W * G.len, 0.6, 1.25),
+          f2 = FB(fs, wt),
           ww = MW('EMERGENCY', f2) * sx,
-          per = ww * 1.33,
-          my = H * 0.505;
+          per = ww * (1 + G.gap),
+          my = H * G.my;
         X.save();
         X.beginPath();
-        X.rect(0, H * 0.33, W, H * 0.35);
+        X.rect(0, H * G.clip[0], W, H * (G.clip[1] - G.clip[0]));
         X.clip();
-        for (let px = -((lt * W * 0.41) % per); px < W; px += per)
-          T('EMERGENCY', px, my, f2, CEL() ? '#eb521a' : A('a'), 'left', 'middle', sx);
+        for (let px = -((lt * W * G.spd) % per); px < W; px += per)
+          T('EMERGENCY', px, my, f2, CEL() ? (fast ? '#d03c16' : '#eb521a') : A('a'), 'left', 'middle', sx);
         X.restore();
-        FR(0, H * 0.685, W, Math.max(2, H * 0.006), CEL() ? '#e0200a' : A('r'));
+        FR(0, H * G.rule, W, Math.max(2, H * (fast ? 0.009 : 0.006)), CEL() ? '#e0200a' : A('r'));
         return;
       }
       // v1-S15 / v3-S12 / v4-S27c: the whole screen swaps red ERROR ⇄ black every anime frame. A burst lasts 1.5 s

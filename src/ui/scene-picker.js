@@ -62,6 +62,7 @@ const SCENES = [
   ['slots', 'Circuit disconnect'],
   ['die', 'Circuit die (interstitial)'],
   ['overlay', 'EVA plate overlay'],
+  ['life', 'LIFE bars (safety line)'],
 ];
 // scene list: RANDOM, or lock the show to one scene (clicks, SPACE and the cycle timer then replay only that scene)
 export const SCN = [['random', 'Random'], ...SCENES],

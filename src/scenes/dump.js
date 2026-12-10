@@ -1,10 +1,11 @@
 import { H, W, X } from '../core/canvas.js';
 import { E } from '../core/era.js';
-import { R, chance, hash, mkOnce, pick, ri, rr } from '../core/util.js';
+import { R, chance, clamp, hash, mkOnce, pick, ri, rr } from '../core/util.js';
 import { sz } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
+import { hexPage } from './trace.js';
 
 const AA = 'ACDEFGHIKLMNPQRSTVWY',
   AN = 'abcdefghijklmnopqrstuvwxyz0123456789',
@@ -27,10 +28,55 @@ const TOK = [
   () => `color=${ri(1, 6)}`,
 ];
 
+/* `hex`: the red hex dump that ends the v4-S27a montage (still videoframe_72503, drawn by hexPage in trace.js) as a
+   memory dump of its own. No reference shot holds it, so it takes the soup's anime-frame jumps: runs of a new page
+   every anime frame, then one page held for 0.3–1.2 s. Five pages, each a different address range, are drawn up
+   front and flipped in random order. */
+function hexDump(once) {
+  const tw = clamp(Math.round(W), 320, 1280),
+    th = Math.max(120, Math.round((tw * H) / W)),
+    pages = [];
+  for (let i = 0, a = ri(0x20, 0x3ff) * 16; i < 5; i++) {
+    const c = document.createElement('canvas');
+    c.width = tw;
+    c.height = th;
+    a = hexPage(c.getContext('2d'), tw, th, a) + ri(0, 64) * 16;
+    pages.push(c);
+  }
+  // the page on each anime frame, and whether it is part of a run (a flip on every frame)
+  const seq = [];
+  let last = -1;
+  const next = () => {
+    let p;
+    do p = ri(0, pages.length - 1);
+    while (p === last);
+    return (last = p);
+  };
+  while (seq.length < 480) {
+    const p = next();
+    for (let k = ri(8, 28); k > 0; k--) seq.push([p, 0]);
+    for (let k = ri(4, 12); k > 0; k--) seq.push([next(), 1]);
+  }
+  return {
+    dur: 10,
+    draw(lt) {
+      const [p, run] = seq[Math.floor(lt * 24) % seq.length];
+      X.drawImage(pages[p], 0, 0, W, H);
+      // a relay rattles with the flips; the drive works between them
+      if (run) chatS('relay');
+      once('c' + Math.floor(lt / 0.8), true, () => chatS('chatter'));
+    },
+  };
+}
+
 EV('dump', { tv: 1.6, eoe: 1.2, rb: 1.4 }, 'plan', () => {
-  const prot = chance(0.4),
+  // ?v=soup|protein|hex pins the variant for test captures
+  const pin = new URLSearchParams(location.search).get('v'),
+    r = R(),
+    v = ['soup', 'protein', 'hex'].includes(pin) ? pin : r < 0.2 ? 'hex' : r < 0.52 ? 'protein' : 'soup',
     once = mkOnce();
-  if (!prot) {
+  if (v === 'hex') return hexDump(once);
+  if (v === 'soup') {
     /* v1-S25–S27, v3-S25–S26: a pale serif-mono wall that jumps to a different random crop every anime frame, with
        single-frame full-screen red flashes that accelerate (6, 5, 3 af apart). The arc repeats with a fresh quiet
        stretch; the first page of each run is large type, later pages small (v3) or all about 15 rows (v1). */

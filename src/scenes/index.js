@@ -55,3 +55,4 @@ import './decon.js';
 import './slots.js';
 import './die.js';
 import './overlay.js';
+import './life.js';
