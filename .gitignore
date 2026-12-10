@@ -7,6 +7,6 @@ screenshots/
 shots/
 node_modules/
 # sound effects cut from the reference videos by tools/sfx/extract.mjs: someone else's recordings, local use only
-sfx/*.wav
+/sfx/
 # per-machine Claude Code settings
 .claude/settings.local.json

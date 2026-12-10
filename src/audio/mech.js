@@ -2,6 +2,7 @@ import { state } from '../core/state.js';
 import { R, TAU, clamp, pick, ri, rr } from '../core/util.js';
 import { AU, J, ct } from './engine.js';
 import { aBQ, aCH, aGN, aNS, aOFF, aOS, smp } from './synth.js';
+import { cueAmbient } from './cues.js';
 
 /* ---------- mechanical sound synthesis ----------
    Every effect is rendered once into sample buffers by modal synthesis (FoleyAutomatic / Traer–McDermott style):
@@ -753,6 +754,7 @@ export function ambTick() {
   } catch (e) {
     return;
   }
+  if (cueAmbient()) return; // slices of the videos' data sounds instead of the modelled machine room
   const t = ct() + 0.05,
     r = R();
   if (r < 0.3) keys(t, ri(4, 14), 0.5);

@@ -1,5 +1,5 @@
 // Checks the hosted copy before republishing: serves only the files that get published (no music/) and checks that
-//   1. the show starts and draws, and music reports missing,
+//   1. the show starts and draws, music reports missing, and the effects fall back to synthesis (no sfx/),
 //   2. MP3s loaded by hand (as through Settings) decode, and come back from IndexedDB after a reload,
 //   3. a dozen scene changes run without console errors.
 // Each run checks both ways a host can answer a missing file: a 404, or the index page with status 200.
@@ -75,6 +75,8 @@ async function run(mode) {
     l1 = await lit();
   check(l1 > 1000, `show draws (${l1} lit samples)`);
   check(m1 === 'missing', `music reports missing without music/ (${m1})`);
+  const cs = await page.eval(`import('./src/audio/cues.js').then(m => m.CUE.state)`);
+  check(cs === 'none', `sound effects fall back to synthesis without sfx/ (${cs})`);
   if (haveMp3) {
     await page.eval(`(async () => {
       const f = async n => new File([await (await fetch('/__test/' + encodeURIComponent(n))).arrayBuffer()], n, { type: 'audio/mpeg' });

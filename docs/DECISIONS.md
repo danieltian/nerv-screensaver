@@ -126,3 +126,15 @@ Three generations:
     - Large flat colours are drawn darker than sampled, because the CRT glow brightens them about 1.5–1.8×.
     - Sound stays mechanical and is timed to the events. A strobe burst gets one sound, not one per flash.
 - **Test tooling grew to match:** URL test mode (`src/dev.js`), `shoot` with consecutive anime-frame times and pinned variants (`--v`), scoped stress runs, and a perf probe.
+
+## 11. Sound effects from the sound-design videos
+
+- **Request (2026-12-10):** use the sound effects in the reference videos instead of the generated ones, from every video except v4 (Interfaces of NGE, upscaled).
+- **What the footage is:** v1–v3 are fan-made sound redesigns. Each shot carries its own designed sound, cut with the picture, and there is no music under it.
+- **Decision:**
+  - One cue per catalogued shot, played as the scene that draws the shot comes on, and the last scene's sound is cut with the picture, as in the videos.
+  - The scenes' existing sfx() events play cues of a matching category (alarm, error, stamp, glitch, collapse, data, power, signal), preferring the scene's own.
+  - Scenes with no shot in v1–v3 (title, seele, yashima …) get only the category stand-ins.
+- **Licensing:** the cues are someone else's work. They live in the git-ignored `sfx/`, are never committed or published, and the hosted copy keeps the synthesized effects. The repo holds only the cut list and the tool (`tools/sfx/`).
+- **Earlier sound brief:** "mechanical 1990s, nothing tonal" (§5) now describes only the fallback set. The videos' cues include tonal alarms and data chirps; the owner asked for them by name.
+- **Hard cuts:** the audit for missing screens found single white frames and short black lead-ins between shots (v4-S23b–S26, v4-S19 → S20a, v4-S20b). `go()` now makes 10 % of screen changes a one-frame white flash, and another 15 % of changes away from a full-screen scene about three black frames. These cuts play no glitch sound, so the next scene's cue starts on the cut.

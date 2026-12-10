@@ -37,6 +37,7 @@ src/
     mech.js           modal-synthesis toolkit (pulse, bank, burst …) and buildSmp(): every mechanical sample
     synth.js          small oscillator and envelope helpers
     sfx.js            SFX table: the named effects the scenes call with sfx(name)
+    cues.js           effects cut from the sound-design videos (sfx/): scene cues, sfx() stand-ins, ambient slices
   dash/
     widget.js         WID registry and def()
     widgets/*.js      one file per monitor-wall widget (45); widgets/index.js imports them all
@@ -44,7 +45,7 @@ src/
     chrome.js         status bar, bottom ticker, drawDash()
   scenes/
     registry.js       EVS registry and EV()
-    *.js              one file per full-screen scene (55); scenes/index.js imports them all
+    *.js              one file per full-screen scene (56); scenes/index.js imports them all
   render/
     crt.js            WebGL CRT shader (GL_FS), glInit(), glDraw(); era bezels
     camera.js         off-angle camera: camSet(kind), homography
@@ -159,7 +160,8 @@ All tools start the static server on a free port and drive headless Edge or Chro
 | `node tools/shoot.mjs psycho,magi --era tv --t 4.4` | screenshots to `shots/` (`all` = every scene; `--t 1,1.0417` for consecutive anime frames; `--v error` pins a variant; `--wid osc,route` for a widget wall; `--cam ev`; `--import scenes/new.js`) |
 | `node tools/stress.mjs` | every scene, widget and era at 6 sizes (300×200 to 4K), then a smoke run of the real show; non-zero exit on any error |
 | `node tools/stress.mjs --only id1,id2 --nosmoke` | just these scenes/widgets (add `--import scenes/new.js` for an unregistered scene) |
-| `node tools/audio-test.mjs` | renders all 21 effects offline: peak, RMS, NaN check |
+| `node tools/audio-test.mjs` | renders all 21 synthesized effects offline (peak, RMS, NaN check), and one cue per category when `sfx/` exists |
+| `node tools/sfx/extract.mjs --ref <folder>` | cuts the sound-design videos' effects into `sfx/` (see `docs/AUDIO.md`, Cues) |
 | `node tools/host-test.mjs` | before republishing the artifact: serves only the published files (no `music/`) and checks the show starts and hand-loaded MP3s play and survive a reload (`--list` prints the file set) |
 | `node tools/perf.mjs --size 1920x1080` | per-scene setup and draw cost (worst case: each draw is forced to finish) |
 | `python tools/video/analyze.py <NERV folder>/videos/x.mp4 out/` | frame-by-frame segmentation of a reference video (see `docs/VIDEO-ANALYSIS.md`) |

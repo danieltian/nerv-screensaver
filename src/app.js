@@ -1,12 +1,13 @@
 import { state } from './core/state.js';
 import { DPR, G, H, RM, W, X, cv, gc } from './core/canvas.js';
-import { chance, clamp, pick, rr, wpick } from './core/util.js';
+import { R, chance, clamp, pick, rr, wpick } from './core/util.js';
 import { LS } from './core/storage.js';
 import { A, CEL, E, ERAS, setEra } from './core/era.js';
 import { CJK, FB, FM, T } from './core/type.js';
 import { AU } from './audio/engine.js';
 import { setMood } from './audio/music.js';
 import { sfx } from './audio/sfx.js';
+import { cueScene } from './audio/cues.js';
 import { makeDash } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
 import { EVS } from './scenes/registry.js';
@@ -19,7 +20,15 @@ if (!['auto', 'tv', 'eoe', 'rb'].includes(state.eraMode)) state.eraMode = 'auto'
 state.cyc = +LS.get('nerv-cycle', '0') || 0;
 AU.mus = LS.get('nerv-mus', '1') === '1';
 AU.vol = clamp(+LS.get('nerv-vol', '70') / 100, 0, 1);
+// a change of screen: usually the 0.8 s glitch with a black midpoint; sometimes a hard cut as in the footage,
+// either one white field between the two screens (v4-S23b–S26) or about three black frames (v4-S19 → S20a, v4-S20b)
 export function go(fn) {
+  const r = RM ? 1 : R();
+  if (r < 0.1 || (r < 0.25 && state.scene && state.scene.type === 'ev')) {
+    const hard = r < 0.1 ? 'white' : 'black';
+    state.trans = { t0: state.now, dur: hard === 'white' ? 1 / 24 : 3 / 24, fn, sw: false, hard };
+    return;
+  }
   sfx('stat');
   state.trans = {
     t0: state.now,
@@ -44,6 +53,7 @@ export function startDash() {
   applyDur(state.scene);
   camSet(state.dashN > 1 && chance(0.2) ? 'dash' : null, state.scene.dur);
   setMood(DASH_MOOD[state.scene.alert]);
+  cueScene('dash'); // cuts the last scene's sound with the picture
   if (state.scene.alert === 'alert') sfx('alarm3');
 }
 // events can ask for a camera ('ev' angled close-up, 'mon' monitor with bezel, 'tilt' dutch angle); otherwise about a third are shot off-angle
@@ -56,8 +66,9 @@ export function startEvent(id) {
       );
   state.lastEv = e.id;
   const o = e.make();
-  state.scene = { type: 'ev', id: e.id, dur: o.dur, draw: o.draw, t0: state.now };
+  state.scene = { type: 'ev', id: e.id, dur: o.dur, draw: o.draw, t0: state.now, snd: o.snd };
   applyDur(state.scene);
+  cueScene(e.id, o.snd);
   camSet(
     o.cam !== undefined ? o.cam : !FLAT.has(e.id) && chance(0.3) ? pick(['ev', 'ev', 'low', 'mon']) : null,
     state.scene.dur
@@ -137,7 +148,7 @@ export function frame(ms) {
   let gk = 0;
   if (state.trans) {
     const k = (state.now - state.trans.t0) / state.trans.dur;
-    if (!state.trans.sw && k >= 0.5) {
+    if (!state.trans.sw && k >= (state.trans.hard ? 0 : 0.5)) {
       state.trans.sw = true;
       state.trans.fn();
     }
@@ -148,6 +159,9 @@ export function frame(ms) {
         state.scPend = null;
         goScene(q);
       }
+    } else if (state.trans.hard) {
+      X.fillStyle = state.trans.hard === 'white' ? '#f2f2ee' : '#000';
+      X.fillRect(0, 0, W, H);
     } else {
       gk = 1 - Math.abs(k - 0.5) * 2;
       if (Math.abs(k - 0.5) < 0.07) {

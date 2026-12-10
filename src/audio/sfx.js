@@ -2,6 +2,7 @@ import { R, clamp, pick, ri, rr } from '../core/util.js';
 import { AU, J, ct } from './engine.js';
 import { aAD, aBQ, aCH, aGN, aNS, aOFF, aOS, aWS, smp } from './synth.js';
 import { hdd, keys, motor } from './mech.js';
+import { cueEvent } from './cues.js';
 
 export const SFX = {
   // a tally counter advancing (rate follows the caller's value)
@@ -229,6 +230,7 @@ export function sfx(k, ...a) {
   if (!AU.on || !AU.C || document.hidden) return;
   if (!AU.test && AU.C.state !== 'running') return;
   try {
+    if (cueEvent(k)) return; // the sound-design videos' own effect, when sfx/ has been extracted
     SFX[k](...a);
   } catch (e) {}
 }

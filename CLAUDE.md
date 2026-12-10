@@ -23,10 +23,11 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 ## Hard rules
 
 - **Never publish or commit the MP3s** (`music/*.mp3`). They're commercial recordings: *Neon Genesis Evangelion* OST, Shiro Sagisu / Geneon. The hosted artifact asks viewers to load their own copies.
+- **Never publish or commit the extracted sound effects** (`sfx/`). `tools/sfx/extract.mjs` cuts them from fan-made sound-design videos: someone else's recordings, for local use only. The hosted copy runs on the synthesized effects.
 - Draw everything in code. Never paste anime frames into the app. The reference stills and videos live outside the repo, in the `screenshots\` and `videos\` folders of the owner's reference folder; they are reference material only.
 - Hosted copy:
   - Private claude.ai artifact, slug `2def16ae-c78c-4da7-b7b8-cf80c613046d` (https://claude.ai/artifact/6fz1RpPRRC2PY8gVw4MHor).
-  - Published from files (`publish_files`): `index.html`, `styles.css`, `assets/nerv-logo.png` and everything in `src/`, 133 files as of 2026-12-10. Never `music/`, `videos/`, `screenshots/`, `shots/`, `docs/` or `tools/`.
+  - Published from files (`publish_files`): `index.html`, `styles.css`, `assets/nerv-logo.png` and everything in `src/`. Never `music/`, `sfx/`, `shots/`, `docs/` or `tools/`.
   - Before republishing, run `node tools/host-test.mjs` (`--list` prints the file set to publish).
 
 ## Owner's preferences (from feedback)
@@ -38,13 +39,18 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 - **Camera:** off-angle shots are good, but the camera is **stationary** (no pan or zoom during a shot) and framing stays **wide** (most of the panel visible).
 - **CRT:** full glow; visible but not heavy colour fringing; no heavy blur at the corners.
 - **Sound:**
-  - Mechanical and 1990s: keyboards, relays, switches, counters, drives, printer, bells, buzzers, freight lift.
-  - Anything tonal or "beep boop" / sci-fi gets rejected.
-  - Synthesis: modal, physically informed (see `docs/AUDIO.md`).
+  - Since 2026-12-10 the effects are the ones in the three sound-design videos (v1–v3, not v4), cut per shot into `sfx/` and played with the scene that draws that shot (`src/audio/cues.js`, `docs/AUDIO.md`).
+  - The synthesized set is the fallback (hosted copy, or before extraction). Its brief still stands: mechanical and 1990s (keyboards, relays, switches, counters, drives, printer, bells, buzzers, freight lift), never tonal "beep boop", modal synthesis.
 - **Settings and scenes:**
   - The NERV emblem (bottom right) toggles settings; the panel never auto-hides; there's no X button.
   - A click anywhere changes the scene.
   - The scene selector defaults to RANDOM; picking a scene locks the show to it.
+
+## Version control
+
+- Git repo, branch `main`. Commits use the owner's GitHub no-reply address and are signed with the owner's SSH key; the same key is used for SSH auth (`core.sshCommand`). All of this is in the repo's local git config; the global config (another identity) is untouched.
+- `git log --show-signature` verifies against the allowed-signers file named in the local git config (`gpg.ssh.allowedSignersFile`).
+- Commit only when asked. Never commit `music/` MP3s or `sfx/`.
 
 ## Verifying changes
 

@@ -179,6 +179,7 @@ EV('word', { tv: 2, eoe: 2, rb: 1 }, 'tension', () => {
     once = mkOnce();
   return {
     dur: v === 'vanished' ? 7 : 6.5,
+    snd: v, // picks this variant's own sound cue (src/audio/cues.js)
     draw(lt) {
       FR(0, 0, W, H, '#000');
       if (v === 'password') {

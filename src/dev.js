@@ -24,6 +24,7 @@ import { ERAS, setEra } from './core/era.js';
 import { AU } from './audio/engine.js';
 import { auInit } from './audio/init.js';
 import { SFX } from './audio/sfx.js';
+import { CAT, cueEvent, cueLoad } from './audio/cues.js';
 import { WID } from './dash/widget.js';
 import { makeDash, makePanel } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
@@ -231,6 +232,16 @@ async function audioTest() {
     segs.push([k, t, t + d]);
     t += d + 0.3;
   }
+  // the cues cut from the sound-design videos (only when sfx/ has been extracted): one per category, played
+  // through the same path as in the show
+  const nCue = await cueLoad(true);
+  if (nCue)
+    for (const [cat, names] of Object.entries(CAT)) {
+      AU.tOv = t;
+      if (!cueEvent(names[0])) errs.push(`cue ${cat}: nothing played`);
+      segs.push(['cue:' + cat, t, t + 2.5]);
+      t += 2.8;
+    }
   AU.tOv = null;
   const buf = await oc.startRendering();
   const c0 = buf.getChannelData(0),
@@ -251,11 +262,11 @@ async function audioTest() {
       ss += c0[i] * c0[i];
       c++;
     }
-    return `${name.padEnd(8)} peak ${db(pk)} dB  rms ${(10 * Math.log10(ss / Math.max(1, c) + 1e-12)).toFixed(1)} dB${nan ? '  NaN ' + nan : ''}`;
+    return `${name.padEnd(14)} peak ${db(pk)} dB  rms ${(10 * Math.log10(ss / Math.max(1, c) + 1e-12)).toFixed(1)} dB${nan ? '  NaN ' + nan : ''}`;
   });
   const bad = rows.filter(r => r.includes('NaN')).length + errs.length;
   report(
-    `AUDIOTEST effects=${segs.length} errors=${bad} init=${initMs}ms\n${errs.join('\n')}${errs.length ? '\n' : ''}${rows.join('\n')}`
+    `AUDIOTEST effects=${segs.length} cues=${nCue} errors=${bad} init=${initMs}ms\n${errs.join('\n')}${errs.length ? '\n' : ''}${rows.join('\n')}`
   );
 }
 

@@ -1,6 +1,6 @@
 # Audio
 
-All sound uses the Web Audio API. There are two parts: the **music engine** (two MP3s locked together) and the **effects engine** (procedurally synthesized mechanical sounds).
+All sound uses the Web Audio API. There are three parts: the **music engine** (two MP3s locked together), the **cues** (sound effects cut from the sound-design videos, used when `sfx/` has been extracted) and the **effects engine** (procedurally synthesized mechanical sounds, the fallback).
 
 ## Bus graph
 
@@ -13,6 +13,7 @@ effects → spk (console speakers) ┐
 music  → mbus (MUSIC toggle) ────────────┘
           hall (3 s IR) and small (0.5 s IR) convolvers fed by sends
 bed (mains hum, room tone, equipment fans) → sbus, fades with SOUND
+cues (sfx/*.wav, dry) → cue → sbus
 ```
 
 ## Music: two tracks, one crossfader
@@ -61,7 +62,42 @@ Sources are tried in order:
 2. Copies the viewer loaded via **LOAD THE TWO MP3s**, or dropped on the screen, stored in IndexedDB as `trk-db` / `trk-st`. Files are matched by name (`/decisive/i`, `/prep|spending/i`).
 3. Otherwise the settings panel shows **MUSIC FILES NOT FOUND** with the load button.
 
+## Cues: the sound-design videos' own effects
+
+The owner asked (2026-12-10) for the effects in the reference videos to replace the synthesized ones. Three of the four reference videos (v1 `-39XcJlXdIA`, v2 `brpKGTnkVdI`, v3 `G29_YdqecHw`) are fan-made sound redesigns of the NERV screens. v4 (Interfaces of NGE, upscaled) is left out, as asked.
+
+**What the videos' audio is.** A dense, designed bed with no music: every shot has its own sound, which starts and stops on the picture cut (the spectrograms change exactly at the catalogue's cuts). So one shot gives one self-contained cue for the scene that draws it.
+
+**Extraction** (`node tools/sfx/extract.mjs --ref <folder> [--only id,…]`, or `NERV_REF` in place of `--ref`):
+- The cut list is `tools/sfx/cues.json`: 65 cues, one per shot, with the catalogue's start and end, the scenes (and variants) that draw the shot, and a category.
+- Each video's audio trails its picture by a steady amount, measured as the median distance from each catalogue cut to the biggest change in the sound near it: v1 33 ms, v2 72 ms, v3 64 ms. Each cut is placed at catalogue time + lag, then snapped to the sharpest spectral edge within ±45 ms. (Searching wider picked internal changes, such as the end of the first ALERT horn instead of its start.)
+- Fades 3 ms in, 12 ms out. Level: RMS −18 dBFS, peak ≤ −1 dBFS, at most +12 dB of gain. A cue quieter than −45 dBFS is skipped (that dropped v1-S46c, the 0.13 s DELETE strobe).
+- Writes `sfx/<id>.wav` (44.1 kHz 16-bit stereo, about 13 MB in all) and `sfx/index.json`. `sfx/` is git-ignored and never published.
+
+**Playback** (`src/audio/cues.js`):
+- `cueLoad()` runs at audio start. Without `sfx/index.json` (the hosted copy) nothing changes.
+- **Scene cue:** when a scene comes on, the previous scene's cue is cut (30 ms fade) and one of the new scene's own cues plays at 0.8. Variants pick their own cue: scenes return `snd` (`word`: the variant; `danger`: the variant; `alert`: `chev` or `hex`).
+- **Events:** `sfx(name)` plays a cue of the name's category instead of the synthesized effect, preferring the current scene's own cues. Frequent small events (`blip`, `tick`, `type`, `chatter`, `relay`, `stat`, `ok` …) play a random slice of 0.05–0.9 s with short fades. At most 6 cue voices sound at once.
+- **Monitor wall:** the ambient tick plays a quiet 0.15–0.5 s slice of a data or signal cue instead of the modelled machine room.
+
+| category | stands in for | cues from |
+|---|---|---|
+| alarm | `alarm`, `alarm3`, `klaxon` | WARNING, DANGER, ALERT, EMERGENCY, hex wall |
+| error | `ng`, `fire` | ERROR, 666 flood, MAGI overrun, PENETRATING, 601 |
+| stamp | `stamp`, `ok`, `lock`, `field` | covers, 極秘 stamp, PROTECT 666, A.T. Field |
+| glitch | `stat` (scene change) | the uploader's analog glitch, TV static, circuit interstitial |
+| collapse | `down` | field lines collapsing, VANISHED |
+| data | `blip`, `tick`, `type`, `chatter`, `relay` | boot logs, text dumps, network views, registers |
+| power | `charge`, `launch` | reserve energy, battery, schematic, harmonics, SYNC |
+| signal | `bell`, `radio`, `roar` | brain, neuron, psychographs, essence, pattern, maps |
+
+The categories were assigned from what each shot shows and its spectrogram, not by ear; retune them in `cues.json` and rerun the extractor.
+
+**Levels** (audio test, offline render, 2.5 s windows): alarm cue −25.8 dB RMS against −24.6 for the synthesized `alarm`; error −22.4; stamp −28.8; collapse −22.5; power −24.8; signal −30.6; the sliced glitch and data cues −47 to −49.
+
 ## Effects: modal synthesis of mechanical parts
+
+This is the fallback set: it plays wherever no cue is loaded.
 
 ### Method
 

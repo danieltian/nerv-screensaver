@@ -76,6 +76,7 @@ EV('alert', { tv: 3, eoe: 2, rb: 2 }, 'battle', () => {
     once = mkOnce();
   return {
     dur: 10,
+    snd: v.chev ? 'chev' : 'hex', // picks this variant's own sound cue (src/audio/cues.js)
     draw(lt) {
       const k = v.k;
       once('s', true, () => sfx('klaxon'));

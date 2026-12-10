@@ -1,6 +1,7 @@
 import { R } from '../core/util.js';
 import { AU, makeIR } from './engine.js';
 import { MZ, musLoad } from './music.js';
+import { cueLoad } from './cues.js';
 import { aBQ, aCH, aGN, aOS, aWS } from './synth.js';
 import { ambTick, buildSmp } from './mech.js';
 
@@ -191,6 +192,7 @@ export function auInit(ctx) {
   }
   if (!ctx) {
     musLoad();
+    cueLoad();
     setInterval(() => {
       if (R() < 0.12) ambTick();
     }, 1000);

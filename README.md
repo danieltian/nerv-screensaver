@@ -20,6 +20,7 @@ npm start
 2. Put your own copies of the two MP3s in `music/`, named `Decisive Battle.mp3` and `Spending Time In Preparation.mp3`.
    - Without them it runs silent apart from the effects.
    - You can also load them from the settings panel; they're kept in the browser.
+3. Optional: with the reference videos at hand, `node tools/sfx/extract.mjs --ref <folder containing videos/>` cuts their sound effects into `sfx/`, and the show uses them instead of the synthesized ones (see `docs/AUDIO.md`).
 
 ## Controls
 
@@ -55,4 +56,4 @@ In the settings panel, choosing a scene locks the show to it; RANDOM unlocks.
 ## Copyright
 
 - *Neon Genesis Evangelion*, NERV and the soundtrack (music by Shiro Sagisu) belong to their owners. This project is unofficial and non-commercial.
-- It contains no anime frames and no music. The MP3s are git-ignored local material, and the reference videos and screenshots live outside the repo; don't commit or publish any of them.
+- It contains no anime frames, no music and no recorded sound effects. The MP3s and the extracted effects (`sfx/`) are git-ignored local material, and the reference videos and screenshots live outside the repo; don't commit or publish any of them.
