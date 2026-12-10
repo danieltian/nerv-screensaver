@@ -1,0 +1,60 @@
+# NERV MAGI Screensaver: project context
+
+A full-screen generative screensaver that recreates the command-centre monitors of *Neon Genesis Evangelion* (1995 TV series, *End of Evangelion*, *Rebuild*) as original procedural canvas drawing. It plays the owner's two soundtrack MP3s, locked in sync and crossfaded with what is on screen, and 1990s machine-room sound effects synthesized in the browser.
+
+## Read these first
+
+| file | covers |
+|---|---|
+| `docs/DECISIONS.md` | every design decision and the request behind it |
+| `docs/ARCHITECTURE.md` | module layout, the frame loop, how to add a scene or widget |
+| `docs/VISUALS.md` | CRT shader, camera, palettes, drawing conventions |
+| `docs/AUDIO.md` | music sync measurements, effects synthesis, sources |
+| `docs/SCENES.md` | scene catalogue and which reference each one follows |
+| `docs/VIDEO-ANALYSIS.md` | frame-by-frame study of the reference videos (scene timing, two-cel flashing) |
+
+## Running
+
+- `npm start` serves the folder at http://localhost:8080 with a zero-dependency Node server (`server.js`). Opening the URL is required:
+  - the code is ES modules, which browsers won't load from file://
+  - the music is fetched from `music/`
+- No build step and no runtime dependencies.
+
+## Hard rules
+
+- **Never publish or commit the MP3s** (`music/*.mp3`). They're commercial recordings: *Neon Genesis Evangelion* OST, Shiro Sagisu / Geneon. The hosted artifact asks viewers to load their own copies.
+- Draw everything in code. Never paste anime frames into the app. The reference stills and videos live outside the repo, in the `screenshots\` and `videos\` folders of the owner's reference folder; they are reference material only.
+- Hosted copy:
+  - Private claude.ai artifact, slug `2def16ae-c78c-4da7-b7b8-cf80c613046d` (https://claude.ai/artifact/6fz1RpPRRC2PY8gVw4MHor).
+  - Published from files (`publish_files`): `index.html`, `styles.css`, `assets/nerv-logo.png` and everything in `src/`, 133 files as of 2026-12-10. Never `music/`, `videos/`, `screenshots/`, `shots/`, `docs/` or `tools/`.
+  - Before republishing, run `node tools/host-test.mjs` (`--list` prints the file set to publish).
+
+## Owner's preferences (from feedback)
+
+- **Look:** match the 1995 cels, not a modern dashboard.
+  - Flat colour, chunky outlined labels, giant condensed words.
+  - **Two-cel flashing** (hard toggles between two stills, `flip(t,hz)`) rather than fades.
+  - Check new screens against the stills and videos in the reference folder outside the repo.
+- **Camera:** off-angle shots are good, but the camera is **stationary** (no pan or zoom during a shot) and framing stays **wide** (most of the panel visible).
+- **CRT:** full glow; visible but not heavy colour fringing; no heavy blur at the corners.
+- **Sound:**
+  - Mechanical and 1990s: keyboards, relays, switches, counters, drives, printer, bells, buzzers, freight lift.
+  - Anything tonal or "beep boop" / sci-fi gets rejected.
+  - Synthesis: modal, physically informed (see `docs/AUDIO.md`).
+- **Settings and scenes:**
+  - The NERV emblem (bottom right) toggles settings; the panel never auto-hides; there's no X button.
+  - A click anywhere changes the scene.
+  - The scene selector defaults to RANDOM; picking a scene locks the show to it.
+
+## Verifying changes
+
+Tools live in `tools/` and need the server running. See `docs/ARCHITECTURE.md` → *Testing*.
+
+- **Screenshots of a scene at a fixed time and era:** `index.html?scene=psycho&era=tv&t=4.4&freeze=1&hud=0`, rendered by headless Edge (`tools/shoot.mjs`).
+- **Stress test:** every scene, widget and era at sizes from 300×200 to 4K (`tools/stress.mjs`).
+- **Audio test:** renders every effect offline and reports levels and NaNs (`tools/audio-test.mjs`).
+- **Per-scene detail:**
+  - Check flashing frame by frame with consecutive anime-frame times: `--t 3,3.0417,3.0833`.
+  - Pin a scene variant with `--v error`.
+  - Measure scene cost with `tools/perf.mjs`.
+- **Before changing a scene:** read its entry in `docs/SCENES.md` and its reference shots in `docs/video/`.

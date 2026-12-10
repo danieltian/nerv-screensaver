@@ -1,0 +1,158 @@
+# Audio
+
+All sound uses the Web Audio API. There are two parts: the **music engine** (two MP3s locked together) and the **effects engine** (procedurally synthesized mechanical sounds).
+
+## Bus graph
+
+```
+effects → spk (console speakers) ┐
+          pa  (hall PA horn)     │
+          room (cage / hangar)   ├→ sbus ┐
+          desk (console tops)    │       ├→ master (volume) → compressor → output
+          line (intercom band)   ┘       │
+music  → mbus (MUSIC toggle) ────────────┘
+          hall (3 s IR) and small (0.5 s IR) convolvers fed by sends
+bed (mains hum, room tone, equipment fans) → sbus, fades with SOUND
+```
+
+## Music: two tracks, one crossfader
+
+Both files are the same arrangement at the same tempo, measured at **100.04 BPM**. They play simultaneously, and each scene sets a target: `cue('db'|'st', level)`, or `setMood(m)` through `MOODMAP`.
+
+| mood | track | level |
+|---|---|---|
+| battle | Decisive Battle | 1.0 |
+| tension | Decisive Battle | 0.85 |
+| plan, ambient | Spending Time In Preparation | 1.0 |
+| organ, choir (SEELE, Instrumentality) | Spending Time | 0.55 |
+| silent (title cards) | Spending Time | 0.3 |
+
+- **Crossfade timing:**
+  - Into Decisive Battle: the new track rises with τ = 0.1 s and the other falls with τ = 0.35 s.
+  - Back to Spending Time: Decisive lingers (τ = 1.1 s) while Spending Time rises (τ = 0.7 s).
+
+### Measured alignment
+
+The measurements were made offline in Python/numpy: onset envelopes plus waveform cross-correlation at 44.1 kHz.
+
+- **Offset mapping:** `time in Spending = 1.16331 + 1.00015635 × time in Decisive`. Spending Time starts 1.16 s later and runs 0.0156 % slower.
+- **Loop:** jump from 117.3075 s back to 14.973 s in Decisive Battle; in Spending Time, 118.48871 → 16.1386 s.
+  - Found by a feature-similarity search, then refined to the sample.
+  - The splice error is 9.7 % for Decisive Battle and 6.3 % for Spending Time; it is bridged with an 80 ms crossfade baked into each buffer.
+- **Runtime calibration (`musCal`):**
+  - MP3 decoders trim encoder delay differently, so the offset is re-measured in the browser by cross-correlating at t = 40 s.
+  - The measured value is accepted only if it is within ±45 ms of the expected one.
+- **Speed match:** Spending Time plays at `playbackRate = loopLenSt / loopLenDb` (≈ 1.000152). In effect this is the time-stretch, and pitch changes by 0.27 cents.
+- **Verified in Chromium:**
+
+| check | result |
+|---|---|
+| alignment, every 4 s across the whole track and through the jump | within ±0.4 ms (mostly < 0.2 ms) |
+| largest sample step at the jump | 0.038 (normal playback: 0.187) |
+| level of a 50/50 mix | −1.24 dB (no phase cancellation) |
+
+- **Loudness:** Spending Time is the thinner mix. It gets `0.9 × (rmsDb/rmsSt)^0.6`, about +2 dB.
+
+### Where the music comes from
+
+Sources are tried in order:
+
+1. `fetch('music/…mp3')`, when served over HTTP (`npm start`).
+2. Copies the viewer loaded via **LOAD THE TWO MP3s**, or dropped on the screen, stored in IndexedDB as `trk-db` / `trk-st`. Files are matched by name (`/decisive/i`, `/prep|spending/i`).
+3. Otherwise the settings panel shows **MUSIC FILES NOT FOUND** with the load button.
+
+## Effects: modal synthesis of mechanical parts
+
+### Method
+
+Every effect is rendered once, at sound-on, into `AudioBuffer`s (`buildSmp`, about 0.3 s total). The sources and their findings:
+
+- FoleyAutomatic (van den Doel, Kry & Pai 2001) and Traer, Cusimano & McDermott (DAFx 2019):
+  - a **raised-cosine contact pulse** (`pulse`, area-normalised; a shorter τ makes a harder hit) drives a **bank of damped two-pole resonators** (`bank`)
+  - 4–12 modes per part, frequencies log-uniform in a band, amplitude falling 2–4.5 dB/octave
+- Klatzky, Pai & Krotkov, *Hearing Material*:
+  - each mode's ring time is given in **cycles** `d`, with τ = d/f
+  - plastic: d ≈ 3–8; steel parts and springs: d ≈ 15–150; gongs: hundreds
+  - long rings on plastic parts are what made earlier versions sound "beepy"
+- Every hit also gets:
+  - a broadband **noise transient** (`burst`): octave bands at 0.5–8 kHz, where high bands decay in about 1 ms and low bands in about 6 ms
+  - **contact bounces**: gaps shrinking ×0.5–0.7, amplitude falling ×0.3–0.5
+  - **friction scrapes** (`scrape`) where parts slide
+- Variation: each part's mode set is drawn once (`mset`), then perturbed for every strike (`mjit`: ±3–8 % frequency, ±25 % gain). Same mode sets every hit sound fake, and so do fully random ones.
+- Periodic machines are **impact trains** into resonators, not oscillators: buzzer, bell trembler, klaxon cog, floppy stepper, print head.
+- Motors (`motor`) are noise band-passed at 4 kHz and gated by the rotor phase to the 4th power, after Farnell's *Designing Sound* "motors" practical.
+
+### Inventory (`AU.smp`)
+
+| sample | components |
+|---|---|
+| `key` ×12, `space` ×2 | Model-M-style keystroke: fingertip touch → switch click (2–9 kHz housing) → bottom-out (cap 1.2–5 kHz d 3–6, plate "thock" 250–1200 Hz d 5–15, noise burst) → 1–2 bounces → spring ping → key-up after a lognormal ~100 ms hold; space adds stabiliser rattle |
+| `toggle` ×3 | lever friction, over-centre snap, contact bounce, lever stop |
+| `relay` ×3, `relayOff` ×2 | armature on core (steel 2–7 kHz d 15–40), cover radiation, 3 contact bounces within 1.2 ms; release brighter and quieter |
+| `latch`, `latch2` | solenoid: heavy plunger, steel ring, mount "thunk", one rebound |
+| `detent` ×3 | wiper scrape, ball into notch |
+| `plug` ×2 | pins sliding, latch springs, shell seating against the panel |
+| `count` ×3, `roll` ×2 | tally-counter pawl, number wheel, housing; carries roll extra wheels |
+| `seek` ×4 | HDD actuator knock on the casting, sometimes doubled |
+| `floppy` ×2 | head-load clack, stepper bursts (3 or 6 ms steps), recalibrate thuds, jacket rub |
+| `printer` ×2 | dot-matrix column strikes at ~1.5 kHz weighted by pins fired, carriage return, line feed |
+| `bellRing` ×2, `bellOne` | Farnell telephone-bell partials × 650 Hz plus a detuned twin, trembler at ~21 Hz |
+| `buzz` ×3 | AC buzzer: armature at 100 Hz (50 Hz mains) with jitter, misses and a rattle-down |
+| `horn` ×2 | klaxon: cog strikes on a steel diaphragm winding up from 110 to 330 per second, into a horn |
+| `siren` | motor siren: air puffs chopped by the rotor, rising and falling, with turbulence |
+| `impact` ×2 | heavy steel plate, deck thunk, micro-collisions, rumble tail |
+| `knife` ×2 | knife switch: blade wipe, copper seat, slate panel, arc crackle |
+| `trip`, `arc`, `thump`, `clank` ×3 | breaker trip; arc with 100 Hz buzz; panel thump; steel gate clatter |
+| `lift` | freight lift: brake solenoid, brush motor winding up, gear mesh, shoe rumble, rail joints, brake set |
+
+### Effect names used by scenes (`sfx(name)`)
+
+| name | sound |
+|---|---|
+| `blip` | counter tick |
+| `chatter` | disk, typing, floppy or printer |
+| `type` | one keystroke |
+| `tick(hi)` | countdown wheel; buzzer in the last seconds |
+| `ok` | toggle and relays |
+| `ng` | two buzzer blasts |
+| `alarm` | electric bell |
+| `alarm3` | three klaxon horn blasts |
+| `klaxon` | motor siren |
+| `stamp` | knife switch |
+| `stat` | screen change: two rotary detents and static |
+| `lock` | plug seated, counter |
+| `charge(d)` | knife switch, motor-generator spin-up, relay cascade, arc |
+| `fire` | contactors, impact, arc, debris, spin-down |
+| `field` | relay bank and buzz |
+| `bell(f)` | gong strike |
+| `radio` | intercom handset and squelch |
+| `down` | breaker trip and spin-down |
+| `roar` | creature |
+| `launch` | freight lift and gate |
+| `relay` | one relay |
+
+- `chatS(name)` rate-limits repeated calls: 700 ms for chatter, 190 ms for anything else.
+- `ambTick` adds background machine-room life on the monitor walls about every 8 s: typing, disk, floppy, printer, a toggle, a distant lift.
+
+### Calibration (offline render, RMS)
+
+| effect | RMS |
+|---|---|
+| alarms | about −22 dB |
+| impacts | −28 to −30 dB |
+| keys | about −41 dB |
+| chatter | about −29 dB |
+
+- The music sits around −10 dB.
+- To re-check, render every effect into an `OfflineAudioContext` and measure peak and RMS. `tools/audio-test.mjs` does this.
+
+### Sources
+
+- FoleyAutomatic: https://www.cs.mcgill.ca/~kry/pubs/foleyautomatic/foleyautomatic.pdf
+- Traer, Cusimano & McDermott, DAFx 2019: http://mcdermottlab.mit.edu/papers/Traer_Cusimano_McDermott_2019_DAFx.pdf
+- Klatzky, Pai & Krotkov, *Hearing Material*: https://www.cs.ubc.ca/labs/lci/papers/docs2000/pai-KlaPai00.pdf
+- Cook & Lakatos, PhISEM: https://www.cs.princeton.edu/courses/archive/spr05/cos598E/bib/CookWASPAAFinal03.pdf
+- STK Shakers: https://github.com/thestk/stk/blob/master/src/Shakers.cpp
+- Andy Farnell, *Designing Sound*, practicals 6 (telephone bell), 19 (switches), 20 (clocks), 21 (motors): https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical19.html
+- Zhuang, Zhou & Tygar, *Keyboard Acoustic Emanations Revisited*: https://people.eecs.berkeley.edu/~tygar/papers/Keyboard_Acoustic_Emanations_Revisited/TISSEC.pdf
+- Ganssle on switch bounce: https://www.ganssle.com/debouncing.htm

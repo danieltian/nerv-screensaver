@@ -1,0 +1,105 @@
+# Visuals
+
+## Rendering pipeline (per frame)
+
+1. Every scene draws on a 2D canvas (`cv`, device-pixel sized, at most 8.3 MP) in CSS pixel units. The context is `X`, with size `W×H`.
+2. **Transitions:**
+   - Run 0.8 s. The scene swaps at the midpoint behind a black frame, sometimes captioned (NO SIGNAL / 回線切断).
+   - Tearing glitches cover the swap: horizontal strips of the canvas are copied onto itself with sideways offsets, plus additive colour bars.
+   - Monitor walls also get random 0.14 s micro-glitches.
+3. **Bloom pre-pass:** the canvas is drawn into a quarter-size canvas through `blur(2px)`.
+4. **CRT pass** (WebGL1, one fragment shader), which also carries the off-angle camera.
+   - Without WebGL, CSS overlays take over: scanlines, noise, vignette and a rolling band.
+
+## CRT shader parameters (`render/crt.js`)
+
+| effect | value |
+|---|---|
+| tube curvature | `uv = .5 + c·(1 + .028r² + .012r⁴)` |
+| colour fringing | radial `.0016·d` plus an even **2 px** horizontal and **0.35 px** vertical misconvergence |
+| soft focus | 20 % mix of a 4-tap 1.5 px blur |
+| chroma smear | 16 % (NTSC-like colour bleed, luma kept) |
+| glow | bloom texture ×0.42 plus an 8-tap wide halation ×0.5; overall 0.85 in cel eras, 1.1 in Rebuild |
+| saturation | +10 % |
+| scanlines | ~330 lines regardless of resolution; bright lines fatten |
+| aperture grille | ±7 % RGB stripes |
+| rolling bright band | +6 % |
+| exposure flicker | ±1.75 %, with rare 7 % dips |
+| film grain | luminance-weighted; cell = height/720 px |
+| dust | rare specks |
+| black lift and vignette | ×0.38 |
+| gate weave | 0.03 % of the frame |
+| line jitter | per scanline pair |
+
+- The **CRT** button sets the effect amount to 0; the camera still works.
+- **G** toggles glow.
+
+## Camera (`render/camera.js`)
+
+The 2D frame is texture-mapped through a 4-point **homography**: output uv → source uv. Outside the screen, the shader draws the monitor **bezel**:
+
+| era | bezel colour |
+|---|---|
+| TV | teal |
+| EoE, Rebuild | grey |
+
+### Kinds
+
+| kind | yaw | other | zoom |
+|---|---|---|---|
+| `ev` angled close-up | ±0.22–0.42 | | 1.00–1.12 |
+| `mon` whole monitor, bezel visible | ±0.32–0.5 | | 0.92–1.02 |
+| `tilt` dutch angle | small | roll ±0.16–0.3 | 0.95–1.06 |
+| `low` looking up at a monitor from below and to one side | ±0.45–0.62 | eye level near the lower edge (`fy` 0.72–0.82, image shifted down by `oy`), stronger perspective (`D` 1.3–1.6) | |
+| `dash` push-in on part of the monitor wall | | | 1.2–1.45 |
+
+- With `low`, the bottom stays level and everything above it converges toward the far side. This matches the internal-battery timer shot.
+- **Stationary:** the user asked that the camera never pans or zooms. The angle is chosen once per shot, and only film gate weave (~1 px) moves.
+- **When it's used:**
+  - About 30 % of events (except title, SEELE, tree, sysboot) get `ev`, `ev`, `low` or `mon` at random.
+  - Monitor walls get `dash` 20 % of the time.
+  - Some scenes set their own:
+    - `deleted` → `mon`
+    - `bloodtype` → `tilt`; `coolant`, `warnbig`, `atproject`, `hexemerg`, `levelwall` draw their own perspective or tilt and set `cam: null`
+    - `battery` → random from `low`, `low`, `ev`, `mon`, `tilt`, or flat
+
+## Eras and palettes
+
+| era | a (main) | b | g | r | w | c |
+|---|---|---|---|---|---|---|
+| tv | #ff7b00 | #ffc21a | #4dffb0 | #ff1e0f | #fff4e4 | #3d8bff |
+| eoe | #ff3a1a | #ff9a1a | #3dffa0 | #ff0f28 | #fff1ea | #5aa0ff |
+| rb | #ff6a1a | #36f0ff | #a4ff40 | #ff2058 | #f2f6ff | #a070ff |
+
+- `A(key, alpha)` returns an era colour; `CEL()` is true for tv and eoe, which use flat cel styling.
+- Auto mode changes era every other monitor wall.
+
+## Drawing conventions
+
+- **Two-cel flashing:** `flip(t, hz)` is a hard boolean toggle. Use it, not alpha fades, for anything that "blinks" on the anime monitors.
+- **Design space:** `DS()` sets a letterboxed 1600×900 coordinate space; call `X.restore()` after. Full-screen events are easier to lay out this way.
+- **Label boxes:**
+  - `lbox(text, x, y, size, colourKey, filled, align, bg)` draws a one-line outlined label.
+  - `mbox([[text, scale], …], x, y, size, key, align, filled)` draws a stacked callout.
+- **Other primitives:**
+  - `seven()` draws seven-segment counters.
+  - `chevrons()` and `stripes()` draw hazard bands.
+  - `hexP()` draws hexagon paths.
+  - `ruler()` draws tick scales.
+  - `scribble(seed, …)` draws a full noise tangle: the psychograph flashes, a new seed on every flash.
+- **Fonts:**
+
+| helper | font |
+|---|---|
+| `FB` | heavy condensed |
+| `FC` | narrow |
+| `FT` | readout |
+| `FV` | terminal |
+| `FM` | Mincho |
+| `FX` / `FF` | choose by CJK content |
+
+## Reference material
+
+- `screenshots\` in the reference folder outside the repo: 173 frames grabbed from the reference videos.
+- `videos\` in the same folder: four reference compilations. Per-scene notes are in `docs/VIDEO-ANALYSIS.md`.
+- `docs/SCENES.md`: which scene implements which reference.

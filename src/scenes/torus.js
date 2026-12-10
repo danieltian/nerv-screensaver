@@ -1,0 +1,235 @@
+import { H, W, X } from '../core/canvas.js';
+import { TAU, clamp, lerp, mkOnce } from '../core/util.js';
+import { FB, MW, T } from '../core/type.js';
+import { FR } from '../core/draw.js';
+import { sfx } from '../audio/sfx.js';
+import { EV } from './registry.js';
+
+// fill steps, in anime frames after the outline-only hold: v4-S15, then its repeat v4-S19
+const ARCS = [
+  { hold: 13, at: [0, 6, 8, 11, 14, 17, 21, 25, 29, 33] },
+  { hold: 7, at: [0, 8, 10, 13, 16, 19, 24, 28, 32, 35] },
+];
+// ring colours at fill steps 1, 4, 7 and 10 (band = outer band, then the radial fill from the tick circle
+// inwards: outer, middle, crimson, inner edge); the steps between are mixed from these
+const KEYS = [
+  [1, ['#2a1488', '#24107c', '#1c0a70', '#160862', '#100054']],
+  [4, ['#6e4670', '#5e3060', '#4c1c50', '#40104a', '#300840']],
+  [7, ['#a8845a', '#946040', '#7c3a34', '#7a1834', '#4a0820']],
+  [10, ['#d0a048', '#b8843a', '#904a2c', '#a81a3c', '#5a0012']],
+];
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function fillAt(n) {
+  let a = KEYS[0],
+    b = KEYS[KEYS.length - 1];
+  for (let i = 0; i < KEYS.length - 1; i++)
+    if (n >= KEYS[i][0] && n <= KEYS[i + 1][0]) {
+      a = KEYS[i];
+      b = KEYS[i + 1];
+    }
+  const f = clamp((n - a[0]) / (b[0] - a[0] || 1), 0, 1);
+  return a[1].map((c, i) => {
+    const p = rgb(c),
+      q = rgb(b[1][i]);
+    return `rgb(${p.map((v, j) => Math.round(lerp(v, q[j], f) * 0.6)).join(',')})`;
+  });
+}
+const PAL = Array.from({ length: 11 }, (_, n) => (n ? fillAt(n) : null));
+
+// 5th ANGEL A.T. Field / INNER TORUS REACTOR (v4-S15–S16, v4-S19). A navy panel on a yellow-green-blue
+// gradient; the torus starts as a thin red ticked outline, then fills in 10 hard colour steps about 4 anime
+// frames apart (blue-violet → purple → mauve-brown → gold rim over crimson). Nothing else moves. The shot is
+// replayed with the S19 timing after 3 black fields, alternating, as the reference repeats it.
+EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
+  const once = mkOnce(),
+    dur = 8,
+    arcs = [];
+  for (let t = 0, i = 0; t < dur; i++) {
+    const a = ARCS[i % 2],
+      len = (a.hold + a.at[9] + 20) / 24;
+    arcs.push({ t0: t, len, ...a });
+    t += len + 2 / 24;
+  }
+  return {
+    dur,
+    draw(lt) {
+      let ai = 0;
+      while (ai < arcs.length - 1 && lt >= arcs[ai + 1].t0) ai++;
+      const ac = arcs[ai],
+        k = Math.floor((lt - ac.t0) * 24);
+      if (lt - ac.t0 >= ac.len) {
+        FR(0, 0, W, H, '#000'); // the black fields between the shot and its repeat
+        return;
+      }
+      let n = 0;
+      while (n < 10 && k >= ac.hold + ac.at[n]) n++;
+      once('f' + ai, n >= 1, () => sfx('field'));
+      once('l' + ai, n >= 10, () => sfx('lock'));
+      draw(n);
+    },
+  };
+
+  function draw(n) {
+    // a 4:3 picture centred on the screen; the backdrop runs full bleed
+    const u = Math.min(H, W * 0.75),
+      x0 = (W - (u * 4) / 3) / 2,
+      y0 = (H - u) / 2,
+      cx = x0 + u * 0.68,
+      cy = y0 + u * 0.514,
+      Ro = u * 0.41,
+      Rt = u * 0.347,
+      Ri = u * 0.222,
+      OR = '#ff7c1e',
+      lw = Math.max(1, u * 0.004);
+    const bg = X.createLinearGradient(0, y0, 0, y0 + u);
+    bg.addColorStop(0, '#606a14');
+    bg.addColorStop(0.4, '#2c5c1a');
+    bg.addColorStop(0.75, '#24503e');
+    bg.addColorStop(1, '#2a4658');
+    FR(0, 0, W, H, bg);
+    // the rulers and crosshair marks on the backdrop
+    const cross = (x, y, s, c) => {
+      X.strokeStyle = c;
+      X.lineWidth = lw;
+      X.beginPath();
+      X.moveTo(x - s, y);
+      X.lineTo(x + s, y);
+      X.moveTo(x, y - s);
+      X.lineTo(x, y + s);
+      X.stroke();
+    };
+    for (let m = 0; cx - u * (0.62 + m * 0.36) > -u * 0.1; m++)
+      for (const y of [0.105, 0.375, 0.645, 0.9]) {
+        cross(cx - u * (0.62 + m * 0.36), y0 + y * u, u * 0.03, 'rgba(255,120,110,.85)');
+        if (m || y > 0.2) cross(cx + u * (0.6 + m * 0.36), y0 + y * u, u * 0.03, 'rgba(255,120,110,.85)');
+      }
+    const rx = x0 + u * 0.15,
+      fs = u * 0.022;
+    X.strokeStyle = OR;
+    X.lineWidth = lw;
+    X.beginPath();
+    for (let i = -8; i <= 8; i++) {
+      const y = cy + i * u * 0.064;
+      X.moveTo(rx - u * 0.022, y);
+      X.lineTo(rx, y);
+    }
+    // the centre line: "0 —" on the left, "— 0" on the right, a tick top and bottom
+    X.moveTo(rx + u * 0.02, cy);
+    X.lineTo(cx - u * 0.437, cy);
+    X.moveTo(cx + u * 0.445, cy);
+    X.lineTo(cx + u * 0.51, cy);
+    X.moveTo(cx, y0);
+    X.lineTo(cx, y0 + u * 0.055);
+    X.moveTo(cx, y0 + u * 0.962);
+    X.lineTo(cx, y0 + u);
+    X.stroke();
+    for (let i = -8; i <= 8; i++)
+      if (i) T(String(Math.abs(i)), rx + u * 0.008, cy + i * u * 0.064, FB(fs, 800), OR, 'left', 'middle');
+    T('0', rx + u * 0.004, cy, FB(fs, 800), OR, 'left', 'middle');
+    T('0', cx + u * 0.53, cy, FB(fs, 800), OR, 'left', 'middle');
+    // the panel
+    const pl = cx - u * 0.437,
+      pt = y0 + u * 0.069,
+      pw = u * 0.882,
+      ph = u * 0.889;
+    FR(pl, pt, pw, ph, '#030322'); // ≈#0a0a50 navy once the glow has lifted it
+    X.strokeStyle = '#b0f0ff';
+    X.lineWidth = Math.max(1.5, u * 0.006);
+    X.strokeRect(pl, pt, pw, ph);
+    for (const [dx, y] of [
+      [-0.245, 0.12],
+      [0.25, 0.12],
+      [-0.245, 0.91],
+      [0.25, 0.91],
+    ])
+      cross(cx + dx * u, y0 + y * u, u * 0.03, '#f05068');
+    // the torus
+    const p = PAL[n];
+    if (p) {
+      X.beginPath();
+      X.arc(cx, cy, Ro, 0, TAU);
+      X.arc(cx, cy, Rt, 0, TAU, true);
+      const gb = X.createRadialGradient(cx, cy, Rt, cx, cy, Ro);
+      gb.addColorStop(0, p[1]);
+      gb.addColorStop(0.35, p[0]);
+      gb.addColorStop(1, p[0]);
+      X.fillStyle = gb;
+      X.fill();
+      X.beginPath();
+      X.arc(cx, cy, Rt, 0, TAU);
+      const gi = X.createRadialGradient(cx, cy, Ri, cx, cy, Rt);
+      gi.addColorStop(0, p[4]);
+      gi.addColorStop(0.22, p[3]);
+      gi.addColorStop(0.6, p[2]);
+      gi.addColorStop(1, p[1]);
+      X.fillStyle = gi;
+      X.fill();
+    }
+    if (n >= 2) {
+      // the fine inner tick circle and 12 black radial marks across the outer band
+      X.strokeStyle = 'rgba(30,8,10,.75)';
+      X.lineWidth = lw * 0.8;
+      X.beginPath();
+      X.arc(cx, cy, Rt, 0, TAU);
+      for (let i = 0; i < 36; i++) {
+        const a = (i / 36) * TAU;
+        X.moveTo(cx + Math.cos(a) * Rt, cy + Math.sin(a) * Rt);
+        X.lineTo(cx + Math.cos(a) * (Rt - u * 0.014), cy + Math.sin(a) * (Rt - u * 0.014));
+      }
+      X.stroke();
+      X.strokeStyle = '#000';
+      X.lineWidth = u * 0.008;
+      X.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const a = -1.38 + (i / 12) * TAU;
+        X.moveTo(cx + Math.cos(a) * Rt, cy + Math.sin(a) * Rt);
+        X.lineTo(cx + Math.cos(a) * Ro, cy + Math.sin(a) * Ro);
+      }
+      X.stroke();
+    }
+    // the outer edge: a thin red ticked outline on its own, an orange rim once filled
+    X.strokeStyle = n ? '#f0a040' : '#ff4848';
+    X.lineWidth = lw;
+    X.beginPath();
+    X.arc(cx, cy, Ro, 0, TAU);
+    if (!n)
+      for (let i = 0; i < 72; i++) {
+        const a = (i / 72) * TAU,
+          l = i % 18 ? u * 0.016 : u * 0.03;
+        X.moveTo(cx + Math.cos(a) * Ro, cy + Math.sin(a) * Ro);
+        X.lineTo(cx + Math.cos(a) * (Ro - l), cy + Math.sin(a) * (Ro - l));
+      }
+    X.stroke();
+    // the black core with N/E/S/W marks, and its label
+    X.fillStyle = '#000';
+    X.beginPath();
+    X.arc(cx, cy, Ri, 0, TAU);
+    X.fill();
+    X.strokeStyle = OR;
+    X.lineWidth = lw;
+    X.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU;
+      X.moveTo(cx + Math.cos(a) * Ri * 0.9, cy + Math.sin(a) * Ri * 0.9);
+      X.lineTo(cx + Math.cos(a) * Ri * 0.78, cy + Math.sin(a) * Ri * 0.78);
+    }
+    X.stroke();
+    const lf = FB(u * 0.021, 800),
+      lx = cx - u * 0.035,
+      lwid = MW('INNER TORUS REACTOR', lf);
+    T('INNER TORUS REACTOR', lx, cy + u * 0.016, lf, OR, 'left', 'middle');
+    FR(lx, cy + u * 0.03, lwid, Math.max(1, u * 0.003), OR);
+    T('active', lx + lwid, cy + u * 0.052, lf, OR, 'right', 'middle');
+    // callout over the panel's top-right corner
+    const bx = cx + u * 0.33,
+      by = y0 + u * 0.042,
+      bw = u * 0.33,
+      bh = u * 0.18;
+    FR(bx, by, bw, bh, '#000');
+    X.strokeStyle = OR;
+    X.lineWidth = Math.max(1.5, u * 0.005);
+    X.strokeRect(bx, by, bw, bh);
+    T('5th ANGEL:', bx + u * 0.02, by + bh * 0.34, FB(u * 0.05, 800), OR, 'left', 'middle', 0.9);
+    T('A.T.Field; extended', bx + u * 0.02, by + bh * 0.74, FB(u * 0.033, 800), OR, 'left', 'middle', 0.9);
+  }
+});

@@ -1,0 +1,182 @@
+import { state } from './core/state.js';
+import { DPR, G, H, RM, W, X, cv, gc } from './core/canvas.js';
+import { chance, clamp, pick, rr, wpick } from './core/util.js';
+import { LS } from './core/storage.js';
+import { A, CEL, E, ERAS, setEra } from './core/era.js';
+import { CJK, FB, FM, T } from './core/type.js';
+import { AU } from './audio/engine.js';
+import { setMood } from './audio/music.js';
+import { sfx } from './audio/sfx.js';
+import { makeDash } from './dash/layout.js';
+import { drawDash } from './dash/chrome.js';
+import { EVS } from './scenes/registry.js';
+import { GL, glDraw } from './render/crt.js';
+import { camSet } from './render/camera.js';
+import { SCN, goScene, scnI } from './ui/scene-picker.js';
+
+state.eraMode = LS.get('nerv-era', 'auto');
+if (!['auto', 'tv', 'eoe', 'rb'].includes(state.eraMode)) state.eraMode = 'auto';
+state.cyc = +LS.get('nerv-cycle', '0') || 0;
+AU.mus = LS.get('nerv-mus', '1') === '1';
+AU.vol = clamp(+LS.get('nerv-vol', '70') / 100, 0, 1);
+export function go(fn) {
+  sfx('stat');
+  state.trans = {
+    t0: state.now,
+    dur: RM ? 0.35 : 0.8,
+    fn,
+    sw: false,
+    txt: chance(0.35) ? pick(['NO SIGNAL', '回線切断', 'SIGNAL RESTORED', 'MAGI LINK // RESYNC', '映像回復']) : '',
+  };
+}
+export function applyDur(s) {
+  s.nat = s.dur;
+  if (state.cyc > 0) s.dur = state.cyc;
+}
+export const DASH_MOOD = { normal: 'ambient', caution: 'plan', alert: 'battle' },
+  FLAT = new Set(['title', 'seele', 'tree', 'sysboot']);
+export function startDash() {
+  state.dashN++;
+  if (state.eraMode === 'auto' && state.dashN > 1 && state.dashN % 2 === 1 && chance(0.8))
+    setEra(pick(Object.values(ERAS).filter(e => e !== E)), true);
+  state.scene = makeDash();
+  state.scene.t0 = state.now;
+  applyDur(state.scene);
+  camSet(state.dashN > 1 && chance(0.2) ? 'dash' : null, state.scene.dur);
+  setMood(DASH_MOOD[state.scene.alert]);
+  if (state.scene.alert === 'alert') sfx('alarm3');
+}
+// events can ask for a camera ('ev' angled close-up, 'mon' monitor with bezel, 'tilt' dutch angle); otherwise about a third are shot off-angle
+export function startEvent(id) {
+  const e = id
+    ? EVS[id]
+    : wpick(
+        Object.values(EVS).filter(q => q.id !== state.lastEv),
+        q => q.era[E.id]
+      );
+  state.lastEv = e.id;
+  const o = e.make();
+  state.scene = { type: 'ev', id: e.id, dur: o.dur, draw: o.draw, t0: state.now };
+  applyDur(state.scene);
+  camSet(
+    o.cam !== undefined ? o.cam : !FLAT.has(e.id) && chance(0.3) ? pick(['ev', 'ev', 'low', 'mon']) : null,
+    state.scene.dur
+  );
+  setMood(e.mood);
+}
+export function advance() {
+  const id = SCN[scnI][0];
+  if (id !== 'random') {
+    goScene(id);
+    return;
+  }
+  if (state.scene.type === 'dash' && chance(0.85)) go(() => startEvent());
+  else go(startDash);
+}
+function glitch(k) {
+  const cw = cv.width,
+    ch = cv.height,
+    n = Math.ceil(k * 8);
+  X.save();
+  X.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < n; i++) {
+    const sy = rr(0, ch),
+      sh = rr(2, ch * 0.06 * k + 3),
+      dx = rr(-1, 1) * cw * 0.04 * k;
+    X.drawImage(cv, 0, sy, cw, Math.min(sh, ch - sy), dx, sy, cw, Math.min(sh, ch - sy));
+  }
+  if (chance(k)) {
+    X.globalCompositeOperation = 'lighter';
+    X.fillStyle = A(pick(['a', 'r', 'c', 'b']), 0.25 * k);
+    X.fillRect(0, rr(0, ch), cw, rr(2, ch * 0.02));
+  }
+  X.restore();
+}
+function bloomPrep() {
+  const gw = gc.width,
+    gh = gc.height;
+  G.globalCompositeOperation = 'copy';
+  G.imageSmoothingQuality = 'medium';
+  G.filter = 'blur(2px)';
+  G.drawImage(cv, 0, 0, gw, gh);
+  G.filter = 'none';
+}
+function bloom() {
+  bloomPrep();
+  X.save();
+  X.setTransform(1, 0, 0, 1, 0, 0);
+  X.globalCompositeOperation = 'lighter';
+  X.globalAlpha = CEL() ? 0.42 : 0.6;
+  X.drawImage(gc, 0, 0, cv.width, cv.height);
+  X.restore();
+}
+export function frame(ms) {
+  requestAnimationFrame(frame);
+  const tt = ms / 1000;
+  let dt = Math.min(0.1, Math.max(0, tt - state.last));
+  state.last = tt;
+  if (state.paused) dt = 0;
+  state.now += dt;
+  if (!state.paused) state.frameNo++;
+  X.setTransform(DPR, 0, 0, DPR, 0, 0);
+  X.globalAlpha = 1;
+  X.globalCompositeOperation = 'source-over';
+  X.fillStyle = E.bg;
+  X.fillRect(0, 0, W, H);
+  try {
+    if (state.scene.type === 'dash') drawDash(dt);
+    else state.scene.draw(state.now - state.scene.t0, dt);
+  } catch (e) {
+    console.error(e);
+    if (state.scene.type !== 'dash') state.scene.dur = 0;
+  }
+  X.setTransform(DPR, 0, 0, DPR, 0, 0);
+  X.globalAlpha = 1;
+  X.globalCompositeOperation = 'source-over';
+  if (!state.trans && !state.paused && state.now - state.scene.t0 > state.scene.dur) advance();
+  let gk = 0;
+  if (state.trans) {
+    const k = (state.now - state.trans.t0) / state.trans.dur;
+    if (!state.trans.sw && k >= 0.5) {
+      state.trans.sw = true;
+      state.trans.fn();
+    }
+    if (k >= 1) {
+      state.trans = null;
+      if (state.scPend) {
+        const q = state.scPend;
+        state.scPend = null;
+        goScene(q);
+      }
+    } else {
+      gk = 1 - Math.abs(k - 0.5) * 2;
+      if (Math.abs(k - 0.5) < 0.07) {
+        X.fillStyle = '#000';
+        X.fillRect(0, 0, W, H);
+        if (state.trans.txt)
+          T(
+            state.trans.txt,
+            W / 2,
+            H / 2,
+            CJK.test(state.trans.txt) ? FM(Math.min(W, H) * 0.05) : FB(Math.min(W, H) * 0.05, 900),
+            A('a', 0.9),
+            'center',
+            'middle'
+          );
+      }
+    }
+  }
+  if (state.scene.type === 'dash' && !state.paused && chance(dt * 0.07)) state.mg = state.now + 0.14;
+  if (state.now < state.mg) gk = Math.max(gk, 0.3);
+  if (gk > 0 && !RM) glitch(gk);
+  if (GL.on) {
+    if (state.glowOn) bloomPrep();
+    try {
+      glDraw();
+    } catch (e) {
+      console.error(e);
+      GL.on = false;
+      document.body.classList.remove('gl');
+    }
+  } else if (state.glowOn) bloom();
+}

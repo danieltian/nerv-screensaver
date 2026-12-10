@@ -1,0 +1,18 @@
+{
+  "name": "nerv-screensaver",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Generative NERV command-centre monitors from Neon Genesis Evangelion, drawn in canvas, with a CRT shader and synthesized 1990s machine-room sound.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "shoot": "node tools/shoot.mjs",
+    "stress": "node tools/stress.mjs",
+    "audio-test": "node tools/audio-test.mjs",
+    "host-test": "node tools/host-test.mjs",
+    "test": "node tools/stress.mjs && node tools/audio-test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

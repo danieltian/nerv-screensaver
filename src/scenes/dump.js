@@ -1,0 +1,152 @@
+import { H, W, X } from '../core/canvas.js';
+import { E } from '../core/era.js';
+import { R, chance, hash, mkOnce, pick, ri, rr } from '../core/util.js';
+import { sz } from '../core/type.js';
+import { FR } from '../core/draw.js';
+import { chatS, sfx } from '../audio/sfx.js';
+import { EV } from './registry.js';
+
+const AA = 'ACDEFGHIKLMNPQRSTVWY',
+  AN = 'abcdefghijklmnopqrstuvwxyz0123456789',
+  SP = ['Yl', 'Cu', 'Sc', 'Bs', 'Bt', 'Ec', 'Tt', 'Ta'],
+  digits = n => Array.from({ length: n }, () => ri(0, 9)).join(''),
+  alnum = n => Array.from({ length: n }, () => AN[ri(0, 35)]).join('');
+// run-on key=value soup with no spaces, the shape of the strings in v1-S25 / v3-S25
+const TOK = [
+  () => `${pick(['Left', 'Right'])}Gauge=${digits(ri(9, 13))}`,
+  () => `${pick(['Left', 'Right'])}ToyBox=${digits(ri(9, 13))}`,
+  () => `Name=${pick(['Level', 'G.', 'F.', 'K.'])}${ri(1, 60)}bg=bg${alnum(7)}.zlt`,
+  () => `song=${ri(1, 6)};gkc\\${pick(['ktn', 'gdn', 'fty', 'fzp', 'bss'])}_${pick(['low', 'med', 'hi', 'mus1'])}.mid;`,
+  () => `[LEVEL${pick(['K', 'P', 'G', 'L'])}0${ri(10, 99)}${alnum(3).toUpperCase()}]`,
+  () => `K${ri(50, 80)}n${ri(1, 9)}=${digits(7)}`,
+  () => `gauge=art\\${pick(['wuk', 'wub', 'wug', 'wup'])}.ar`,
+  () => `${pick(['mid', ''])}friction=${ri(1, 9)}`,
+  () => `pupprob=${ri(1, 30)}`,
+  () => `${pick(['', 'ar'])}WindStart=${ri(1, 4)}00`,
+  () => `leveltoys=${ri(0, 1)}${alnum(4).toUpperCase()}`,
+  () => `color=${ri(1, 6)}`,
+];
+
+EV('dump', { tv: 1.6, eoe: 1.2, rb: 1.4 }, 'plan', () => {
+  const prot = chance(0.4),
+    once = mkOnce();
+  if (!prot) {
+    /* v1-S25–S27, v3-S25–S26: a pale serif-mono wall that jumps to a different random crop every anime frame, with
+       single-frame full-screen red flashes that accelerate (6, 5, 3 af apart). The arc repeats with a fresh quiet
+       stretch; the first page of each run is large type, later pages small (v3) or all about 15 rows (v1). */
+    const rows = Array.from({ length: 140 }, () => {
+        let s = '';
+        while (s.length < 320) s += pick(TOK)();
+        return s;
+      }),
+      runs = [];
+    for (let a = 0; a < 400;) {
+      const q = ri(6, 30), // quiet anime frames before the reds
+        fin = chance(0.5); // v1 ends its shot on one more red frame, v3 doesn't
+      runs.push({ a, q, len: q + (fin ? 26 : 24), fin, small: chance(0.5) });
+      a += q + (fin ? 26 : 24);
+    }
+    runs.end = runs[runs.length - 1].a + runs[runs.length - 1].len;
+    return {
+      dur: 10,
+      draw(lt) {
+        const af = Math.floor(lt * 24) % runs.end;
+        let ru = runs[0];
+        for (const r of runs) if (af >= r.a) ru = r;
+        const k = af - ru.a,
+          rk = k - ru.q;
+        once('c' + Math.floor(lt / 0.8), true, () => chatS('chatter'));
+        if (rk === 0 || rk === 6 || rk === 11 || rk === 14 || (ru.fin && k === ru.len - 1)) {
+          once('r' + Math.floor(lt * 24) + '-' + ru.a, rk === 0, () => sfx('stat'));
+          FR(0, 0, W, H, '#ee1a1e');
+          return;
+        }
+        FR(0, 0, W, H, '#000');
+        const h = (n, m = 1) => hash(af * 13.7 + n * 3.1 + ru.a) * m,
+          n = k < 2 ? 14 : ru.small ? 24 + h(1, 3) : 14 + h(1, 3), // rows per screen
+          lp = H / n,
+          sx = n > 20 ? 0.82 : 0.92,
+          fs = lp * 0.86,
+          adv = fs * 0.6 * sx,
+          r0 = Math.floor(h(2, rows.length)),
+          c0 = Math.floor(h(3, 120)),
+          nc = Math.ceil(W / adv) + 2,
+          x0 = -h(4) * adv,
+          y0 = -h(5) * lp * 0.6;
+        X.save();
+        X.font = `400 ${sz(fs)}px "Courier New",Courier,monospace`;
+        X.fillStyle = '#e6dcd2';
+        X.textAlign = 'left';
+        X.textBaseline = 'top';
+        X.scale(sx, 1);
+        for (let i = 0; i <= n + 1; i++) {
+          const s = rows[(r0 + i) % rows.length];
+          X.fillText(s.slice(c0 + (i % 3), c0 + (i % 3) + nc), x0 / sx, y0 + i * lp);
+        }
+        X.restore();
+      },
+    };
+  }
+  /* v1-S46a: a big bold sequence alignment, 8-row blocks labelled Yl…Ta under position numbers, filling ~90 % of the
+     width. It appears as a subliminal double flash (1 field on, 2 off, 1 on). Here each cut to a new stretch of the
+     alignment comes in with that double flash, then holds while the page drifts up. */
+  const blocks = [],
+    BL = 56;
+  for (let b = 0; b < 14; b++) {
+    const base = Array.from({ length: BL }, () => AA[ri(0, 19)]);
+    blocks.push(
+      SP.map((s, i) => {
+        let q = base.map(c => (R() < 0.2 ? (R() < 0.35 ? '-' : AA[ri(0, 19)]) : c)).join('');
+        if (b === 0) q = ' '.repeat(i * 3) + q.slice(i * 3); // the first block starts in a staircase
+        return [s, q];
+      })
+    );
+  }
+  const cuts = [];
+  let te = 0.05;
+  for (; te < 30; te += rr(0.9, 2.2)) cuts.push([te, ri(0, blocks.length - 1), rr(0.06, 0.16)]);
+  return {
+    dur: 10,
+    draw(lt) {
+      FR(0, 0, W, H, '#000');
+      const lap = Math.floor(lt / te),
+        tl = lt - lap * te;
+      let cu = null;
+      for (const c of cuts) if (tl >= c[0]) cu = c;
+      if (!cu) return;
+      const s = tl - cu[0],
+        f = Math.floor(s * 60);
+      once('i' + lap + '-' + cu[0], true, () => sfx('stat'));
+      once('c' + Math.floor(lt / 1.1), true, () => chatS('chatter'));
+      if (f === 1 || f === 2 || f === 4 || f === 5) return; // on 1, off 2, on 1, off 2, then hold
+      const lp = H / 30,
+        adv = Math.min((W * 0.85) / (BL + 1), lp * 0.95),
+        fs = adv / 0.6,
+        gx = W * 0.12,
+        top = -Math.max(0, s - 0.1) * cu[2] * H,
+        col = E.id === 'rb' ? '#a4ff40' : '#7fdf92';
+      X.font = `700 ${sz(fs)}px "Courier New",Courier,monospace`;
+      X.fillStyle = X.strokeStyle = col;
+      X.lineWidth = fs * 0.07;
+      X.textAlign = 'left';
+      X.textBaseline = 'middle';
+      for (let r = 0, b = cu[1]; ; r += 10, b++) {
+        const y = top + lp * (0.6 + r);
+        if (y > H + lp) break;
+        if (y + lp * 10 < 0) continue;
+        const bk = blocks[b % blocks.length],
+          n0 = 50 + (b % blocks.length) * BL;
+        let nums = '';
+        for (let j = 0; j < BL; j += 10) nums += String(n0 + j).padEnd(10);
+        X.fillText(nums, gx, y);
+        bk.forEach(([nm, q], i) => {
+          const yy = y + lp * (i + 1.2);
+          X.strokeText(nm, W * 0.06, yy);
+          X.fillText(nm, W * 0.06, yy);
+          X.strokeText(q, gx, yy);
+          X.fillText(q, gx, yy);
+        });
+      }
+    },
+  };
+});

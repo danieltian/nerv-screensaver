@@ -1,0 +1,173 @@
+import { H, W, X } from '../core/canvas.js';
+import { chance, clamp, cycle, hash, mkOnce, quant, rr } from '../core/util.js';
+import { A } from '../core/era.js';
+import { FB, FC, T } from '../core/type.js';
+import { DS, FR, L, lbox, seven } from '../core/draw.js';
+import { sfx } from '../audio/sfx.js';
+import { EV } from './registry.js';
+
+// Harmonics (v1-S43, v4-S02a, v4-S08, v4-S37). The bundle never travels: three flat-colour copies of one ribbon of
+// ~16 phase-shifted strands slide apart and back together around a fixed core, then snap to one pale bundle.
+const X0 = 60,
+  UX = 148, // design px per axis unit: -5 at x 60, +5 at x 1540
+  YT = 103,
+  YB = 792,
+  CY = 448,
+  AMP = 252,
+  NS = 15,
+  DX = 0.22, // strand stagger in axis units
+  GAP = 7; // the two lines of one strand
+const ux = u => X0 + (u + 5) * UX;
+// one strand: a flattened cosine, one period across the plot, plateau on the left (v1-S43)
+const wave = u => {
+  const k = 1.8;
+  return Math.tanh(k * Math.cos(((u + 4.44) / 10) * Math.PI * 2)) / Math.tanh(k);
+};
+// the strand drawn once as a pair of parallel lines (Path2D) plus its centre line, which carries the cross-ties
+function strandPaths() {
+  const pts = [];
+  for (let x = -520; x <= 1700; x += 5) {
+    const u = (x - X0) / UX - 5;
+    pts.push([x, CY - wave(u) * AMP]);
+  }
+  const two = new Path2D(),
+    mid = new Path2D();
+  for (const s of [-1, 1])
+    pts.forEach((p, i) => {
+      const a = pts[Math.max(0, i - 1)],
+        b = pts[Math.min(pts.length - 1, i + 1)],
+        dx = b[0] - a[0],
+        dy = b[1] - a[1],
+        l = Math.hypot(dx, dy) || 1,
+        x = p[0] - (dy / l) * GAP * 0.5 * s,
+        y = p[1] + (dx / l) * GAP * 0.5 * s;
+      i ? two.lineTo(x, y) : two.moveTo(x, y);
+    });
+  pts.forEach((p, i) => (i ? mid.lineTo(p[0], p[1]) : mid.moveTo(p[0], p[1])));
+  return [two, mid];
+}
+const TC = ['±0:14:12387', '±0:38:50909', '±0:01:97011', '±0:02:18875'],
+  TC37 = ['+0:02:97011', '+0:14:12387', '+0:01:97011', '+0:02:12695', '+0:38:50909', '+0:02:18645', '+0:01:50911'];
+
+EV('harmonics', { tv: 1.8, eoe: 1.2, rb: 1.4 }, 'plan', () => {
+  const [two, mid] = strandPaths(),
+    rei = chance(0.35),
+    once = mkOnce(),
+    // v4-S08 then v4-S02a: diverge, hold, converge, pure magenta for ~0.2 s, then the hard switch to pale
+    tD = rr(2.6, 3.2),
+    tC0 = tD + rr(0.4, 0.8),
+    tC1 = tC0 + rr(2.8, 3.4),
+    tP = tC1 + 0.25,
+    // v4-S37: the orange and blue bundles slide into phase with the pink one
+    tM = rr(6.5, 7.5),
+    OFF = rei ? rr(0.8, 1.1) : rr(0.6, 0.8);
+  // draw the whole bundle in one flat colour, shifted by `off` axis units
+  const bundle = (off, col, lw, crawl, al = 1, nodes = false) => {
+    X.globalAlpha = al;
+    X.strokeStyle = col;
+    for (let j = 0; j < NS; j++) {
+      X.save();
+      X.translate((j * DX + off) * UX, 0);
+      X.lineWidth = lw;
+      X.stroke(two);
+      // the cross-ties: a dashed centre stroke as wide as the strand; it crawls on every field (v4-S02a)
+      X.lineWidth = nodes ? 4 : GAP;
+      X.lineCap = nodes ? 'round' : 'butt';
+      X.setLineDash(nodes ? [0.1, 17] : [1.4, 12]);
+      X.lineDashOffset = crawl + j * 5;
+      X.stroke(mid);
+      X.setLineDash([]);
+      X.lineCap = 'butt';
+      X.restore();
+    }
+    X.globalAlpha = 1;
+  };
+  return {
+    dur: 10,
+    draw(lt) {
+      FR(0, 0, W, H, '#000');
+      DS();
+      once('c', true, () => sfx('chatter'));
+      const wc = rei ? '#f0e0c8' : '#f0d0d0';
+      FR(0, YT, 1600, 5, wc);
+      FR(0, YB, 1600, 5, wc);
+      // ruler under the plot, -5 … 0 … +5
+      X.strokeStyle = wc;
+      X.lineWidth = 2;
+      X.beginPath();
+      for (let i = 0; i <= 50; i++) {
+        const x = ux(-5 + i / 5);
+        X.moveTo(x, 818);
+        X.lineTo(x, 818 + (i % 5 ? 8 : 16));
+      }
+      X.stroke();
+      for (let i = -5; i <= 5; i++) T(i > 0 ? '+' + i : String(i), ux(i), 855, FB(22, 800), wc, 'center', 'middle');
+      // grid marks: 4×3 crosses, a dense ladder near -4.5, short dashes near +4.8
+      X.strokeStyle = rei ? 'rgba(200,200,200,.7)' : 'rgba(240,208,208,.75)';
+      X.lineWidth = 2;
+      for (const fx of [0.16, 0.395, 0.625, 0.855])
+        for (const fy of [0.17, 0.48, 0.8]) {
+          L(fx * 1600 - 11, fy * 900, fx * 1600 + 11, fy * 900);
+          L(fx * 1600, fy * 900 - 11, fx * 1600, fy * 900 + 11);
+        }
+      X.lineWidth = 10;
+      X.setLineDash([2, 3]);
+      L(ux(-4.45), YT + 8, ux(-4.45), YB - 4);
+      X.setLineDash([]);
+      X.lineWidth = 2.5;
+      for (let i = 0; i < 4; i++) {
+        L(ux(4.72), 135 + i * 18, ux(4.88), 135 + i * 18);
+        L(ux(4.72), 700 + i * 18, ux(4.88), 700 + i * 18);
+      }
+      // the bundles (clipped to the plot)
+      X.save();
+      X.beginPath();
+      X.rect(0, YT + 5, 1600, YB - YT - 5);
+      X.clip();
+      const crawl = -quant(lt, 60) * 160;
+      if (rei) {
+        // v4-S37: redrawn on every anime frame with a small phase drift; copies step into phase
+        const k = clamp(quant(lt, 24) / tM, 0, 1),
+          off = OFF * (1 - k * k * (3 - 2 * k)),
+          jit = (hash(Math.floor(lt * 24)) - 0.5) * 0.03;
+        if (off > 0.01) {
+          bundle(off + 0.06 + jit, '#a01020', 2, crawl, 0.8);
+          bundle(off + jit, '#e08030', 1.6, crawl);
+          bundle(-off + jit, '#3070e0', 1.6, crawl, 1, true);
+        }
+        bundle(jit, '#e070d0', 1.6, crawl);
+        once('m', k >= 1, () => sfx('lock'));
+      } else if (lt < 2 / 24) {
+        // v4-S08: the screen opens on an over-exposed white bundle with a halo, for ~2 anime frames
+        bundle(0, 'rgba(255,255,255,.25)', 12, crawl);
+        bundle(0, '#fff', 2.5, crawl);
+      } else if (lt < tP) {
+        // copies step apart (v4-S08), then back together (v4-S02a), every 3 anime frames
+        const q = quant(lt, 8),
+          k = q < tD ? clamp(q / tD, 0, 1) : q < tC0 ? 1 : clamp(1 - (q - tC0) / (tC1 - tC0), 0, 1),
+          off = OFF * k;
+        if (off > 0.005) {
+          bundle(off, '#b02020', 2, crawl, 0.6);
+          bundle(-off, '#3070e0', 1.6, crawl);
+        }
+        bundle(0, '#c050c0', 1.6, crawl);
+      } else {
+        // the hard switch to pale pink-white: synchronised
+        once('p', true, () => sfx('lock'));
+        bundle(0, '#f0d8d8', 1.6, crawl);
+      }
+      X.restore();
+      // timecode: v4-S02a loops 4 fixed readings, one per anime frame; v4-S37 jumps every 2 anime frames
+      const tc = rei ? TC37[Math.floor(hash(Math.floor(lt * 12) * 1.7) * TC37.length)] : TC[cycle(lt, 24, 4)],
+        tcc = rei ? '#f4f0ec' : '#d0b0b0';
+      const tw = seven(tc.slice(1), 1592, 22, 40, tcc, 'rgba(90,50,50,.12)', 'right');
+      T(tc[0], 1592 - tw - 6, 44, FB(34, 700), tcc, 'right', 'middle');
+      if (rei) {
+        lbox('EVA 01', 1236, 66, 46, A('a'), false, 'left', '#000');
+        T('SUBJECT:', 1240, 160, FC(28, 700), A('a'), 'left', 'middle');
+        T('REI AYANAMI', 1238, 198, FB(42, 800), A('a'), 'left', 'middle', 0.88);
+      }
+      X.restore();
+    },
+  };
+});

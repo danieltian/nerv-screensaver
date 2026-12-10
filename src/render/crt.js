@@ -1,0 +1,158 @@
+import { state } from '../core/state.js';
+import { cv, gc } from '../core/canvas.js';
+import { R, chance, n1 } from '../core/util.js';
+import { CEL, E } from '../core/era.js';
+import { camH } from './camera.js';
+
+/* ---------- CRT: a WebGL pass that films the flat canvas the way the anime's monitor shots look ----------
+   soft focus and halation around anything bright, chroma bleeding sideways, radial colour fringing,
+   ~330 visible scanlines with bright lines fattening, a faint aperture grille, film grain and dust,
+   frame-to-frame exposure flicker and gate weave, a rolling band, slight tube curvature and vignetting.
+   It also carries the camera: off-angle close-ups of a screen, with the monitor bezel when it comes into frame. */
+export const GL = { on: false, crt: true, cam: { on: 0, a: null, b: null, t0: 0, dur: 1 } };
+const GL_VS = 'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
+const GL_FS = `precision mediump float;
+varying vec2 v;uniform sampler2D T0,T1;uniform vec2 R;uniform float fr,crt,glw,cam,flk,roll;uniform mat3 Hm;uniform vec3 bz;uniform vec2 wv;
+float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+vec3 tx(vec2 u){return texture2D(T0,u).rgb;}
+void main(){
+ vec2 c=v-.5;float r2=dot(c,c);
+ vec2 uv=.5+c*(1.+crt*(.028*r2+.012*r2*r2));
+ vec2 su=uv;if(cam>.5){vec3 q=Hm*vec3(uv,1.);su=q.xy/q.z;}
+ su+=wv;
+ float ln=floor(su.y*R.y*.5);su.x+=crt*(h12(vec2(ln,fr*97.))-.5)*.0007;
+ vec2 e=min(su,1.-su);float ed=min(e.x,e.y);
+ vec2 px=1./R;vec2 d=su-.5;vec2 ca=d*crt*.0016+vec2(crt*2.*px.x,crt*.35*px.y);
+ vec3 col=vec3(tx(su+ca).r,tx(su).g,tx(su-ca).b);
+ vec3 bl=(tx(su+vec2(px.x*1.5,0.))+tx(su-vec2(px.x*1.5,0.))+tx(su+vec2(0.,px.y*1.5))+tx(su-vec2(0.,px.y*1.5)))*.25;
+ col=mix(col,bl,crt*.2);
+ vec3 smr=(tx(su+vec2(px.x*4.,0.))+tx(su-vec2(px.x*4.,0.))+tx(su+vec2(px.x*8.,0.)))/3.;
+ float Y=dot(col,vec3(.299,.587,.114));col=mix(col,vec3(Y)+(smr-dot(smr,vec3(.299,.587,.114))),crt*.16);
+ vec2 bp=4.*px;
+ vec3 g1=texture2D(T1,su).rgb;
+ vec3 g2=((texture2D(T1,su+vec2(bp.x*3.,0.))+texture2D(T1,su-vec2(bp.x*3.,0.))+texture2D(T1,su+vec2(0.,bp.y*3.))+texture2D(T1,su-vec2(0.,bp.y*3.))
+  +texture2D(T1,su+bp*2.2)+texture2D(T1,su-bp*2.2)+texture2D(T1,su+vec2(bp.x,-bp.y)*2.2)+texture2D(T1,su-vec2(bp.x,-bp.y)*2.2))*.125).rgb;
+ col+=glw*(g1*.42+g2*.5*(.4+.6*crt));
+ col=mix(vec3(dot(col,vec3(.299,.587,.114))),col,1.+crt*.1);
+ float sp=max(2.,R.y/330.);float sl=.5+.5*cos(6.2832*gl_FragCoord.y/sp);
+ float lum=clamp(dot(col,vec3(.299,.587,.114)),0.,1.);
+ col*=mix(1.,mix(.6,1.1,sl),crt*.55*(1.-lum*.55));
+ float m=mod(gl_FragCoord.x,3.);vec3 mk=m<1.?vec3(1.07,.93,.93):m<2.?vec3(.93,1.07,.93):vec3(.93,.93,1.07);col*=mix(vec3(1.),mk,crt*.5);
+ float rb=(v.y-roll)*6.;col*=1.+crt*.06*exp(-rb*rb);
+ col*=flk;
+ vec2 gp=floor(gl_FragCoord.xy/max(1.,R.y/720.));
+ float n=h12(gp+fr*61.7)-.5,n2=h12(gp*1.7+fr*13.1)-.5;
+ col+=crt*(n*.085*(.2+.8*sqrt(lum))+vec3(n2)*.02);
+ if(h12(floor(gl_FragCoord.xy/3.)+fr*7.3)>.99997)col+=crt*.22;
+ col+=crt*vec3(.012,.015,.02);
+ col*=1.-crt*.38*pow(r2*1.9,1.6);
+ col*=smoothstep(0.,.004,ed);
+ if(ed<0.){float dd=-ed;vec3 b=cam>.5?bz*(.5+.6*smoothstep(.0,.012,dd))*(1.-smoothstep(.05,.11,dd)):vec3(0.);b+=crt*n*.04;col=b;}
+ gl_FragColor=vec4(col,1.);
+}`;
+export function glInit() {
+  const c = document.getElementById('gl');
+  let gl = null;
+  try {
+    gl = c.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: false,
+      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
+    });
+  } catch (e) {}
+  if (!gl) {
+    GL.err = 'no webgl';
+    return false;
+  }
+  const sh = (t, s) => {
+    const o = gl.createShader(t);
+    gl.shaderSource(o, s);
+    gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o));
+    return o;
+  };
+  try {
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, GL_VS));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, GL_FS));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    gl.useProgram(p);
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(p, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const tex = i => {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach(k => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return t;
+    };
+    GL.t0 = tex(0);
+    GL.t1 = tex(1);
+    const U = {};
+    ['T0', 'T1', 'R', 'fr', 'crt', 'glw', 'cam', 'flk', 'roll', 'Hm', 'bz', 'wv'].forEach(
+      k => (U[k] = gl.getUniformLocation(p, k))
+    );
+    gl.uniform1i(U.T0, 0);
+    gl.uniform1i(U.T1, 1);
+    Object.assign(GL, { gl, c, p, U, on: true });
+  } catch (e) {
+    GL.err = String((e && e.message) || e);
+    console.warn('CRT shader unavailable', e);
+    return false;
+  }
+  c.addEventListener('webglcontextlost', e => {
+    e.preventDefault();
+    GL.on = false;
+    document.body.classList.remove('gl');
+  });
+  c.addEventListener('webglcontextrestored', () => {
+    if (glInit()) document.body.classList.add('gl');
+  });
+  document.body.classList.add('gl');
+  return true;
+}
+const BEZ = { tv: [0.13, 0.44, 0.44], eoe: [0.2, 0.2, 0.22], rb: [0.16, 0.17, 0.2] };
+export function glDraw() {
+  const gl = GL.gl,
+    c = GL.c;
+  if (c.width !== cv.width || c.height !== cv.height) {
+    c.width = cv.width;
+    c.height = cv.height;
+  }
+  gl.viewport(0, 0, c.width, c.height);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, GL.t0);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, GL.t1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, gc);
+  const U = GL.U,
+    k = GL.crt ? 1 : 0;
+  gl.uniform2f(U.R, c.width, c.height);
+  gl.uniform1f(U.fr, state.paused ? 0.5 : R());
+  gl.uniform1f(U.crt, k);
+  gl.uniform1f(U.glw, state.glowOn ? (CEL() ? 0.85 : 1.1) : 0);
+  gl.uniform1f(U.flk, 1 + k * (state.paused ? 0 : (R() - 0.5) * 0.035 - (chance(0.012) ? 0.07 : 0)));
+  gl.uniform1f(U.roll, ((state.now * 0.09) % 1.4) - 0.2);
+  gl.uniform2f(U.wv, k * n1(state.now * 1.7) * 0.0003, k * n1(state.now * 1.3 + 7) * 0.0004);
+  const K = GL.cam;
+  gl.uniform1f(U.cam, K.on);
+  if (K.on) {
+    const h = camH();
+    gl.uniformMatrix3fv(U.Hm, false, [h[0], h[3], h[6], h[1], h[4], h[7], h[2], h[5], h[8]]);
+  }
+  const bz = BEZ[E.id] || BEZ.tv;
+  gl.uniform3f(U.bz, bz[0], bz[1], bz[2]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
