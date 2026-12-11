@@ -52,7 +52,6 @@ What was decided while building the NERV screensaver, and why. Newest decisions 
    - preparation for monitors and deliberation
 5. Some events switch mid-scene, e.g. Yashima's fire order and the activation lift-off.
 6. Measurements and method are in `docs/AUDIO.md`. The user asked whether more time-stretching would help. It isn't needed: alignment stays within 0.4 ms across the whole loop.
-7. **The MP3s are never published.** They're commercial recordings (tags credit Shiro Sagisu / Geneon). The hosted artifact asks viewers to load their own copies; IndexedDB keeps them in that browser.
 
 ## 5. Sound effects
 
