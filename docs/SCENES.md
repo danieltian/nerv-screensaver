@@ -135,7 +135,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 - **trace** (`?v=montage|path`):
   - `montage` (60 %): a different dense red board every anime frame for 1 s, ending on the legible red hex dump (1 af, still videoframe_72503: 8-digit addresses and two-digit bytes, 24 columns in 4:3, more on wider screens), noise (2 af) and one orange board (1 af); then INTRUDER TRACE PATH, with a shorter second burst later.
   - `path`: INTRUDER TRACE PATH alone: the maze jumps a quarter screen every anime frame under the orange overlay, which is on for 1 af and off for 1.
-- **topo**: filled red relief with a lake and the octagonal Tokyo-3, panning down at 0.2 H/s (the footage's 0.65 H/s was too fast for the owner), with the CRT flicker on the map (a 0–6 % per-field shimmer, a rare 15 % one-field dip and a faint rolling band) and a soft phosphor glow (a blurred quarter-size copy added at 26 %). This is screen content scrolling, not the camera.
+- **topo**: filled red relief with a lake and the octagonal Tokyo-3, panning down at 0.1 H/s (the footage's 0.65 H/s was too fast for the owner), with a quick CRT flicker on the map (a 0–6 % per-field shimmer, a 15 % one-field dip on 8 % of fields and a faint band rolling down every 1.9 s) and a soft phosphor glow (a blurred quarter-size copy added at 26 %). This is screen content scrolling, not the camera.
 - **terrain**: static → top-down roll-in → triple needle that pops in one field.
 - **schematic**: starts empty, then rows print in bursts to 21 by 1.4 s; about 21 static joint markers.
 - **neuron**:

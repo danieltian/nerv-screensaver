@@ -12,7 +12,8 @@ def('city', { minW: 170, minH: 120, pref: 'wide', w: 2, era: { tv: 1.5, eoe: 1, 
   /* Tokyo-3's armament buildings are raised out of the ground and lowered back into it. About 30 % are moving, each
      one way only and slowly (2.5–6 % of its height a second): risers stop at full height; sinkers stop flush with
      the street and stay there, their roofs highlighted green (owner's request: no bobbing up and down, and a sunk
-     building is not hidden). */
+     building is not hidden). The blocks are solid: painted far to near, each showing only the two walls and the roof
+     that face the viewer, all opaque, so a nearer block hides what stands behind it. */
   if (mode === 'city')
     for (let i = 0; i < G; i++)
       for (let j = 0; j < G; j++)
@@ -75,16 +76,20 @@ def('city', { minW: 170, minH: 120, pref: 'wide', w: 2, era: { tv: 1.5, eoe: 1, 
         X.stroke();
         X.strokeStyle = A(lc, 0.9);
         X.lineWidth = CEL() ? 1.4 : 1;
+        // an opaque face: black underneath, so a tint never lets what is behind show through
         const poly = (pts, fill) => {
           X.beginPath();
           pts.forEach((q, i) => (i ? X.lineTo(q[0], q[1]) : X.moveTo(q[0], q[1])));
           X.closePath();
+          X.fillStyle = '#000';
+          X.fill();
           X.fillStyle = fill;
           X.fill();
           X.stroke();
         };
         if (t0 === null) t0 = t;
-        for (const b of bl.slice().sort((p, q) => DZ(q.x, q.z) - DZ(p.x, p.z))) {
+        // painter's order: the far blocks first (DZ grows towards the viewer)
+        for (const b of bl.slice().sort((p, q) => DZ(p.x, p.z) - DZ(q.x, q.z))) {
           const hh = b.h * clamp(b.f0 + b.mv * b.rate * (t - t0), 0, 1),
             s = b.s,
             q = [
@@ -101,13 +106,13 @@ def('city', { minW: 170, minH: 120, pref: 'wide', w: 2, era: { tv: 1.5, eoe: 1, 
             X.strokeStyle = A(lc, 0.9);
             continue;
           }
-          const u = q.map(o => P(b.x + o[0], hh, b.z + o[1]));
-          const sides = [0, 1, 2, 3]
-            .map(k => ({ k, d: DZ(b.x + (q[k][0] + q[(k + 1) % 4][0]) / 2, b.z + (q[k][1] + q[(k + 1) % 4][1]) / 2) }))
-            .sort((p, r) => r.d - p.d);
-          for (const { k } of sides) {
+          const u = q.map(o => P(b.x + o[0], hh, b.z + o[1])),
+            dc = DZ(b.x, b.z);
+          // the walls that face the viewer (their middles nearer than the block's centre), then the roof
+          for (let k = 0; k < 4; k++) {
             const k2 = (k + 1) % 4;
-            poly([v[k], v[k2], u[k2], u[k]], k % 2 ? A(lc, 0.16) : 'rgba(0,0,0,.88)');
+            if (DZ(b.x + (q[k][0] + q[k2][0]) / 2, b.z + (q[k][1] + q[k2][1]) / 2) <= dc + 1e-6) continue;
+            poly([v[k], v[k2], u[k2], u[k]], k % 2 ? A(lc, 0.16) : '#000');
           }
           poly(u, A(lc, 0.3));
         }

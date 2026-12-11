@@ -7,13 +7,13 @@ import { EV } from './registry.js';
 
 /* v1-S33c: Tokyo-3 topographical map. A filled red shaded-relief map (not iso-lines on black) with a black lake and the
    octagonal Tokyo-3 street lattice, panning DOWN continuously on video, with a steady label. The footage pans at
-   ~0.65 H/s; the owner found that too fast, so ours runs at 0.2 H/s. At the owner's request the map also carries
-   the CRT flicker (a per-field brightness shimmer with rare deeper dips, and a faint rolling band) and a soft
-   phosphor glow so it reads analog; the label stays steady. The map is a seamless vertical loop (3.6 screen
+   ~0.65 H/s; the owner found that too fast, so ours runs at 0.1 H/s. At the owner's request the map also carries
+   a quick CRT flicker (a per-field brightness shimmer with frequent deeper dips, and a faint band rolling down
+   about every two seconds) and a soft phosphor glow so it reads analog; the label stays steady. The map is a seamless vertical loop (3.6 screen
    heights), so the pan can run for the whole showing. */
 const PV = 3.6, // map period in screen heights
   F0 = 5, // base noise cells per screen height (PV * F0 must be whole)
-  SPEED = 0.2;
+  SPEED = 0.1;
 
 EV('topo', { tv: 1.6, eoe: 1.3, rb: 1.3 }, 'plan', () => {
   const once = mkOnce(),
@@ -311,12 +311,12 @@ EV('topo', { tv: 1.6, eoe: 1.3, rb: 1.3 }, 'plan', () => {
       X.globalAlpha = 0.26;
       loop(glc, y);
       X.restore();
-      // the CRT flicker (as on the boot screen, a little stronger): every field the map dims by 0–6 %, now and then
-      // one field dips 15 %, and a faint brighter band rolls down the tube
+      // the CRT flicker (as on the boot screen, stronger and quicker): every field the map dims by 0–6 %, about five
+      // fields a second dip 15 %, and a faint brighter band rolls down the tube about every two seconds
       const fd = Math.floor(lt * 60),
-        dim = hash(fd * 0.37 + 5) < 0.03 ? 0.15 : 0.06 * hash(fd);
+        dim = hash(fd * 0.37 + 5) < 0.08 ? 0.15 : 0.06 * hash(fd);
       FR(0, 0, W, H, `rgba(0,0,0,${dim.toFixed(3)})`);
-      const by = (((lt * 0.22) % 1.4) - 0.2) * H,
+      const by = (((lt * 0.75) % 1.4) - 0.2) * H,
         bg = X.createLinearGradient(0, by, 0, by + H * 0.16);
       bg.addColorStop(0, 'rgba(255,70,50,0)');
       bg.addColorStop(0.5, 'rgba(255,70,50,.07)');
