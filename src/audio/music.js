@@ -61,7 +61,7 @@ function musIdb() {
   return Promise.resolve([a.ab.slice(0), b.ab.slice(0)]);
 }
 export const trkKey = n => (/decisive/i.test(n) ? 'trk-db' : /prep|spending/i.test(n) ? 'trk-st' : '');
-// the viewer can load the two MP3s by hand (the hosted copy has no music folder); they are kept in this browser (IndexedDB)
+// the viewer can load the two MP3s by hand (the claude.ai copy has no music folder); they are kept in this browser (IndexedDB)
 export async function musFromFiles(fl) {
   const got = {};
   for (const f of fl) {

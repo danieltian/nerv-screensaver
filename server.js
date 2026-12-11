@@ -2,6 +2,7 @@
 // Zero-dependency static file server for the screensaver.
 //   npm start                 → http://localhost:8080
 //   PORT=9000 npm start       → another port (HOST=0.0.0.0 to reach it from other machines on your network)
+//   node server.js 8081 _site → serve another folder, such as a site built by tools/build-site.mjs
 // The page is ES modules and fetches music/*.mp3, so it has to be served over HTTP (file:// will not load it).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -21,6 +22,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
   '.mp4': 'video/mp4',
 };
 
@@ -65,13 +67,14 @@ export function createServer(root = ROOT) {
   });
 }
 
-// run directly: node server.js [port]
+// run directly: node server.js [port] [folder]
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = +(process.argv[2] || process.env.PORT || 8080);
-  const host = process.env.HOST || '127.0.0.1';
-  createServer().listen(port, host, () => {
-    console.log(`NERV screensaver: http://localhost:${port}/`);
-    if (!fs.existsSync(path.join(ROOT, 'music', 'Decisive Battle.mp3')))
+  const host = process.env.HOST || '127.0.0.1',
+    dir = path.resolve(process.argv[3] || ROOT);
+  createServer(dir).listen(port, host, () => {
+    console.log(`NERV screensaver: http://localhost:${port}/` + (dir === ROOT ? '' : `  (serving ${dir})`));
+    if (!fs.existsSync(path.join(dir, 'music', 'Decisive Battle.mp3')))
       console.log(
         'Note: music/Decisive Battle.mp3 not found. Put both MP3s in music/ or load them from the settings panel.'
       );

@@ -6,6 +6,9 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
+    "site": "node tools/build-site.mjs",
+    "site:media": "node tools/build-site.mjs --media",
+    "serve-site": "node server.js 8081 _site",
     "shoot": "node tools/shoot.mjs",
     "stress": "node tools/stress.mjs",
     "audio-test": "node tools/audio-test.mjs",

@@ -3,3 +3,5 @@ shots/
 node_modules/
 # per-machine Claude Code settings
 .claude/settings.local.json
+# the built site (tools/build-site.mjs)
+_site/

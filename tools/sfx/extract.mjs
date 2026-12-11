@@ -1,4 +1,4 @@
-// Cuts the sound effects out of the three sound-design videos into sfx/ (git-ignored: someone else's recordings).
+// Cuts the sound effects out of the three sound-design videos into sfx/ (tracked in git and deployed to GitHub Pages).
 //   node tools/sfx/extract.mjs --ref <folder with videos/> [--only v1-S13,v3-S05]   (or NERV_REF=<folder>)
 // The cut list is tools/sfx/cues.json: one cue per catalogued shot, with the shot's start and end from docs/video/*.md.
 // The designers cut their sound on the picture cut, but each video's audio trails its picture by a steady 35–65 ms.

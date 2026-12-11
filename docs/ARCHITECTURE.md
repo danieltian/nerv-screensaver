@@ -15,7 +15,7 @@ index.html            markup: canvases, start dialog, settings panel; loads styl
 styles.css            settings panel, start dialog, fallback CSS scanlines
 server.js             zero-dependency static server (npm start)
 assets/               nerv-logo.png (trimmed, transparent; nerv-logo-original.png is the source)
-music/                the two MP3s (not in git, never published)
+music/                the two MP3s
 src/
   main.js             boot: font loading, first scene, the requestAnimationFrame loop
   app.js              scene manager: go(), startDash(), startEvent(), advance(), transitions, frame()
@@ -162,6 +162,7 @@ All tools start the static server on a free port and drive headless Edge or Chro
 | `node tools/stress.mjs --only id1,id2 --nosmoke` | just these scenes/widgets (add `--import scenes/new.js` for an unregistered scene) |
 | `node tools/audio-test.mjs` | renders all 21 synthesized effects offline (peak, RMS, NaN check), and, when `sfx/` exists, one cue per category plus five scene beds (still sounding at 4–5 s, no click at the loop point) |
 | `node tools/sfx/extract.mjs --ref <folder>` | cuts the sound-design videos' effects into `sfx/` (see `docs/AUDIO.md`, Cues) |
+| `npm run site:media` / `npm run site` | builds `_site/` with `tools/build-site.mjs`: the app with `music/` and `sfx/`, exactly what GitHub Pages deploys, or the app files only (the claude.ai file set). The file lists live in `tools/publish-set.mjs`. `npm run serve-site` serves it at http://localhost:8081 |
 | `node tools/host-test.mjs` | before republishing the artifact: serves only the published files (no `music/`) and checks the show starts and hand-loaded MP3s play and survive a reload (`--list` prints the file set) |
 | `node tools/perf.mjs --size 1920x1080` | per-scene setup and draw cost (worst case: each draw is forced to finish) |
 | `python tools/video/analyze.py <NERV folder>/videos/x.mp4 out/` | frame-by-frame segmentation of a reference video (see `docs/VIDEO-ANALYSIS.md`) |

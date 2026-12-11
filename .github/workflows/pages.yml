@@ -1,0 +1,47 @@
+# Publishes the screensaver to GitHub Pages on every push to main.
+# 1. A fresh Linux machine checks out main and runs tools/build-site.mjs --media, which copies the app files and the
+#    recordings into _site/: the soundtrack MP3s (music/) and the effects cut from the sound-design videos (sfx/).
+#    `npm run site:media` builds the identical folder on your own machine.
+# 2. upload-pages-artifact packs _site/ into a tarball and stores it with this run.
+# 3. deploy-pages asks the Pages service to publish that tarball; it replaces the live site.
+# The site therefore plays exactly like `npm start`: the music and the cut effects load from the site itself.
+# (The claude.ai copy is still published without them; see tools/publish-set.mjs.)
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build _site (app, music and sfx)
+        run: |
+          node tools/build-site.mjs --media
+          # fail rather than deploy a site that silently lost its recordings
+          test -f "_site/music/Decisive Battle.mp3" && test -f "_site/music/Spending Time In Preparation.mp3"
+          test -f _site/sfx/index.json
+          echo "$(find _site -type f | wc -l) files, $(du -sh _site | cut -f1)"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5

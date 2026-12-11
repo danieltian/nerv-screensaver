@@ -16,11 +16,19 @@ An unofficial fan tribute: a full-screen screensaver that keeps assembling the c
 npm start
 ```
 
-1. Open http://localhost:8080. It needs Node 22+ and has no dependencies.
-2. Put your own copies of the two MP3s in `music/`, named `Decisive Battle.mp3` and `Spending Time In Preparation.mp3`.
-   - Without them it runs silent apart from the effects.
-   - You can also load them from the settings panel; they're kept in the browser.
-3. Optional: with the reference videos at hand, `node tools/sfx/extract.mjs --ref <folder containing videos/>` cuts their sound effects into `sfx/`, and the show uses them instead of the synthesized ones (see `docs/AUDIO.md`).
+Open http://localhost:8080. It needs Node 22+ and has no dependencies.
+
+## Build the site
+
+There's no compile step. The site is the page, the stylesheet, the logo and the ES modules in `src/`, copied into `_site/`:
+
+```
+npm run site:media    # _site/ with music/ and sfx/: exactly what GitHub Pages deploys
+npm run site          # _site/ with the app only (the claude.ai copy's files)
+npm run serve-site    # serves _site/ at http://localhost:8081
+```
+
+On every push to `main`, `.github/workflows/pages.yml` runs the same build with the recordings (`--media`) and deploys `_site/` to GitHub Pages, so the site plays the soundtrack and the cut effects just like `npm start`.
 
 ## Controls
 
@@ -52,8 +60,3 @@ In the settings panel, choosing a scene locks the show to it; RANDOM unlocks.
 | `docs/VIDEO-ANALYSIS.md` | frame-by-frame notes on the reference footage |
 
 `npm test` runs the stress test and the audio test.
-
-## Copyright
-
-- *Neon Genesis Evangelion*, NERV and the soundtrack (music by Shiro Sagisu) belong to their owners. This project is unofficial and non-commercial.
-- It contains no anime frames, no music and no recorded sound effects. The MP3s and the extracted effects (`sfx/`) are git-ignored local material, and the reference videos and screenshots live outside the repo; don't commit or publish any of them.

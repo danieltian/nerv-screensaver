@@ -72,10 +72,10 @@ The owner asked (2026-12-10) for the effects in the reference videos to replace 
 - The cut list is `tools/sfx/cues.json`: 65 cues, one per shot, with the catalogue's start and end, the scenes (and variants) that draw the shot, and a category.
 - Each video's audio trails its picture by a steady amount, measured as the median distance from each catalogue cut to the biggest change in the sound near it: v1 33 ms, v2 72 ms, v3 64 ms. Each cut is placed at catalogue time + lag, then snapped to the sharpest spectral edge within ±45 ms. (Searching wider picked internal changes, such as the end of the first ALERT horn instead of its start.)
 - Fades 3 ms in, 12 ms out. Level: RMS −18 dBFS, peak ≤ −1 dBFS, at most +12 dB of gain. A cue quieter than −45 dBFS is skipped (that dropped v1-S46c, the 0.13 s DELETE strobe).
-- Writes `sfx/<id>.wav` (44.1 kHz 16-bit stereo, about 13 MB in all) and `sfx/index.json`. `sfx/` is git-ignored and never published.
+- Writes `sfx/<id>.wav` (44.1 kHz 16-bit stereo, about 13 MB in all) and `sfx/index.json`. `sfx/` is tracked in git and deployed to GitHub Pages, but not to the claude.ai copy.
 
 **Playback** (`src/audio/cues.js`):
-- `cueLoad()` runs at audio start. Without `sfx/index.json` (the hosted copy) nothing changes.
+- `cueLoad()` runs at audio start. Without `sfx/index.json` (the claude.ai copy) nothing changes.
 - **Scene bed** (owner's correction, 2026-12-10: the sound must last the whole scene, not under a second):
   - **Why a bed:** the videos cut every 0.5–2.4 s (median 1.1 s), so one shot's sound is far shorter than one of our scenes (6–13 s).
   - **Building it:** when a scene comes on, the previous scene's bed is cut (30 ms fade). The new scene's own cues are shuffled and joined end to end with 30 ms equal-power crossfades, up to six cues.

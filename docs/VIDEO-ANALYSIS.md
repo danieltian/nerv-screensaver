@@ -11,8 +11,6 @@ How the reference footage was studied frame by frame, what it shows about how NE
 | v3 | `…G29_YdqecHw_…Sound-Redesign-UI-and-Alerts…` | 1920×1080 | 30 fps | 21.6 s | |
 | v4 | `…zI2Fme6k-Iw_Interfaces-of-Neon-Genesis-Evangelion-upscaled…` | 1920×1080 | 23.976 fps | 176.4 s | the broadest survey; slow pans |
 
-The videos and the 173 stills live in a reference folder outside the repo: `videos\` and `screenshots\`. They are local reference material only and are never committed or published.
-
 ## Method
 
 1. `tools/video/analyze.py` (ffmpeg + numpy) writes every frame twice: 96×54 grey for comparison, 320×180 JPEG for viewing.

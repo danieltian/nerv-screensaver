@@ -6,6 +6,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["server.js", "8080"],
       "port": 8080
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["server.js", "8081", "_site"],
+      "port": 8081
     }
   ]
 }

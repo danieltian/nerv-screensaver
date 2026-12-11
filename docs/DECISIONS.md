@@ -103,6 +103,14 @@ Three generations:
 - **Local use:**
   - **Before:** `index.html` was opened directly (file://), with a generated `music.js` (base64 MP3s) and `build-music.ps1` as the workaround for browsers blocking file:// fetches.
   - **Now:** a zero-dependency Node static server (`npm start`). The page fetches the MP3s directly, so `music.js` and the script are gone.
+- **GitHub (2026-12-10):**
+  - **Why a workflow and not a branch:** "Deploy from a branch" can only serve a branch's root or `/docs`. The root would also expose `docs/`, `tools/` and `shots/`, and `/docs` is our documentation. `.github/workflows/pages.yml` instead builds `_site/` with `tools/build-site.mjs` and deploys it as a Pages artifact. No `gh-pages` branch exists, and nothing generated is committed.
+  - **Recordings on Pages (owner's request, 2026-12-10):** "Add the music and sfx folders to the output."
+    - **Before:** the workflow built the app only and failed if any MP3 or WAV reached `_site/`. The site played the synthesized effects and asked visitors to load their own MP3s.
+    - **Now:** the workflow runs `build-site.mjs --media`, so `_site/` also holds `music/` (the two MP3s) and `sfx/` (`index.json` and the 65 cut WAVs), about 20 MB in all. The site plays like `npm start`. The build fails if the MP3s or `sfx/index.json` are missing.
+    - The claude.ai copy is unchanged: still the app only.
+  - **Local build:** `npm run site:media` builds the identical folder. `npm run site` builds the app alone.
+  - **No bundling:** the site is the same ES modules as development (132 modules, 281 KB gzipped, four import levels). A minified bundle would mostly save the first visit's load time, and can be added to the build step later.
 
 ## 9. Code structure
 
@@ -140,6 +148,5 @@ Three generations:
   - **Now:** each scene plays a **bed**, its own cues joined and looped seamlessly until the next scene comes on. The bed is exempt from the voice limit.
   - **Scenes with no shot in v1–v3** borrow the beds of the most similar screens, apart from title, SEELE and Instrumentality, which stay with the music. The monitor wall gets a quiet bed of data cues.
   - **Events:** an event whose category the bed already holds plays nothing extra, because the bed carries it.
-- **Licensing:** the cues are someone else's work. They live in the git-ignored `sfx/`, are never committed or published, and the hosted copy keeps the synthesized effects. The repo holds only the cut list and the tool (`tools/sfx/`).
 - **Earlier sound brief:** "mechanical 1990s, nothing tonal" (§5) now describes only the fallback set. The videos' cues include tonal alarms and data chirps; the owner asked for them by name.
 - **Hard cuts:** the audit for missing screens found single white frames and short black lead-ins between shots (v4-S23b–S26, v4-S19 → S20a, v4-S20b). `go()` now makes 10 % of screen changes a one-frame white flash, and another 15 % of changes away from a full-screen scene about three black frames. These cuts play no glitch sound, so the next scene's cue starts on the cut.

@@ -4,15 +4,15 @@ import { AU, ct } from './engine.js';
 import { aGN } from './synth.js';
 
 /* ---------- sound effects cut from the sound-design videos ----------
-   tools/sfx/extract.mjs cuts one cue per reference shot into sfx/ (git-ignored and never published: someone else's
-   recordings). Each cue belongs to the scenes that draw its shot, and to a category of sfx() calls it can stand in for.
+   tools/sfx/extract.mjs cuts one cue per reference shot into sfx/ (deployed to GitHub Pages, left out of the claude.ai
+   copy). Each cue belongs to the scenes that draw its shot, and to a category of sfx() calls it can stand in for.
    - Every scene has a bed: its own cues joined end to end and looped without a seam for as long as the scene is on
      screen. The videos cut every 0.5–2.4 s, so a shot's sound alone is far shorter than one of our scenes (6–13 s).
      The first cue plays whole, with the hit of its cut; the loop then skips that hit.
    - Scenes with no shot in the videos borrow the cues of the screens most like them (KIN); the monitor wall's bed is
      a few data cues, quiet. Title, SEELE and Instrumentality stay with the music.
    - sfx(name) plays a cue of the name's category, unless the bed already holds that category (it carries the sound).
-   Without sfx/index.json (the hosted copy, or before extraction) every call stays on the synthesized effects. */
+   Without sfx/index.json (the claude.ai copy, or before extraction) every call stays on the synthesized effects. */
 export const CUE = { state: 'off', list: [], buf: new Map() };
 
 // which sfx() names each category can stand in for

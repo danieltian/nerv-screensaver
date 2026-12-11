@@ -9,15 +9,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, launch } from './browser.mjs';
-
-// the files the artifact is published from (see CLAUDE.md, Hosted copy)
-export function publishSet() {
-  const walk = d =>
-    fs
-      .readdirSync(path.join(ROOT, d), { withFileTypes: true })
-      .flatMap(e => (e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name]));
-  return ['index.html', 'styles.css', 'assets/nerv-logo.png', ...walk('src')];
-}
+import { publishSet } from './publish-set.mjs';
 
 const files = publishSet();
 if (process.argv.includes('--list')) {
