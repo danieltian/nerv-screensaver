@@ -1,5 +1,5 @@
 import { H, W, X } from '../core/canvas.js';
-import { TAU, chance, clamp, mkOnce, rr } from '../core/util.js';
+import { TAU, chance, clamp, mkOnce, quant, rr } from '../core/util.js';
 import { A } from '../core/era.js';
 import { FB, FM, FT, FX, T, TS } from '../core/type.js';
 import { FR, L, banner, blink, brackets } from '../core/draw.js';
@@ -163,13 +163,65 @@ EV('yashima', { tv: 1, eoe: 0, rb: 3 }, 'plan', () => {
       if (lt >= fT) once('x', true, () => sfx('fire'));
       if (lt >= fT && lt < fT + 0.12) FR(0, 0, W, H, 'rgba(255,255,255,.9)');
       if (lt >= fT && lt < fT + 1.2) {
-        const a = 1 - (lt - fT) / 1.2;
-        X.strokeStyle = A('c', a * 0.6);
-        X.lineWidth = 18 * a + 1;
-        L(0, H, cx, cy);
-        X.strokeStyle = A('w', a);
-        X.lineWidth = 5 * a + 1;
-        L(0, H, cx, cy);
+        /* The shot, seen down the scope (owner's request: not a beam from the corner). The rifle fires straight
+           ahead, so the beam is a burst on the crosshair that shrinks to a point as it races away: a white core
+           in a blue halo, a corkscrew of streaks drawn into the centre and two blast rings pushed out to the
+           scope's edge. A hit ends in a small starburst on the target. Stepped on twos (12 fps) like a cel
+           effect, inside the scope's circle. */
+        const s = quant(lt - fT, 12),
+          u = s / 1.2,
+          shrink = (1 - u) ** 1.6;
+        X.save();
+        X.beginPath();
+        X.arc(cx, cy, R0, 0, TAU);
+        X.clip();
+        for (const [d, c] of [
+          [0, 'w'],
+          [0.17, 'c'],
+        ]) {
+          const q = (s - d) / 0.55;
+          if (q <= 0 || q >= 1) continue;
+          X.strokeStyle = A(c, 1 - q);
+          X.lineWidth = R0 * 0.07 * (1 - q) + 1;
+          X.beginPath();
+          X.arc(cx, cy, R0 * (0.2 + 0.85 * q), 0, TAU);
+          X.stroke();
+        }
+        const n = 16,
+          rot = s * 4,
+          r1 = R0 * (0.06 + 0.3 * shrink),
+          r2 = R0 * (0.35 + 0.6 * shrink);
+        X.lineCap = 'round';
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + rot;
+          X.strokeStyle = A(i % 2 ? 'c' : 'w', 0.9 * shrink + 0.1);
+          X.lineWidth = R0 * 0.03 * shrink + 1;
+          L(cx + Math.cos(a + 0.45) * r2, cy + Math.sin(a + 0.45) * r2, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        }
+        X.lineCap = 'butt';
+        const rc = R0 * 0.34 * shrink + 2;
+        X.fillStyle = A('c', 0.55);
+        X.beginPath();
+        X.arc(cx, cy, rc * 1.6, 0, TAU);
+        X.fill();
+        X.fillStyle = A('w');
+        X.beginPath();
+        X.arc(cx, cy, rc, 0, TAU);
+        X.fill();
+        if (hit && s >= 0.75) {
+          // the beam arrives: a four-point starburst on the target, held two drawings, then smaller
+          const b = R0 * (s < 0.92 ? 0.2 : 0.1);
+          X.fillStyle = A('w');
+          X.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * TAU,
+              r = i % 2 ? b * 0.18 : b;
+            X.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+          }
+          X.closePath();
+          X.fill();
+        }
+        X.restore();
       }
       if (lt > fT + 1) {
         once('b', true, () => sfx(hit ? 'stamp' : 'ng'));

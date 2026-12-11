@@ -217,6 +217,36 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
     // start part-way through the first boot or the next, with the screen already full of earlier lines
     t0 = ST[ri(40, Math.max(41, Math.floor(N * 0.4)))];
   let seen = -1;
+  /* Finished lines are set once into a layer, as a terminal's screen buffer: a new line is appended when it
+     completes, and when the page moves up the layer is copied up by the same amount into a spare and the two swap.
+     Only the line being typed is set every frame. (All ~36 lines were set every frame before, outlined, which
+     the browser can't cache: 12 ms a frame at 4K.) Lines sit on whole device pixels, so a copy never resamples. */
+  const lay = [document.createElement('canvas'), document.createElement('canvas')];
+  let lk = '', // size and era the layer was drawn for
+    lTop = -1, // the top line when the layer was last moved
+    lS = 0, // and its offset, in device pixels
+    lUp = -1; // the last line drawn into it
+  // set line n (or its first `left` characters) at x0, y with context g; returns where it ends
+  const setLine = (g, n, x0, y, left, fa, fj, col) => {
+    let x = x0;
+    for (const [s0, j] of runs[n % N]) {
+      if (left <= 0) break;
+      const s = s0.slice(0, left);
+      left -= s.length;
+      g.font = j ? fj : fa;
+      if (!j) g.strokeText(s, x, y);
+      g.fillText(s, x, y);
+      x += j ? g.measureText(s).width : s.length * col;
+    }
+    return x;
+  };
+  const pen = (g, col) => {
+    g.fillStyle = g.strokeStyle = c;
+    g.lineWidth = Math.max(0.6, col * 0.06); // thicken Courier towards the chunky bitmap face
+    g.lineJoin = 'round';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+  };
   return {
     dur: 11,
     draw(lt) {
@@ -240,29 +270,61 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
       // under what would read as the flicker the references don't have
       const bandY = (((lt * 0.33) % 1.3) - 0.15) * H;
       FR(0, bandY, W, H * 0.09, red ? 'rgba(255,60,40,.05)' : 'rgba(120,255,150,.05)');
-      X.globalAlpha = 0.97 + 0.03 * hash(Math.floor(lt * 60));
-      X.fillStyle = X.strokeStyle = c;
-      X.lineWidth = Math.max(0.6, col * 0.06); // thicken Courier towards the chunky bitmap face
-      X.lineJoin = 'round';
-      X.textAlign = 'left';
-      X.textBaseline = 'middle';
-      let cx = x0;
-      for (let n = top; n <= k; n++) {
-        const i = n % N,
-          y = row * (1 + Yn(n)) - off;
-        let x = x0,
-          left = n === k ? sk : L[i].length;
-        for (const [s0, j] of runs[i]) {
-          if (left <= 0) break;
-          const s = s0.slice(0, left);
-          left -= s.length;
-          X.font = j ? fj : fa;
-          if (!j) X.strokeText(s, x, y);
-          X.fillText(s, x, y);
-          x += j ? X.measureText(s).width : s.length * col;
+      // the layer: finished lines top … k-1 at their places on screen
+      const d = X.canvas.width / W,
+        key = [X.canvas.width, X.canvas.height, c, document.fonts ? document.fonts.status : ''].join('|'),
+        S = Math.round(Yn(top) * row * d),
+        yAt = n => (Math.round(row * (1 + Yn(n)) * d) - S) / d;
+      if (key !== lk || top < lTop || lUp < lTop - 1 || lUp >= k) {
+        for (const q of lay) {
+          q.width = X.canvas.width;
+          q.height = X.canvas.height;
         }
-        if (n === k && !done) cx = x;
+        lk = key;
+        lTop = top;
+        lS = S;
+        lUp = top - 1;
+      } else if (top > lTop) {
+        const dy = S - lS,
+          q = lay[1].getContext('2d');
+        q.setTransform(1, 0, 0, 1, 0, 0);
+        q.clearRect(0, 0, lay[1].width, lay[1].height);
+        if (dy < lay[0].height) q.drawImage(lay[0], 0, -dy);
+        lay.reverse();
+        lTop = top;
+        lS = S;
+        lUp = Math.max(lUp, top - 1);
+        // the glyphs are taller than the line spacing, so the lines that scrolled off left their descenders at the
+        // top edge: clear the band down to the middle of the top line and set the lines reaching into it again
+        const g = lay[0].getContext('2d'),
+          cy = Math.ceil((yAt(top) + row * 0.5) * d);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, lay[0].width, cy);
+        g.save();
+        g.beginPath();
+        g.rect(0, 0, lay[0].width, cy);
+        g.clip();
+        g.setTransform(d, 0, 0, d, 0, 0);
+        pen(g, col);
+        for (let n = top; n <= Math.min(lUp, top + 2); n++) setLine(g, n, x0, yAt(n), L[n % N].length, fa, fj, col);
+        g.restore();
       }
+      if (lUp < k - 1) {
+        const g = lay[0].getContext('2d');
+        g.setTransform(d, 0, 0, d, 0, 0);
+        pen(g, col);
+        for (let n = lUp + 1; n < k; n++) setLine(g, n, x0, yAt(n), L[n % N].length, fa, fj, col);
+        lUp = k - 1;
+      }
+      X.globalAlpha = 0.97 + 0.03 * hash(Math.floor(lt * 60));
+      X.save();
+      X.setTransform(1, 0, 0, 1, 0, 0);
+      X.drawImage(lay[0], 0, 0);
+      X.restore();
+      // the line being typed
+      pen(X, col);
+      const ex = setLine(X, k, x0, yAt(k), sk, fa, fj, col),
+        cx = done ? x0 : ex;
       // the cursor: solid while characters are coming, blinking (two-state, 2 Hz) while the machine waits
       const busy = !done && shown(k, tau - 0.05) < sk;
       if (busy || flip(tau, 4))

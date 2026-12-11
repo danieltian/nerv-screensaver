@@ -43,7 +43,8 @@ export async function serve() {
   };
 }
 
-export async function launch({ width = 1280, height = 720, gpu = true } = {}) {
+// `args`: extra browser switches
+export async function launch({ width = 1280, height = 720, gpu = true, args: extra = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nerv-browser-'));
   const args = [
     '--headless=new',
@@ -58,6 +59,7 @@ export async function launch({ width = 1280, height = 720, gpu = true } = {}) {
     ...(gpu
       ? ['--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])]
       : ['--disable-gpu']),
+    ...extra,
     'about:blank',
   ];
   const proc = spawn(findBrowser(), args, { stdio: ['ignore', 'ignore', 'pipe'] });

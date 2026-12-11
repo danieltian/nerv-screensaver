@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { TAU, clamp, n1, pad, pick, ri, rr, shuffle } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, T, TS, fit } from '../core/type.js';
+import { A, E } from '../core/era.js';
+import { FB, FC, FM, T, fit } from '../core/type.js';
 import { FR, blink } from '../core/draw.js';
 import { SEELE_LINES } from '../core/vocab.js';
 import { sfx } from '../audio/sfx.js';
@@ -15,14 +15,63 @@ EV('seele', { tv: 1, eoe: 3, rb: 2 }, 'organ', () => {
   let sp = ri(0, n - 1),
     li = 0,
     nx = 3.2;
+  /* The monoliths' labels (SEELE, the number, SOUND ONLY) used to be set as text every frame at a new size as the
+     ring turned, so their big Mincho numerals were rasterised afresh each frame, the scene's whole cost. They are now
+     drawn once, at the largest size a monolith reaches, into sprites (per size, pixel ratio and era) and drawn
+     scaled and squeezed like the text was. */
+  let spr = null,
+    sprKey = '';
+  const sprites = R => {
+    const d = X.canvas.width / W,
+      key = [d, Math.round(R), E.id, document.fonts ? document.fonts.status : ''].join('|');
+    if (spr && sprKey === key) return spr;
+    const one = (s, f, lw) => {
+      const c = document.createElement('canvas'),
+        g = c.getContext('2d');
+      g.font = f;
+      const w = g.measureText(s).width,
+        h = parseFloat(f.match(/(\d+(?:\.\d+)?)px/)[1]) * 1.5;
+      c.width = Math.max(2, Math.ceil((w + 8 + 2 * (lw || 0)) * d));
+      c.height = Math.max(2, Math.ceil(h * d));
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.font = f;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = g.strokeStyle = A('r');
+      if (lw) {
+        g.lineJoin = 'round';
+        g.lineWidth = lw;
+        g.strokeText(s, c.width / d / 2, h / 2);
+      }
+      g.fillText(s, c.width / d / 2, h / 2);
+      return { c, w: c.width / d, h };
+    };
+    spr = {
+      R,
+      seele: one('SEELE', FB(R * 0.06, 900)),
+      sound: one('SOUND ONLY', FB(R * 0.05, 800)),
+      num: Array.from({ length: n }, (_, k) => one(pad(k + 1), FM(R * 0.24), Math.max(0.5, R * 0.004))),
+    };
+    sprKey = key;
+    return spr;
+  };
+  // a sprite centred on (x, y), at scale q, squeezed horizontally by c
+  const put = (sp, x, y, q, c) => X.drawImage(sp.c, x - (sp.w * q * c) / 2, y - (sp.h * q) / 2, sp.w * q * c, sp.h * q);
+  let bgKey = '',
+    bg = null,
+    fitKey = '',
+    fitFs = 0;
   return {
     dur: 13,
     draw(lt, dt) {
       FR(0, 0, W, H, '#000');
-      const g = X.createRadialGradient(W / 2, H * 1.1, 0, W / 2, H * 1.1, H);
-      g.addColorStop(0, A('r', 0.22));
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      X.fillStyle = g;
+      if (bgKey !== W + 'x' + H + E.id) {
+        bg = X.createRadialGradient(W / 2, H * 1.1, 0, W / 2, H * 1.1, H);
+        bg.addColorStop(0, A('r', 0.22));
+        bg.addColorStop(1, 'rgba(0,0,0,0)');
+        bgKey = W + 'x' + H + E.id;
+      }
+      X.fillStyle = bg;
       X.fillRect(0, 0, W, H);
       nx -= dt;
       if (nx <= 0) {
@@ -36,7 +85,8 @@ EV('seele', { tv: 1, eoe: 3, rb: 2 }, 'organ', () => {
       const f = Math.min(H * 0.66, W * 0.56),
         hz = H * 0.36,
         eye = 0.55,
-        ms = [];
+        ms = [],
+        S = sprites(f / 1.5); // the largest a monolith gets (nearest, zc = 1.5)
       for (let k = 0; k < n; k++) {
         const a = (k / n) * TAU + yaw0 + lt * spd,
           zc = 2.5 + Math.cos(a),
@@ -63,18 +113,13 @@ EV('seele', { tv: 1, eoe: 3, rb: 2 }, 'organ', () => {
         X.strokeStyle = A('r', on ? 0.6 : 0.18 * fog);
         X.lineWidth = 1;
         X.strokeRect(cx - sw / 2, top, sw, hg);
-        T('SEELE', cx, top + hg * 0.1, FB(hg * 0.06, 900), A('r', al), 'center', 'middle', c);
-        TS(pad(k + 1), cx, top + hg * 0.33, FM(hg * 0.24), A('r', al), hg * 0.004, 'center', 'middle', c);
-        T(
-          'SOUND ONLY',
-          cx,
-          top + hg * 0.9,
-          FB(hg * 0.05, 800),
-          A('r', on && blink(lt, 2.5) ? 1 : al * 0.8),
-          'center',
-          'middle',
-          c
-        );
+        const q = hg / S.R;
+        X.globalAlpha = al;
+        put(S.seele, cx, top + hg * 0.1, q, c);
+        put(S.num[k], cx, top + hg * 0.33, q, c);
+        X.globalAlpha = on && blink(lt, 2.5) ? 1 : al * 0.8;
+        put(S.sound, cx, top + hg * 0.9, q, c);
+        X.globalAlpha = 1;
         if (on) {
           const nb = 9,
             bw = (sw * 0.6) / nb;
@@ -84,11 +129,15 @@ EV('seele', { tv: 1, eoe: 3, rb: 2 }, 'organ', () => {
           }
         }
       }
-      const ln = lines[li],
-        fs = Math.min(
+      const ln = lines[li];
+      if (fitKey !== li + '|' + W + 'x' + H) {
+        fitFs = Math.min(
           fit(ln[0], z => FM(z, 700), W * 0.9, 40),
           H * 0.05
         );
+        fitKey = li + '|' + W + 'x' + H;
+      }
+      const fs = fitFs;
       T(ln[0], W / 2, H * 0.86, FM(fs, 700), A('w', 0.95), 'center', 'middle');
       T(ln[1], W / 2, H * 0.86 + fs * 1.25, FC(fs * 0.62, 600), A('w', 0.7), 'center', 'middle');
       T(

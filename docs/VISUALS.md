@@ -103,6 +103,8 @@ Yaw and pitch are in radians (0.9 ≈ 52°).
 | `FM` | Mincho |
 | `FX` / `FF` | choose by CJK content |
 
+- **Text:** `T` fills a line, `TS` fills it over an outline. `TI` takes `T`'s arguments plus an outline width last, and draws the line as a cached picture placed on whole device pixels. Use it for large words that stay the same for many frames (titles, headers, status bands). The GPU caches glyphs per size, and at 4K a board of big words at a dozen sizes overflows that cache, so the frame rasterises every glyph again (restraint's ending cost 11 ms a frame, its 1% low 68 fps). Changing numbers stay on `T` or `seven()`. Outlined text (`TS`, `strokeText`) is never cached by the browser, so a screen full of it is set once into a layer (`sysboot`).
+
 ## Reference material
 
 - `screenshots\` in the reference folder outside the repo: 173 frames grabbed from the reference videos.

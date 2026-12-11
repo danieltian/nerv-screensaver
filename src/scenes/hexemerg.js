@@ -1,6 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { R, chance, hash, mkOnce, pick, ri, rr } from '../core/util.js';
-import { FC, MW, T } from '../core/type.js';
+import { E } from '../core/era.js';
+import { FC, MW } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -38,6 +39,32 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
       return c;
     });
   let pats = null;
+  /* A lit cell's dark ▲ EMERGENCY ▼, drawn once into a picture (in the cell's own units, at the finest scale any
+     cell shows it) and laid on each cell by that cell's transform. Set as text under every cell's own skew, the
+     glyphs were rasterised separately per cell, and at 4K a flashing wall overflowed the GPU's glyph cache (1% low
+     127 fps). */
+  let mark = null;
+  const markPic = s => {
+    const key = s.toFixed(2) + E.id + (document.fonts ? document.fonts.status : '');
+    if (mark && mark.key === key) return mark.c;
+    const c = document.createElement('canvas'),
+      g = c.getContext('2d');
+    c.width = Math.ceil(220 * s);
+    c.height = Math.ceil(164 * s);
+    g.setTransform(s, 0, 0, s, 110 * s, 82 * s);
+    g.fillStyle = '#1a0005';
+    for (const d of [-1, 1]) tri(g, d);
+    const f = FC(34, 700),
+      tw = MW('EMERGENCY', f);
+    g.font = f;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.translate(0, 1.5);
+    g.scale(Math.min(1.35, 138 / tw), 1);
+    g.fillText('EMERGENCY', 0, 0);
+    mark = { key, c };
+    return c;
+  };
 
   // a framing maps wall coordinates (flat-topped hexes of radius 1) to the screen
   function framing(close) {
@@ -80,7 +107,10 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
     };
   }
 
-  // the cells a framing puts on screen, with each cell's local affine frame (hex radius = 100 units)
+  /* the cells a framing puts on screen, with each cell's local affine frame (hex radius = 100 units) for its word
+     and arrows, and its outline: the corners of a hex 8 % smaller than the cell, put through the framing itself.
+     The outline used to be drawn in the local affine too, which is exact only at the centre, so in the steep
+     framings neighbouring edges drifted apart or together; now the gap is the same all over the wall (owner) */
   function cellsFor(P) {
     const out = [];
     for (let i = -80; i <= 12; i++)
@@ -98,7 +128,9 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
           rp = Math.max(Math.hypot(a, b), Math.hypot(c, d)) * 100; // the cell's radius in px
         if (rp < 4 || rp > H * 1.6) continue;
         if (p0[0] < -rp || p0[0] > W + rp || p0[1] < -rp || p0[1] > H + rp) continue;
-        out.push({ x: p0[0], y: p0[1], m: [a, b, c, d], rp, u, v });
+        const hx = [];
+        for (let k = 0; k < 6; k++) hx.push(P(u + 0.92 * Math.cos((k * Math.PI) / 3), v + 0.92 * Math.sin((k * Math.PI) / 3)));
+        out.push({ x: p0[0], y: p0[1], m: [a, b, c, d], rp, u, v, hx });
       }
     return out;
   }
@@ -161,7 +193,14 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
       if (k >= a.B + a.FL + a.WF) return; // the cut between arcs
       const base = X.getTransform(),
         g = Math.max(1, H / 540), // noise grain in px, constant across the wall
-        n = a.cells.length;
+        n = a.cells.length,
+        bs = Math.hypot(base.a, base.b);
+      // the finest scale a cell of this framing shows the mark at, in device pixels per unit (at most 8)
+      if (a.ms === undefined || a.bs !== bs) {
+        a.bs = bs;
+        a.ms = Math.min(8, bs * Math.max(...a.cells.map(({ m }) => Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])))));
+      }
+      const mk = markPic(a.ms);
       let mode = 0,
         cov = 0,
         lone = -1;
@@ -190,17 +229,14 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
         else st = hash(i * 7.31 + a.sd + k) < 0.08 ? 2 : 1;
         const [m0, m1, m2, m3] = c.m;
         X.save();
-        X.transform(m0, m1, m2, m3, c.x, c.y);
-        hexLocal(92);
+        X.beginPath();
+        c.hx.forEach(([x, y], k) => (k ? X.lineTo(x, y) : X.moveTo(x, y)));
+        X.closePath();
         if (st === 1) {
           X.fillStyle = '#c4121c'; // ≈#ec1f30 once the CRT glow has lifted it
           X.fill();
-          X.fillStyle = '#1a0005';
-          tri(-1);
-          tri(1);
-          const f = FC(34, 700),
-            tw = MW('EMERGENCY', f);
-          T('EMERGENCY', 0, 1.5, f, '#1a0005', 'center', 'middle', Math.min(1.35, 138 / tw));
+          X.transform(m0, m1, m2, m3, c.x, c.y);
+          X.drawImage(mk, -110, -82, 220, 164);
           X.restore();
         } else {
           X.clip();
@@ -220,21 +256,12 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
   };
 });
 
-// flat-topped hex around the local origin (radius in local units)
-function hexLocal(r) {
-  X.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3;
-    i ? X.lineTo(r * Math.cos(a), r * Math.sin(a)) : X.moveTo(r * Math.cos(a), r * Math.sin(a));
-  }
-  X.closePath();
-}
 // the black ▲ above the word and ▼ below it, pointing away from it
-function tri(d) {
-  X.beginPath();
-  X.moveTo(0, d * 78);
-  X.lineTo(25, d * 36);
-  X.lineTo(-25, d * 36);
-  X.closePath();
-  X.fill();
+function tri(g, d) {
+  g.beginPath();
+  g.moveTo(0, d * 78);
+  g.lineTo(25, d * 36);
+  g.lineTo(-25, d * 36);
+  g.closePath();
+  g.fill();
 }

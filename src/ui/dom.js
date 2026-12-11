@@ -7,5 +7,4 @@ export const hud = $('hud'),
   bMus = $('bMus'),
   bCrt = $('bCrt'),
   bPause = $('bPause'),
-  cycBox = $('cyc'),
   vol = $('vol');

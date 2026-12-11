@@ -1,4 +1,4 @@
-import { H, W, X } from '../core/canvas.js';
+import { H, W, X, retarget } from '../core/canvas.js';
 import { chance, cycle, mkOnce, ri, rr } from '../core/util.js';
 import { E } from '../core/era.js';
 import { FB, FC, T } from '../core/type.js';
@@ -92,6 +92,7 @@ EV('coolant', { tv: 1.5, eoe: 1, rb: 0.8 }, 'tension', () => {
       T('PUMP:0' + (i + 1), x + bw / 2, zy + su * 1.1 + u * 1.9, FC(u * 2.8, 700), or, 'center', 'middle');
     }
   }
+  const ptc = new Map(); // big type on the panel, drawn once per size into its own canvas (see ptxt)
   function cyclePanel(lt) {
     const rb = E.id === 'rb',
       or = '#e07030',
@@ -152,6 +153,53 @@ EV('coolant', { tv: 1.5, eoe: 1, rb: 0.8 }, 'tension', () => {
       T(s, 0, 0, f, c, al, 'middle', sx);
       X.restore();
     };
+    /* big type in the panel's full perspective. The local affine above is exact only at its anchor, so a glyph
+       hundreds of units tall stood upright while the columns around it leaned and converged (owner: "the numbers
+       seem to be at a different perspective"). Here the text is drawn flat into its own canvas (cached per string,
+       colour and size), then laid onto the panel in a grid of small tiles, each with the local affine at its own
+       corner, which follows the projective map closely. bw × bh is the text's box in panel units: centred on x for
+       'center', starting at x for 'left'; y is its middle. */
+    const ptxt = (s, x, y, f, c, al, sx, bw, bh, nx, ny) => {
+      const a = p(x, y),
+        b = p(x + 1, y),
+        r = Math.min(6, Math.hypot(b[0] - a[0], b[1] - a[1]) * 1.4), // texture px per panel unit
+        key = [s, f, c, sx, bw, bh, r.toFixed(2)].join('|');
+      let tx = ptc.get(key);
+      if (!tx) {
+        tx = document.createElement('canvas');
+        tx.width = Math.max(2, Math.ceil(bw * r));
+        tx.height = Math.max(2, Math.ceil(bh * r));
+        const o = tx.getContext('2d'),
+          back = retarget(o, tx.width, tx.height);
+        try {
+          o.setTransform(r, 0, 0, r, 0, 0);
+          T(s, al === 'center' ? bw / 2 : 0, bh / 2, f, c, al, 'middle', sx);
+        } finally {
+          back();
+        }
+        if (ptc.size > 40) ptc.clear();
+        ptc.set(key, tx);
+      }
+      const x0 = al === 'center' ? x - bw / 2 : x,
+        y0 = y - bh / 2,
+        du = bw / nx,
+        dv = bh / ny,
+        sw = tx.width / nx,
+        sh = tx.height / ny;
+      for (let j = 0; j < ny; j++)
+        for (let i = 0; i < nx; i++) {
+          const q0 = p(x0 + i * du, y0 + j * dv),
+            q1 = p(x0 + (i + 1) * du, y0 + j * dv),
+            q2 = p(x0 + i * du, y0 + (j + 1) * dv);
+          X.save();
+          X.transform((q1[0] - q0[0]) / sw, (q1[1] - q0[1]) / sw, (q2[0] - q0[0]) / sh, (q2[1] - q0[1]) / sh, q0[0], q0[1]);
+          // each tile runs 3 texture px into its neighbours, so their soft edges overlap and no seam shows
+          const ew = Math.min(sw + 3, tx.width - i * sw),
+            eh = Math.min(sh + 3, tx.height - j * sh);
+          X.drawImage(tx, i * sw, j * sh, ew, eh, 0, 0, ew, eh);
+          X.restore();
+        }
+    };
     const lw = Math.max(1.5, H * 0.004);
     // pale yellow bezel stripes down both sides
     poly(
@@ -182,10 +230,10 @@ EV('coolant', { tv: 1.5, eoe: 1, rb: 0.8 }, 'tension', () => {
       txt('No.' + (i + 1), x + 14, 18, FB(26, 900), or);
       rect(x + 6, 34, 188, 80, dead && !blank ? red : null, or, lw);
       if (!blank) {
-        if (!dead) txt(s.full ? 'FULL' : 'STOP', x + 22, 62, FB(46, 900), s.full ? mint : red, 'left', 0.9);
+        if (!dead) ptxt(s.full ? 'FULL' : 'STOP', x + 22, 62, FB(46, 900), s.full ? mint : red, 'left', 0.9, 168, 56, 4, 2);
         txt('CONDUIT', x + 22, 98, FC(20, 700), or);
         // huge condensed digits: all five while FULL, only the stopped conduit's in red
-        if (s.full || dead) txt(String(i + 1), x + 100, 330, FB(330, 900), s.full ? mint : red, 'center', 0.62);
+        if (s.full || dead) ptxt(String(i + 1), x + 100, 330, FB(330, 900), s.full ? mint : red, 'center', 0.62, 180, 300, 4, 10);
       }
     }
     // the base rails

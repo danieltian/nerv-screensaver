@@ -48,12 +48,8 @@ EV('solenoid', { tv: 1.8, eoe: 1.5, rb: 1.1 }, 'plan', () => {
     tw = rr(0.004, 0.009) * (chance(0.5) ? -1 : 1),
     // label lines start typing one after another
     t0 = LABS.map((l, b) => l.map((_, i) => 0.25 + b * 0.35 + i * rr(0.45, 0.7)));
-  const panel = (x0, col, mir, n, af) => {
-    X.save();
-    X.beginPath();
-    X.rect(x0, 0, 690, PH);
-    X.clip();
-    // orange "+" markers behind the ribbon
+  // orange "+" markers behind the ribbon
+  const markers = x0 => {
     X.strokeStyle = A('a', 0.75);
     X.lineWidth = 2;
     for (let c = 0; c < 4; c++)
@@ -63,24 +59,57 @@ EV('solenoid', { tv: 1.8, eoe: 1.5, rb: 1.1 }, 'plan', () => {
         L(x - 9, y, x + 9, y);
         L(x, y - 9, x, y + 9);
       }
-    X.translate(x0 + 345, 0);
-    if (mir) X.scale(-1, 1);
-    X.strokeStyle = col;
+  };
+  // one panel's ribbon, into context g (in design units)
+  const ribbon = (g, x0, col, mir, n, af) => {
+    g.save();
+    g.beginPath();
+    g.rect(x0, 0, 690, PH);
+    g.clip();
+    g.translate(x0 + 345, 0);
+    if (mir) g.scale(-1, 1);
+    g.strokeStyle = col;
     const crawl = -af * 3;
     for (let j = 0; j < n; j++) {
-      X.save();
+      g.save();
       // the ribbon is centred on the panel; each strand a phase step further, all twisting a little per frame
-      X.translate(0, -(((j - 10) * DPH + ph0 + af * tw) / OM));
-      X.lineWidth = 1.5;
-      X.stroke(two);
-      X.lineWidth = GAP;
-      X.setLineDash([1.5, 13]);
-      X.lineDashOffset = crawl + j * 4;
-      X.stroke(mid);
-      X.setLineDash([]);
-      X.restore();
+      g.translate(0, -(((j - 10) * DPH + ph0 + af * tw) / OM));
+      g.lineWidth = 1.5;
+      g.stroke(two);
+      g.lineWidth = GAP;
+      g.setLineDash([1.5, 13]);
+      g.lineDashOffset = crawl + j * 4;
+      g.stroke(mid);
+      g.setLineDash([]);
+      g.restore();
     }
-    X.restore();
+    g.restore();
+  };
+  /* The ribbons change once an anime frame (twist, crawl and strand count all step on the anime-frame grid), but
+     they were stroked again on every display frame: up to 104 long strokes, half of them dashed, which held the
+     scene near 55 fps on a 2× display. They are now drawn into a layer of their own once an anime frame, at no more
+     than one pixel per design unit, and that layer is copied on the frames between. */
+  const lay = document.createElement('canvas');
+  let layKey = '';
+  const ribbons = (n, af) => {
+    const k = Math.min(1, X.getTransform().a),
+      w = Math.ceil(1600 * k),
+      h = Math.ceil(PH * k),
+      key = [af, n, w, h].join('|');
+    if (key !== layKey) {
+      if (lay.width !== w || lay.height !== h) {
+        lay.width = w;
+        lay.height = h;
+      }
+      const g = lay.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, w, h);
+      g.setTransform(k, 0, 0, k, 0, 0);
+      ribbon(g, 0, '#58d890', false, n, af);
+      ribbon(g, 910, '#d01410', true, n, af);
+      layKey = key;
+    }
+    X.drawImage(lay, 0, 0, 1600, PH);
   };
   // a label block: each line a solid bar of the panel colour with dark text typing in
   const block = (b, x, y, fs, col, lt) => {
@@ -107,8 +136,9 @@ EV('solenoid', { tv: 1.8, eoe: 1.5, rb: 1.1 }, 'plan', () => {
         n = Math.round(10 + clamp(lq / 0.5, 0, 1) * 10 + clamp((lq - 0.5) / 4, 0, 1) * 6),
         o = A('a');
       once('n', lq > 0.5, () => sfx('relay'));
-      panel(0, '#58d890', false, n, af);
-      panel(910, '#d01410', true, n, af);
+      markers(0);
+      markers(910);
+      ribbons(n, af);
       // field ruler between the panels: an orange tick line on each side
       X.strokeStyle = o;
       X.fillStyle = o;

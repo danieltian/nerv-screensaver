@@ -356,3 +356,69 @@ export function DS() {
   X.scale(s, s);
   return s;
 }
+
+/* ---------- the CRT flicker on a scene ----------
+   The tube's own unsteadiness, drawn over a finished frame (call it last in draw): every field (1/60 s) the picture
+   dims by 0–5 %, now and then a field dips 12 %, and a soft darker bar rolls UP the screen about every 3.5 s.
+   Every few seconds the picture tears for a field or two: a few horizontal slices jump sideways (first only on
+   intruder; the owner asked for it on every flickering screen, in place of a sideways bend that was tried).
+   glitch: false turns the tears off. Everything is keyed to time, so a frozen frame (?freeze=1) shows the same
+   thing every time. k scales the depth. */
+export function crtFlicker(lt, { glitch = true, k = 1 } = {}) {
+  const fd = Math.floor(lt * 60),
+    dim = (hash(fd * 0.37 + 5) < 0.04 ? 0.12 : 0.05 * hash(fd)) * k;
+  FR(0, 0, W, H, `rgba(0,0,0,${dim.toFixed(3)})`);
+  // the bar: 16 % of the height, darkest in the middle, entering at the bottom and leaving at the top
+  const bh = H * 0.16,
+    by = (1.1 - ((lt * 0.32) % 1.4)) * H,
+    g = X.createLinearGradient(0, by, 0, by + bh);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(0.5, `rgba(0,0,0,${(0.22 * k).toFixed(3)})`);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  FR(0, by, W, bh, g);
+  if (!glitch) return;
+  // a glitch window opens in about one 4 s slot in two, somewhere in the slot, for 2–3 fields
+  const slot = Math.floor(lt / 4),
+    at = slot * 4 + 0.5 + hash(slot * 3.1) * 3,
+    f0 = Math.floor(at * 60);
+  if (hash(slot * 7.7 + 1) > 0.55 || fd < f0 || fd > f0 + 1 + (hash(slot) < 0.5 ? 1 : 0)) return;
+  const c = snap(),
+    sx = c.width / W,
+    sy = c.height / H,
+    n = 2 + Math.floor(hash(fd * 1.3) * 3);
+  X.save();
+  X.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < n; i++) {
+    const y = hash(fd * 2.9 + i) * H * 0.92,
+      h = H * (0.012 + hash(fd * 4.1 + i) * 0.05),
+      dx = (hash(fd * 5.3 + i) - 0.5) * W * 0.09;
+    X.drawImage(c, 0, y * sy, c.width, h * sy, dx * sx, y * sy, c.width, h * sy);
+  }
+  X.restore();
+  // the torn field is a touch brighter
+  FR(0, 0, W, H, 'rgba(255,255,255,.03)');
+}
+/* a copy of the frame so far, to cut strips from. Drawing a canvas onto itself makes the browser copy the whole
+   canvas for every call, which cost ~300 ms a frame with a hundred strips; one copy per frame is cheap */
+let snapC = null;
+function snap() {
+  const c = X.canvas;
+  if (!snapC) snapC = document.createElement('canvas');
+  if (snapC.width !== c.width || snapC.height !== c.height) {
+    snapC.width = c.width;
+    snapC.height = c.height;
+  }
+  const g = snapC.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  g.drawImage(c, 0, 0);
+  return snapC;
+}
+// a scene object whose draw ends with the CRT flicker (whatever path the draw returns by)
+export function flickered(sc, o) {
+  const d = sc.draw;
+  sc.draw = function (lt, dt) {
+    d.call(this, lt, dt);
+    crtFlicker(lt, o);
+  };
+  return sc;
+}

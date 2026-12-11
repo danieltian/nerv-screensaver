@@ -1,6 +1,6 @@
 import { H, W } from '../core/canvas.js';
 import { mkOnce } from '../core/util.js';
-import { FR } from '../core/draw.js';
+import { flickered, FR } from '../core/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { lifeBoard, lifeClimb } from '../dash/widgets/life.js';
 import { EV } from './registry.js';
@@ -18,7 +18,7 @@ EV('life', { tv: 1.6, eoe: 1.2, rb: 0.6 }, 'tension', () => {
     ends = [],
     once = mkOnce();
   climbs.reduce((t, c) => (ends.push(t + c.tg + HOLD), t + c.tg + HOLD), 0);
-  return {
+  return flickered({
     dur: ends[0],
     draw(lt) {
       const tl = lt % ends[ends.length - 1],
@@ -38,5 +38,5 @@ EV('life', { tv: 1.6, eoe: 1.2, rb: 0.6 }, 'tension', () => {
       once('s' + k + '-' + steps, steps > 0, () => sfx('blip', 900));
       once('g' + k, green, () => sfx('ok'));
     },
-  };
+  });
 });

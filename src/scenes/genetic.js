@@ -2,7 +2,7 @@ import { H, W, X } from '../core/canvas.js';
 import { hash, mkOnce, rr } from '../core/util.js';
 import { A } from '../core/era.js';
 import { FB, T } from '../core/type.js';
-import { DS, FR, L, mbox } from '../core/draw.js';
+import { DS, flickered, FR, L, mbox } from '../core/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
@@ -51,7 +51,7 @@ EV('genetic', { tv: 1.6, eoe: 1.2, rb: 1.5 }, 'plan', () => {
       }
     }
   };
-  return {
+  return flickered({
     dur: 11,
     draw(lt) {
       FR(0, 0, W, H, '#000');
@@ -120,5 +120,5 @@ EV('genetic', { tv: 1.6, eoe: 1.2, rb: 1.5 }, 'plan', () => {
         );
       X.restore();
     },
-  };
+  });
 });

@@ -1,14 +1,17 @@
 import { H, W, X } from '../core/canvas.js';
 import { TAU, hash, mkOnce, rr, strobe } from '../core/util.js';
 import { FC, T } from '../core/type.js';
-import { DS, L, lbox, mbox, ruler } from '../core/draw.js';
+import { DS, FR, L, flickered, lbox, mbox, ruler } from '../core/draw.js';
 import { cue } from '../audio/music.js';
 import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
 // Psychic essence threshold signal (v2-S02). The green bar is a cel shown on every other anime frame only, turned
 // 22.5° clockwise at each showing; its centre wanders and snaps back on a 17-frame loop. The dark-red blob field
-// boils through three drawings.
+// boils through three drawings. The owner asked for more flicker and flash than the footage has, so on top of it:
+// the CRT flicker (crtFlicker in core/draw.js), a one-anime-frame blackout of the blob field about once a second,
+// and bursts of two-cel flashing (2 af per state) on one of the labels at a time: the title box, LIBIDO or DESTRUDO
+// flipping between outlined and filled, or the from/to lines dropping out.
 const SAL = '#d85848',
   PAT = [0, 2, 2, 1, 0, 2, 1, 1]; // v2-S02: background drawings B D D G B D G G
 // one quarter of the bar outline in bar units (u along the half-length, v across): outer edge, then inner edge
@@ -66,13 +69,20 @@ EV('essence', { tv: 1.8, eoe: 2, rb: 0.8 }, 'tension', () => {
     X.closePath();
     X.fill();
   };
-  return {
+  return flickered({
     dur: 11,
     draw(lt) {
       const af = Math.floor(lt * 24),
         k = af % 17,
-        show = k % 2 === 0;
-      X.drawImage(BG[PAT[Math.floor((af + 1) / 2) % 8]], 0, 0, W, H);
+        show = k % 2 === 0,
+        // a 0.6 s burst in each 1.7 s slot, somewhere in it, on one label; inside it the label flips every 2 af
+        slot = Math.floor(lt / 1.7),
+        bs = slot * 1.7 + hash(slot * 4.3 + 1) * 1.1,
+        who = lt >= bs && lt < bs + 0.6 ? Math.floor(hash(slot * 9.1 + 2) * 4) : -1,
+        on = Math.floor(af / 2) % 2 === 0,
+        fl = w => who === w && on;
+      if (hash(af * 0.913 + 3) < 0.045) FR(0, 0, W, H, '#000');
+      else X.drawImage(BG[PAT[Math.floor((af + 1) / 2) % 8]], 0, 0, W, H);
       DS();
       once('c', true, () => sfx('chatter'));
       const wc = 'rgba(216,88,72,.9)';
@@ -107,9 +117,11 @@ EV('essence', { tv: 1.8, eoe: 2, rb: 0.8 }, 'tension', () => {
         X.fillRect(-0.07 * 480, -5, 0.14 * 480, 10);
         X.restore();
       }
-      mbox([['PSYCHIC ESSENCE THRESHOLD SIGNAL', 1.3]], 120, 40, 30, SAL);
-      T('from: TARGET IMAGE FIXATION SYSTEM', 180, 158, FC(32, 700), SAL, 'left', 'middle');
-      T('to   : EVA-01 ENTRY PLUG', 180, 198, FC(32, 700), SAL, 'left', 'middle');
+      mbox([['PSYCHIC ESSENCE THRESHOLD SIGNAL', 1.3]], 120, 40, 30, SAL, 'left', fl(0));
+      if (!fl(3)) {
+        T('from: TARGET IMAGE FIXATION SYSTEM', 180, 158, FC(32, 700), SAL, 'left', 'middle');
+        T('to   : EVA-01 ENTRY PLUG', 180, 198, FC(32, 700), SAL, 'left', 'middle');
+      }
       const bad = lt > dT,
         // our own end event: the status turns DANGER and blinks 2 anime frames on, 1 off, like the warnings
         bl = strobe(lt - dT, 24, [2, 1], true, true);
@@ -128,10 +140,10 @@ EV('essence', { tv: 1.8, eoe: 2, rb: 0.8 }, 'tension', () => {
         32,
         bad ? (bl ? 'r' : '#ff8a8a') : '#b8c090'
       );
-      lbox('LIBIDO', 1420, 500, 30, SAL, false, 'left', 'rgba(0,0,0,.35)');
+      lbox('LIBIDO', 1420, 500, 30, SAL, fl(1), 'left', 'rgba(0,0,0,.35)');
       if (bad && bl) lbox('DESTRUDO', 1060, 636, 30, 'r', true, 'left');
-      else lbox('DESTRUDO', 1060, 636, 30, SAL, false, 'left', 'rgba(0,0,0,.35)');
+      else lbox('DESTRUDO', 1060, 636, 30, SAL, fl(2), 'left', 'rgba(0,0,0,.35)');
       X.restore();
     },
-  };
+  });
 });

@@ -77,6 +77,22 @@ const KIN = {
   capture: ['trace', 'atproject'],
   decon: ['levelwall', 'slots'],
   life: ['battery', 'syncbars'],
+  plugdepth: ['levelwall', 'battery'],
+  restraint: ['slots', 'sysboot'],
+  orbit: ['terrain', 'netmap'],
+  blast: ['topo', 'hexemerg'],
+  geofront: ['levelwall', 'terrain'],
+  selfdestruct: ['magi', 'danger'],
+  seismic: ['brain', 'fieldlines'],
+  catapult: ['netmap', 'sysboot'],
+  radar: ['terrain', 'trace'],
+  sonar: ['brain', 'harmonics'],
+  shelters: ['slots', 'sysboot'],
+  recon: ['topo', 'trace'],
+  thermal: ['pattern', 'topo'],
+  bulkhead: ['protect', 'hexemerg'],
+  turrets: ['danger', 'reserve'],
+  lissajous: ['harmonics', 'brain'],
 };
 
 function decode(ab) {

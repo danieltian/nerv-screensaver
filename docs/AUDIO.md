@@ -16,7 +16,11 @@ bed (mains hum, room tone, equipment fans) → sbus, fades with SOUND
 cues (sfx/*.wav, dry) → cue → sbus
 ```
 
-## Music: two tracks, one crossfader
+## Music: one track (since 2026-12-11)
+
+At the owner's request only *Spending Time In Preparation* plays now, looped (118.48871 → 16.1386 s, an 80 ms crossfade baked into the buffer), at gain 1.27. Each scene's mood sets only its level (the table below, with *tension* at 0.9 and every track column read as Spending Time), gliding with τ = 0.9 s. The rest of this section describes the earlier two-track engine, kept for the record.
+
+### The earlier engine: two tracks, one crossfader
 
 Both files are the same arrangement at the same tempo, measured at **100.04 BPM**. They play simultaneously, and each scene sets a target: `cue('db'|'st', level)`, or `setMood(m)` through `MOODMAP`.
 

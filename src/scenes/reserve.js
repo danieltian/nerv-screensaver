@@ -2,7 +2,7 @@ import { H, W, X } from '../core/canvas.js';
 import { flip, mkOnce, rr } from '../core/util.js';
 import { E } from '../core/era.js';
 import { FB, FF, T, fit } from '../core/type.js';
-import { FR, L } from '../core/draw.js';
+import { flickered, FR, L } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
@@ -28,7 +28,7 @@ EV('reserve', { tv: 1.6, eoe: 1.3, rb: 0.8 }, 'tension', () => {
     c += t > tExt ? Math.round(rr(2, 4)) : Math.round(rr(8, 13));
   }
   const sys = ['LIFE SUPPORT SYSTEM', 'LINK CONTROL SYSTEM', 'EXTERNAL COMMUNICATIONS'];
-  return {
+  return flickered({
     dur: tOut + 1.3,
     cam: null,
     draw(lt) {
@@ -167,5 +167,5 @@ EV('reserve', { tv: 1.6, eoe: 1.3, rb: 0.8 }, 'tension', () => {
         1.2
       );
     },
-  };
+  });
 });

@@ -10,8 +10,10 @@ import { EV } from './registry.js';
 const DW = 700,
   DH = 540; // the data area of one panel, in design units
 const AMB = '#a04c04', // deep amber #e8800f, drawn darker because the CRT glow lifts large fields
-  INK = '#4a1400',
-  DIG = '#6e2e02'; // the faint data digits, dark orange on orange
+  // the type is near-black brown: the owner found the earlier dark orange (#6e2e02 digits, #4a1400 labels) blended
+  // into the amber once the CRT glow had lifted it
+  INK = '#1c0500',
+  DIG = '#2a0900'; // the data digits
 
 EV('multinom', { tv: 1.8, eoe: 1.4, rb: 1 }, 'plan', () => {
   const once = mkOnce(),

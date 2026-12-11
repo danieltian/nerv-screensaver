@@ -145,6 +145,8 @@ EV('net3d', { tv: 1.4, eoe: 1.2, rb: 1.8 }, 'tension', () => {
       FR(0, 0, W, H, '#000');
       once('c', true, () => sfx('chatter'));
       DS();
+      // the two cels swap every anime frame (v1-S28). A slower swap was tried for comfort; the owner preferred the
+      // original speed with the flashing elements toned down (the fans and node rings at about half their brightness)
       const celA = flip(lt, 24),
         // the fan cel is redrawn every 5 anime frames, the label cel every 7 (v1-S28)
         tf = Math.floor((lt * 24) / 5),
@@ -176,7 +178,7 @@ EV('net3d', { tv: 1.4, eoe: 1.2, rb: 1.8 }, 'tension', () => {
         // cel A: the ray fans, thinning as links are cut
         const tq = (tf * 5) / 24;
         let n = 0;
-        X.strokeStyle = '#f4eaa8';
+        X.strokeStyle = 'rgba(244,234,168,.45)';
         X.lineWidth = 1.5;
         X.beginPath();
         fan.forEach((f, i) => {
@@ -188,7 +190,9 @@ EV('net3d', { tv: 1.4, eoe: 1.2, rb: 1.8 }, 'tension', () => {
         X.stroke();
         once('r' + Math.floor(lt / 0.85), lt > 1 && n > 12, () => chatS('relay'));
       } else {
-        // cel B: node ellipses
+        // cel B: node ellipses (toned down, like everything that exists in one cel only)
+        X.save();
+        X.globalAlpha = 0.5;
         X.strokeStyle = OR;
         X.lineWidth = 1.6;
         labs.forEach(({ p, el, gone }) => {
@@ -205,6 +209,7 @@ EV('net3d', { tv: 1.4, eoe: 1.2, rb: 1.8 }, 'tension', () => {
           X.ellipse(x, y, 17, 7, 0, 0, TAU);
           X.stroke();
         });
+        X.restore();
       }
       // node numbers (both cels); labels drop out over the shot
       labs.forEach(({ p, s, gone }) => {
@@ -223,7 +228,9 @@ EV('net3d', { tv: 1.4, eoe: 1.2, rb: 1.8 }, 'tension', () => {
         T('BREAK', p[0] + 29, p[1] + 1, FB(12, 800), '#3a0010', 'center', 'middle', 0.85);
       });
       if (!celA) {
-        // cel B: the status panels
+        // cel B: the status panels, at half strength so the swap reads as a flicker rather than a flash
+        X.save();
+        X.globalAlpha = 0.5;
         panel([['NETWORK STATUS ANALYSIS', 40, 0.7]], 6, 18);
         panel(
           [
@@ -253,6 +260,7 @@ EV('net3d', { tv: 1.4, eoe: 1.2, rb: 1.8 }, 'tension', () => {
             al
           )
         );
+        X.restore();
       }
       X.restore();
     },

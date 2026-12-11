@@ -14,6 +14,7 @@ import { EVS } from './scenes/registry.js';
 import { GL, glDraw } from './render/crt.js';
 import { camSet } from './render/camera.js';
 import { SCN, goScene, scnI } from './ui/scene-picker.js';
+import { drawStandby } from './ui/standby.js';
 
 state.eraMode = LS.get('nerv-era', 'auto');
 if (!['auto', 'tv', 'eoe', 'rb'].includes(state.eraMode)) state.eraMode = 'auto';
@@ -134,8 +135,12 @@ export function frame(ms) {
   X.globalCompositeOperation = 'source-over';
   X.fillStyle = E.bg;
   X.fillRect(0, 0, W, H);
+  // before LAUNCH the standby backdrop is drawn instead of a scene; after LAUNCH it stays until the first
+  // transition switches to the first scene
+  if (state.standby === 'leaving' && (!state.trans || state.trans.sw)) state.standby = false;
   try {
-    if (state.scene.type === 'dash') drawDash(dt);
+    if (state.standby) drawStandby(state.now);
+    else if (state.scene.type === 'dash') drawDash(dt);
     else state.scene.draw(state.now - state.scene.t0, dt);
   } catch (e) {
     console.error(e);
@@ -144,7 +149,7 @@ export function frame(ms) {
   X.setTransform(DPR, 0, 0, DPR, 0, 0);
   X.globalAlpha = 1;
   X.globalCompositeOperation = 'source-over';
-  if (!state.trans && !state.paused && state.now - state.scene.t0 > state.scene.dur) advance();
+  if (!state.trans && !state.paused && !state.standby && state.now - state.scene.t0 > state.scene.dur) advance();
   let gk = 0;
   if (state.trans) {
     const k = (state.now - state.trans.t0) / state.trans.dur;

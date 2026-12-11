@@ -13,7 +13,7 @@ const RW = 384,
   RH = 216, // the scene is drawn at this size (CSS px), 16:9
   STEP = 0.25, // s between the frames drawn on the way to the moment, for scenes whose state builds up
   // the moment each scene is shown at (s from its start); 3 s unless another moment reads better
-  AT = { coolant: 1, trace: 0.5, hexpen: 1 },
+  AT = { coolant: 1, trace: 0.5, hexpen: 1, plugdepth: 6.5, restraint: 3.5, orbit: 9.5, blast: 8, geofront: 4, selfdestruct: 9, seismic: 9.8, sonar: 10.5, catapult: 6.5, bulkhead: 4, radar: 9.5, turrets: 4.5, shelters: 6.5, recon: 12.6, thermal: 8.5, lissajous: 3.5 },
   // the four scenes tiled into the RANDOM icon
   MIX = ['magi', 'danger', 'topo', 'psycho'];
 

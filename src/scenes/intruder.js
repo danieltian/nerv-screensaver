@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { clamp, hash, lerp, mkOnce, ri, rr } from '../core/util.js';
 import { FB, MW, T } from '../core/type.js';
-import { FR, mbox } from '../core/draw.js';
+import { flickered, FR, mbox } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
@@ -76,7 +76,7 @@ EV('intruder', { tv: 2, eoe: 2.6, rb: 1 }, 'battle', () => {
     }
     return d;
   };
-  return {
+  return flickered({
     dur: 11,
     draw(lt) {
       FR(0, 0, W, H, '#000');
@@ -179,5 +179,5 @@ EV('intruder', { tv: 2, eoe: 2.6, rb: 1 }, 'battle', () => {
       X.strokeText('INTRUDER ALERT', 0, 0);
       X.restore();
     },
-  };
+  }, { glitch: true });
 });

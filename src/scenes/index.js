@@ -56,3 +56,21 @@ import './slots.js';
 import './die.js';
 import './overlay.js';
 import './life.js';
+// original screens beyond the reference footage (2026-12-11)
+import './plugdepth.js';
+import './restraint.js';
+import './orbit.js';
+import './blast.js';
+import './geofront.js';
+import './selfdestruct.js';
+// a second set of original screens (2026-12-11)
+import './seismic.js';
+import './catapult.js';
+import './radar.js';
+import './sonar.js';
+import './shelters.js';
+import './recon.js';
+import './thermal.js';
+import './bulkhead.js';
+import './turrets.js';
+import './lissajous.js';

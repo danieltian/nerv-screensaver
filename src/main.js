@@ -12,7 +12,8 @@ import { makeDash } from './dash/layout.js';
 import { glInit } from './render/crt.js';
 import { DASH_MOOD, applyDur, frame } from './app.js';
 import { $, bMus, vol } from './ui/dom.js';
-import { cycUI, eraLabel } from './ui/controls.js';
+import { cycUI, eraLabel, volFill } from './ui/controls.js';
+import './ui/fps.js';
 
 /* ---------- boot ---------- */
 // The Japanese web font is split into subsets. Load the ones covering every kanji and kana the scenes draw
@@ -74,9 +75,13 @@ setEra(state.eraMode === 'auto' ? pick(Object.values(ERAS)) : ERAS[state.eraMode
 eraLabel();
 cycUI();
 vol.value = String(Math.round(AU.vol * 100));
+volFill();
 bMus.setAttribute('aria-pressed', String(AU.mus));
 state.scene = makeDash();
 state.scene.t0 = 0;
+// until LAUNCH the frame loop draws the launch screen (ui/standby.js), not a scene; test and capture URLs (any
+// query beyond ?era= and ?seed=) draw scenes from the start as before
+state.standby = [...new URLSearchParams(location.search).keys()].every(k => k === 'era' || k === 'seed');
 applyDur(state.scene);
 state.dashN = 1;
 setMood(DASH_MOOD[state.scene.alert]);

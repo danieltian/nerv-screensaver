@@ -50,6 +50,70 @@ export function TS(s, x, y, f, c, lw, al = 'left', bl = 'alphabetic', sx = 1) {
   X.fillText(s, 0, 0);
   X.restore();
 }
+/* TI: T (or, with lw, TS) for large words that stay the same for many frames, drawn as a cached picture. Glyphs
+   are cached by the GPU per size, and at 4K a board of big words at a dozen sizes overflows that cache, so every
+   frame rasterises them all again (restraint's ending: 11 ms a frame). A picture is drawn once per string, font,
+   colour and scale, and placed on whole device pixels (a shift of under half a pixel). Rotated or skewed
+   transforms, and pictures over 4096 px, fall back to drawing the text. */
+const TIC = new Map();
+let tiBytes = 0;
+export function TI(s, x, y, f, c, al = 'left', bl = 'alphabetic', sx = 1, lw = 0) {
+  const m = X.getTransform();
+  if (m.b || m.c || m.a <= 0 || m.d <= 0 || !s) return lw ? TS(s, x, y, f, c, lw, al, bl, sx) : T(s, x, y, f, c, al, bl, sx);
+  const k = m.a,
+    ky = m.d,
+    key = [s, f, c, sx, lw, k.toFixed(4), ky.toFixed(4), al, bl, document.fonts ? document.fonts.status : ''].join('|');
+  let e = TIC.get(key);
+  if (e) {
+    TIC.delete(key);
+    TIC.set(key, e);
+  } else {
+    X.font = f;
+    X.textAlign = al;
+    X.textBaseline = bl;
+    const mt = X.measureText(s),
+      p = Math.max(0.5, lw) + 2,
+      l = mt.actualBoundingBoxLeft * sx + p,
+      w = l + mt.actualBoundingBoxRight * sx + p,
+      t = mt.actualBoundingBoxAscent + p,
+      h = t + mt.actualBoundingBoxDescent + p,
+      cw = Math.ceil(w * k),
+      ch = Math.ceil(h * ky);
+    if (cw > 4096 || ch > 4096 || cw < 1 || ch < 1)
+      return lw ? TS(s, x, y, f, c, lw, al, bl, sx) : T(s, x, y, f, c, al, bl, sx);
+    const cv = document.createElement('canvas'),
+      g = cv.getContext('2d');
+    cv.width = cw;
+    cv.height = ch;
+    g.setTransform(k, 0, 0, ky, 0, 0);
+    g.translate(l, t);
+    g.scale(sx, 1);
+    g.font = f;
+    g.textAlign = al;
+    g.textBaseline = bl;
+    g.fillStyle = g.strokeStyle = c;
+    if (lw) {
+      g.lineJoin = 'round';
+      g.lineWidth = Math.max(0.5, lw);
+      g.strokeText(s, 0, 0);
+    }
+    g.fillText(s, 0, 0);
+    e = { cv, ox: l * k, oy: t * ky, b: cw * ch * 4 };
+    TIC.set(key, e);
+    tiBytes += e.b;
+    for (const [q, v] of TIC) {
+      if (tiBytes <= 48e6) break;
+      TIC.delete(q);
+      tiBytes -= v.b;
+    }
+  }
+  const ax = m.a * x + m.e,
+    ay = m.d * y + m.f;
+  X.save();
+  X.setTransform(1, 0, 0, 1, 0, 0);
+  X.drawImage(e.cv, Math.round(ax - e.ox), Math.round(ay - e.oy));
+  X.restore();
+}
 export const MW = (s, f) => {
   X.font = f;
   return X.measureText(s).width;

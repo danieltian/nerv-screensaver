@@ -26,14 +26,15 @@ src/
     util.js           seeded RNG (R, rr, ri, pick, chance), noise (n1, fbm), flip(t,hz), mkOnce …
     era.js            ERAS palettes, current era E, A(key,alpha) colours, setEra()
     type.js           fonts (FB, FC, FT, FV, FM, FX, FF), T() text, fit(), clipT()
-    draw.js           primitives: FR/SR/L, hexP, chevrons, stripes, lbox, mbox, ruler, seven(), scribble(), DS() …
+    draw.js           primitives: FR/SR/L, hexP, chevrons, stripes, lbox, mbox, ruler, seven(), scribble(), DS() …;
+                      crtFlicker() / flickered(): the CRT flicker, rolling dark bar and glitch drawn over a scene
     vocab.js          words: labels, log lines, Angel names, alert texts, title generator
     storage.js        LS (localStorage) and IDB (IndexedDB for the viewer's MP3s)
     logo.js           LOGO image
   audio/
     engine.js         AU (context, buses, settings), impulse responses
     init.js           auInit(): builds the bus graph and room tone, pre-renders all samples
-    music.js          the two-track engine: load, calibrate, loop, crossfade (cue, setMood)
+    music.js          the soundtrack: load, loop, per-mood level (cue, setMood)
     mech.js           modal-synthesis toolkit (pulse, bank, burst …) and buildSmp(): every mechanical sample
     synth.js          small oscillator and envelope helpers
     sfx.js            SFX table: the named effects the scenes call with sfx(name)
@@ -53,6 +54,8 @@ src/
     dom.js            element lookups ($, hud, …)
     scene-picker.js   SCENES list, the scene listbox, ◀ ▶ arrows, scene lock
     previews.js       the listbox's square preview icons, each drawn by its scene's own code
+    fps.js            the frame-rate counter under the options tab
+    standby.js        the launch screen, drawn on the canvas until LAUNCH (by the frame loop while `state.standby`)
     controls.js       settings panel, keyboard, click-to-advance, start dialog, sound on/off
     toast.js          on-screen notices
 tools/                headless-browser tools (see Testing)
@@ -167,6 +170,7 @@ All tools start the static server on a free port and drive headless Edge or Chro
 | `npm run site:media` / `npm run site` | builds `_site/` with `tools/build-site.mjs`: the app with `music/` and `sfx/`, exactly what GitHub Pages deploys, or the app files only (the claude.ai file set). The file lists live in `tools/publish-set.mjs`. `npm run serve-site` serves it at http://localhost:8081 |
 | `node tools/host-test.mjs` | before republishing the artifact: serves only the published files (no `music/`) and checks the show starts and hand-loaded MP3s play and survive a reload (`--list` prints the file set) |
 | `node tools/perf.mjs --size 1920x1080` | per-scene setup and draw cost (worst case: each draw is forced to finish) |
+| `node tools/fps.mjs [--size 3840x2160] [--only id,id]` | live frame cost of the launch screen and every scene over its whole run on the real GPU path (drawing, raster, CRT shader), with the 1% low as fps; the 120 fps check |
 | `python tools/video/analyze.py <NERV folder>/videos/x.mp4 out/` | frame-by-frame segmentation of a reference video (see `docs/VIDEO-ANALYSIS.md`) |
 | `npm test` | stress plus audio test |
 

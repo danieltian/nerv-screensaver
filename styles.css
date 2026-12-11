@@ -3,7 +3,7 @@
    PICTURE the whole screen: flat colour monitors, chevrons, hex fills and giant words, rebuilt every few seconds
    COLOUR  black ground; TV: orange, red, mint green; End of Evangelion: red and white; Rebuild: orange, cyan, violet
    TYPE    Archivo / Archivo Narrow as the heavy Helvetica-style labels, Noto Serif JP 900 Mincho, VT323 terminal text
-   LAYOUT  edge-to-edge canvas with a status bar; a gear in the corner opens the settings panel */
+   LAYOUT  edge-to-edge canvas with a status bar; the NERV emblem (OPTIONS) in the corner opens the settings panel */
 :root {
   color-scheme: dark;
   --c: #ff7b00;
@@ -103,55 +103,236 @@ body.gl .crt {
 body.nocrt .crt {
   display: none;
 }
+/* the options button: a tab on the screen's right edge (owner's pick of five mock-ups), open on its right side:
+   設定 set vertically in heavy Mincho over OPTIONS turned to read upwards, accent on black. Hover and the open
+   panel light it: accent ground, black type */
 #gear {
   position: fixed;
-  right: calc(14px + env(safe-area-inset-right, 0px));
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  right: env(safe-area-inset-right, 0px);
+  bottom: calc(56px + env(safe-area-inset-bottom, 0px)); /* the FPS counter sits under it */
   z-index: 7;
-  width: 60px;
-  height: 58px;
-  display: grid;
-  place-items: center;
+  display: flex;
   padding: 0;
-  background: rgba(0, 0, 0, 0.72);
-  border: 2px solid color-mix(in srgb, var(--c) 55%, transparent);
+  background: none;
+  border: 0;
+  color: var(--c);
   cursor: pointer;
-  opacity: 0.6;
+}
+#gear .et {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 8px 13px 9px;
+  background: #000;
+  border: 2px solid var(--c);
+  border-right: 0;
   transition:
-    opacity 0.25s,
-    border-color 0.25s;
+    background-color 0.2s,
+    color 0.2s;
 }
-#gear img {
-  height: 44px;
-  width: auto;
-  display: block;
+/* the kanji in the scenes' Japanese face (FM in core/type.js). The button sits outside the canvas, so the CRT bloom
+   never reaches it; two text-shadows stand in for the shader's tight bloom and wider halation */
+#gear .jp {
+  writing-mode: vertical-rl;
+  text-shadow:
+    0 0 3px color-mix(in srgb, var(--c) 75%, transparent),
+    0 0 9px color-mix(in srgb, var(--c) 40%, transparent);
+  font:
+    900 19px/1 'Noto Serif JP',
+    'Yu Mincho',
+    'YuMincho',
+    'Hiragino Mincho ProN',
+    'MS PMincho',
+    serif;
+  letter-spacing: 0.15em;
 }
-#gear:hover,
-#gear:focus-visible,
-#gear[aria-expanded='true'] {
-  opacity: 1;
-  border-color: var(--c);
+#gear .en {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font:
+    700 11px/1 'Archivo Narrow',
+    'Arial Narrow',
+    sans-serif;
+  letter-spacing: 0.18em;
 }
-#gear[aria-expanded='true'] {
-  box-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent);
+#gear:hover .et,
+#gear:focus-visible .et,
+#gear[aria-expanded='true'] .et {
+  background: var(--c);
+  color: #000;
+}
+#gear:hover .jp,
+#gear:focus-visible .jp,
+#gear[aria-expanded='true'] .jp {
+  text-shadow: none;
 }
 #gear:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
+/* the frame-rate counter under the options tab, the same width, on the same edge; red below 30 fps. Clicked, it
+   opens the frame graph beside it (fps.js) */
+#fps {
+  position: fixed;
+  right: env(safe-area-inset-right, 0px);
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 7;
+  width: 38px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 5px 0 5px 1px;
+  background: #000;
+  border: 2px solid var(--c);
+  border-right: 0;
+  color: var(--c);
+  cursor: pointer;
+  font:
+    400 15px/1 'Share Tech Mono',
+    Consolas,
+    monospace;
+}
+#fps span {
+  font:
+    700 8px/1 'Archivo Narrow',
+    'Arial Narrow',
+    sans-serif;
+  letter-spacing: 0.14em;
+}
+#fps.low {
+  color: #ff3a2a;
+}
+#fps:hover,
+#fps[aria-expanded='true'] {
+  background: var(--c);
+  color: #000;
+}
+#fps:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+/* the frame graph: a black panel in an accent outline beside the counter, bottom-aligned with it */
+#fpsG {
+  position: fixed;
+  right: calc(48px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  width: min(332px, calc(100vw - 62px));
+  padding: 10px 14px 12px;
+  background: rgba(0, 0, 0, 0.95);
+  border: 2px solid var(--c);
+  color: var(--c);
+}
+#fpsG[hidden] {
+  display: none;
+}
+#fpsG .hd {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+#fpsG .hd .j {
+  font:
+    900 15px/1 'Noto Serif JP',
+    'Yu Mincho',
+    serif;
+}
+#fpsG .hd .e {
+  font:
+    800 14px/1 'Archivo',
+    'Arial Black',
+    sans-serif;
+  letter-spacing: 0.06em;
+}
+#fpsG canvas {
+  display: block;
+  width: 100%;
+  height: 96px;
+  background: #000;
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+}
+#fpsG .st {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font:
+    700 12px/1 'Archivo Narrow',
+    'Arial Narrow',
+    sans-serif;
+  letter-spacing: 0.08em;
+}
+#fpsG .st b {
+  font:
+    400 16px/1 'Share Tech Mono',
+    Consolas,
+    monospace;
+  letter-spacing: 0;
+  margin-left: 3px;
+}
+body.nogear #fps,
+body.nogear #fpsG {
+  display: none;
+}
 body.nogear #gear {
   display: none;
 }
+/* the settings panel opens beside the edge tab, bottom-aligned with it. A title column (the owner's pick of four
+   mock-ups, matching the start panel's warning column) runs down its left side: accent/black stripes carrying 設定
+   set vertically over OPTIONS turned to read upwards; the controls sit beside it */
 #hud {
   position: fixed;
-  right: calc(14px + env(safe-area-inset-right, 0px));
-  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  right: calc(48px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 6;
-  width: min(760px, calc(100vw - 28px));
-  max-height: calc(100vh - 100px);
+  width: min(890px, calc(100vw - 62px));
+  max-height: calc(100vh - 28px);
   overflow: auto;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
   background: rgba(0, 0, 0, 0.95);
+  border: 3px solid var(--c);
+}
+#hud .hcol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 0;
+  background: repeating-linear-gradient(-45deg, var(--c) 0 10px, #000 10px 20px);
+  border-right: 3px solid var(--c);
+}
+#hud .hcol b {
+  writing-mode: vertical-rl;
+  padding: 8px 4px;
+  background: #000;
+  color: var(--c);
   border: 2px solid var(--c);
+  font:
+    900 24px/1 'Noto Serif JP',
+    'Yu Mincho',
+    'YuMincho',
+    'Hiragino Mincho ProN',
+    serif;
+  letter-spacing: 0.1em;
+}
+#hud .hcol i {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  padding: 6px 3px;
+  background: #000;
+  color: var(--c);
+  border: 2px solid var(--c);
+  font:
+    900 12px/1 'Archivo',
+    'Arial Black',
+    sans-serif;
+  font-style: normal;
+  letter-spacing: 0.08em;
+}
+#hud .hw {
   padding: 12px 14px 14px;
 }
 #hud[hidden],
@@ -175,6 +356,18 @@ body.nogear #gear {
   opacity: 0.75;
   letter-spacing: 0.02em;
 }
+/* the close X, in the header's top-right corner */
+#hud .hd #hudX {
+  width: 40px;
+  min-height: 40px;
+  margin: -6px -8px -6px -4px;
+  padding: 0;
+  justify-content: center;
+}
+#hud .hd #hudX svg {
+  width: 14px;
+  height: 14px;
+}
 #hud .row {
   display: flex;
   flex-wrap: wrap;
@@ -186,6 +379,46 @@ body.nogear #gear {
 }
 #hud .row > * {
   flex: none;
+}
+/* each row opens with a section block (the owner's pick of four mock-ups): a vertical kanji label, outlined in accent,
+   its English underneath, and a rule between the rows. The rows' own text labels are hidden; the cycle label stays
+   as the slider's accessible name */
+#hud .row {
+  border-top: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  padding-top: 8px;
+}
+#hud .row .sec {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 44px;
+  padding: 4px 0;
+  background: #000;
+  color: var(--c);
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+#hud .row .sec b {
+  writing-mode: vertical-rl;
+  font:
+    900 18px/1 'Noto Serif JP',
+    'Yu Mincho',
+    'YuMincho',
+    'Hiragino Mincho ProN',
+    serif;
+  letter-spacing: 0.1em;
+}
+#hud .row .sec i {
+  font:
+    800 8px/1 'Archivo',
+    'Arial Black',
+    sans-serif;
+  font-style: normal;
+  letter-spacing: 0.06em;
+}
+#hud .row .lbl {
+  display: none;
 }
 #hud .lbl {
   display: flex;
@@ -221,16 +454,53 @@ body.nogear #gear {
 #hud label.sel {
   gap: 10px;
 }
-#hud .seg {
-  display: flex;
-  flex-wrap: wrap;
+/* cycle timing: a slider with a labelled stop for each setting. Each label is centred under its stop: the handle
+   is 14 px wide, so stop k sits at 7 px + k/8 of (width - 14 px); a short tick hangs from the track above it */
+#hud .cyc {
+  display: grid;
+  align-content: center;
+  width: min(560px, calc(100vw - 200px));
+  padding: 6px 26px 0;
 }
-#hud .seg button {
-  padding: 0 11px;
+#hud .cyc input[type='range'] {
+  width: 100%;
+  margin: 0;
+}
+#hud .cyc .tk {
+  position: relative;
+  height: 20px;
+  margin-top: 4px;
+}
+#hud .cyc .tk button {
+  position: absolute;
+  top: 0;
+  left: calc(7px + var(--f) * (100% - 14px));
+  transform: translateX(-50%);
+  min-height: 0;
+  padding: 3px 5px;
+  border: 0;
+  background: none;
+  color: var(--c);
+  font-size: 12px;
+  opacity: 0.7;
+}
+#hud .cyc .tk button::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -7px;
+  width: 2px;
+  height: 5px;
   margin-left: -1px;
+  background: var(--c);
 }
-#hud .seg button:first-child {
-  margin-left: 0;
+#hud .cyc .tk button:hover {
+  opacity: 1;
+}
+#hud .cyc .tk button.on {
+  opacity: 1;
+  background: var(--c);
+  color: #000;
 }
 #hud .scn {
   display: flex;
@@ -350,9 +620,59 @@ body.nogear #gear {
     scrollbar-width: thin;
   }
 }
+/* the sliders (cycle timing, volume) in the screens' own instrument style, not the browser's grey rounded ones: a
+   square black track in an accent outline, filled with dark accent up to the handle (--f, 0–1, set by controls.js),
+   and a square accent handle with a black core line. Chromium and Firefox each get their own pseudo-elements */
 #hud input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
   width: 120px;
-  accent-color: var(--c);
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+#hud input[type='range']::-webkit-slider-runnable-track {
+  height: 10px;
+  border: 1px solid var(--c);
+  border-radius: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--c) 45%, #000) 0 calc(var(--f, 0) * 100%),
+    #000 calc(var(--f, 0) * 100%)
+  );
+}
+#hud input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 22px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--c) 0 6px, #000 6px 8px, var(--c) 8px);
+  box-shadow: 0 0 0 2px #000;
+}
+#hud input[type='range']::-moz-range-track {
+  height: 8px;
+  border: 1px solid var(--c);
+  border-radius: 0;
+  background: #000;
+}
+#hud input[type='range']::-moz-range-progress {
+  height: 8px;
+  background: color-mix(in srgb, var(--c) 45%, #000);
+}
+#hud input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 22px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--c) 0 6px, #000 6px 8px, var(--c) 8px);
+  box-shadow: 0 0 0 2px #000;
+}
+#hud input[type='range']:hover::-webkit-slider-thumb {
+  background: linear-gradient(90deg, #fff 0 6px, #000 6px 8px, #fff 8px);
 }
 #hud button:focus-visible,
 #hud select:focus-visible,
@@ -416,14 +736,13 @@ body.nogear #gear {
 #toast.on {
   opacity: 1;
 }
+/* the launch screen: drawn on the canvas by src/ui/standby.js (the owner's pick, "console"); #boot is a clear
+   full-screen layer holding its two controls, transparent buttons laid over their drawn plates, and visually
+   hidden text for screen readers */
 #boot {
   position: fixed;
   inset: 0;
   z-index: 8;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.9));
   transition: opacity 0.6s;
 }
 #boot.gone {
@@ -433,147 +752,36 @@ body.nogear #gear {
 #boot[hidden] {
   display: none;
 }
-#boot .bp {
-  width: min(580px, 100%);
-  display: grid;
-  gap: 18px;
-  padding: clamp(18px, 4vw, 36px);
-  background: rgba(0, 0, 0, 0.88);
-  border: 3px solid var(--c);
-  box-shadow:
-    0 0 0 1px #000,
-    0 0 40px color-mix(in srgb, var(--c) 35%, transparent);
-}
-#boot .bk {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-weight: 700;
-  font-size: 14px;
-  letter-spacing: 0.08em;
-}
-#boot .bk span:first-child {
-  font:
-    900 16px 'Noto Serif JP',
-    'Yu Mincho',
-    serif;
-  letter-spacing: 0.1em;
-}
-#boot .bt {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.16em;
-  font:
-    900 clamp(48px, 11vw, 84px)/1 'Noto Serif JP',
-    'Yu Mincho',
-    serif;
-  color: var(--c);
-}
-#boot .bt img {
-  height: 1em;
-  width: auto;
-  flex: none;
-}
-#bGo {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 20px;
-  align-items: center;
-  min-height: 104px;
-  padding: 14px 22px;
-  background: var(--c);
-  color: #000;
+#boot button {
+  position: absolute;
+  padding: 0;
+  background: transparent;
   border: 0;
   cursor: pointer;
-  text-align: left;
-  animation: pulse 1.6s ease-in-out infinite;
-}
-#bGo .j {
-  grid-row: span 2;
-  font:
-    900 clamp(46px, 9vw, 68px)/1 'Noto Serif JP',
-    'Yu Mincho',
-    serif;
-}
-#bGo .e {
-  font:
-    900 clamp(28px, 6vw, 42px)/1 'Archivo',
-    'Arial Black',
-    sans-serif;
-  letter-spacing: 0.03em;
-}
-#bGo .s {
-  font:
-    700 13px 'Archivo Narrow',
-    'Arial Narrow',
-    sans-serif;
-  letter-spacing: 0.08em;
-  margin-top: 6px;
-}
-#bGo:hover {
-  filter: brightness(1.12);
 }
 #bGo:focus-visible,
 #bQuiet:focus-visible {
   outline: 3px solid #fff;
-  outline-offset: 3px;
+  outline-offset: 5px;
 }
-#bGo:active {
-  transform: translateY(1px);
-}
-#boot .br {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  opacity: 0.9;
-}
-#bQuiet {
-  min-height: 44px;
-  padding: 0 16px;
-  background: #000;
-  color: var(--c);
-  border: 1px solid color-mix(in srgb, var(--c) 60%, transparent);
-  font:
-    700 14px 'Archivo Narrow',
-    'Arial Narrow',
-    sans-serif;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
-#bQuiet:hover {
-  background: var(--c);
-  color: #000;
-}
-#boot .bn {
-  font-weight: 500;
-  font-size: 13px;
-  opacity: 0.72;
-}
-@keyframes pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 70%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 10px color-mix(in srgb, var(--c) 0%, transparent);
-  }
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 @media (prefers-reduced-motion: reduce) {
   #roll,
-  #noise,
-  #bGo {
+  #noise {
     animation: none;
   }
 }
 body.capture #boot,
 body.capture #gear,
+body.capture #fps,
+body.capture #fpsG,
 body.capture #hud,
 body.capture #toast {
   display: none !important;

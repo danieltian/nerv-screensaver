@@ -1,6 +1,6 @@
 # NERV MAGI Screensaver: project context
 
-A full-screen generative screensaver that recreates the command-centre monitors of *Neon Genesis Evangelion* (1995 TV series, *End of Evangelion*, *Rebuild*) as original procedural canvas drawing. It plays the owner's two soundtrack MP3s, locked in sync and crossfaded with what is on screen, and 1990s machine-room sound effects synthesized in the browser.
+A full-screen generative screensaver that recreates the command-centre monitors of *Neon Genesis Evangelion* (1995 TV series, *End of Evangelion*, *Rebuild*) as original procedural canvas drawing. It plays one of the owner's soundtrack MP3s (*Spending Time In Preparation*, on a seamless loop) and 1990s machine-room sound effects synthesized in the browser.
 
 ## Read these first
 
@@ -23,7 +23,7 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 
 ## Hard rules
 
-- Draw everything in code. Never paste anime frames into the app. The reference stills and videos live outside the repo, in the `screenshots\` and `videos\` folders of the owner's reference folder; they are reference material only.
+- Draw everything in code. The reference stills and videos live outside the repo, in the `screenshots\` and `videos\` folders of the owner's reference folder; they are reference material only.
 - Public copies are published from the file lists in `tools/publish-set.mjs`. The app is `index.html`, `styles.css`, `assets/nerv-logo.png` and everything in `src/`. Never `shots/`, `docs/` or `tools/`.
   - **GitHub Pages:** `.github/workflows/pages.yml` runs `tools/build-site.mjs --media` on every push to `main` and deploys `_site/`: the app plus `music/` (the two MP3s) and `sfx/` (owner's decision, 2026-12-10). The build fails if the MP3s or `sfx/index.json` are missing from it.
   - **claude.ai artifact:** Private, slug `2def16ae-c78c-4da7-b7b8-cf80c613046d` (https://claude.ai/artifact/6fz1RpPRRC2PY8gVw4MHor), published with `publish_files`.
@@ -45,8 +45,9 @@ A full-screen generative screensaver that recreates the command-centre monitors 
   - Since 2026-12-10 the effects are the ones in the three sound-design videos (v1–v3, not v4), cut per shot into `sfx/` and played with the scene that draws that shot (`src/audio/cues.js`, `docs/AUDIO.md`).
   - A scene's sound lasts the **whole scene**: its shots are joined and looped seamlessly until the next scene. The owner rejected sub-second snippets.
   - The synthesized set is the fallback (hosted copy, or before extraction). Its brief still stands: mechanical and 1990s (keyboards, relays, switches, counters, drives, printer, bells, buzzers, freight lift), never tonal "beep boop", modal synthesis.
+- **Launch screen:** no dialog box: the canvas draws the whole launch screen (`src/ui/standby.js`, the "console": a hazard column with the epilepsy warning, the LAUNCH plate on the hex lattice); `#boot` only holds transparent buttons over the drawn plates.
 - **Settings and scenes:**
-  - The NERV emblem (bottom right) toggles settings; the panel never auto-hides; there's no X button.
+  - The options button (a 設定 / OPTIONS tab on the right screen edge, near the bottom, with a frame-rate counter under it) toggles settings; the panel never auto-hides; an X in its header (since 2026-12-10) and Esc close it.
   - A click anywhere changes the scene.
   - The scene selector defaults to RANDOM; picking a scene locks the show to it.
 
@@ -65,5 +66,5 @@ Tools live in `tools/` and need the server running. See `docs/ARCHITECTURE.md` �
 - **Per-scene detail:**
   - Check flashing frame by frame with consecutive anime-frame times: `--t 3,3.0417,3.0833`.
   - Pin a scene variant with `--v error`.
-  - Measure scene cost with `tools/perf.mjs`.
+  - Measure scene cost with `tools/perf.mjs` (CPU worst case) and `tools/fps.mjs` (live GPU frame cost at 4K; every scene should keep its 1% low at 120 fps or more).
 - **Before changing a scene:** read its entry in `docs/SCENES.md` and its reference shots in `docs/video/`.

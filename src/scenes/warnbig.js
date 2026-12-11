@@ -55,7 +55,8 @@ function logo(x, y, h, sx, col) {
 }
 
 /* gold static: four cels made once and reused in rotation (v1-S13: B C D E are the same four noise drawings).
-   One speck per cell of a ~3.5 px grid, about half the cells lit, like the 1/60 s video static. */
+   One speck per cell of a ~3.5 px grid, like the 1/60 s video static. The footage lights about half the cells at
+   full gold; the owner wanted the static less prominent, so about a quarter are lit, at half the brightness. */
 function noiseCels() {
   const nw = Math.round(clamp(W / 3.5, 120, 560)),
     nh = Math.max(1, Math.round((nw * H) / W));
@@ -67,8 +68,8 @@ function noiseCels() {
       im = g.createImageData(nw, nh),
       p = im.data;
     for (let i = 0; i < nw * nh; i++) {
-      if (R() > d) continue;
-      const b = 0.62 + R() * 0.45;
+      if (R() > d * 0.55) continue;
+      const b = (0.62 + R() * 0.45) * 0.5;
       p[i * 4] = Math.min(255, 204 * b);
       p[i * 4 + 1] = Math.min(255, 150 * b);
       p[i * 4 + 2] = Math.min(255, 62 * b);
@@ -96,6 +97,7 @@ EV('warnbig', { tv: 1.8, eoe: 2.2, rb: 0.8 }, 'battle', () => {
       once('b', lt > 4, () => sfx('alarm3'));
       // v1-S13 at true speed, one 12-af loop (0.5 s): clean and noisy cels alternate every anime frame for 8 af,
       // then dim, dim + static, dimmer, and static with the WARNING plate blacked out. The four noise cels rotate.
+      // (A slower 3 Hz version was tried for comfort; the owner preferred the original speed with dimmer static.)
       const af = Math.floor(lt * 24),
         k = af % 12,
         L = Math.floor(af / 12);

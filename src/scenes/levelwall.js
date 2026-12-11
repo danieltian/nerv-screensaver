@@ -2,7 +2,7 @@ import { H, W, X } from '../core/canvas.js';
 import { chance, clamp, hash, mkOnce, rr } from '../core/util.js';
 import { E } from '../core/era.js';
 import { FB, T } from '../core/type.js';
-import { FR } from '../core/draw.js';
+import { flickered, FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
@@ -42,7 +42,7 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
     for (const b of bursts) if (tm >= b.t) c = b.c;
     return clamp(c + Math.round((hash(m * 2.71 + sd) - 0.5) * 4.4), 0, 8);
   }
-  return {
+  return flickered({
     dur,
     cam: null,
     draw(lt) {
@@ -124,5 +124,5 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
         T(v > 0 ? '+' + v : v === 0 ? '±0' : String(v), x + s * 0.05, y, FB(s * 0.048, 800), red, 'left', 'middle');
       }
     },
-  };
+  });
 });

@@ -23,34 +23,83 @@ const wave = u => {
   const k = 1.8;
   return Math.tanh(k * Math.cos(((u + 4.44) / 10) * Math.PI * 2)) / Math.tanh(k);
 };
-// the strand drawn once as a pair of parallel lines (Path2D) plus its centre line, which carries the cross-ties
+/* The whole bundle as ready-made paths, built once: all 15 strands' parallel line pairs in one Path2D, and their
+   cross-ties as plain short segments, one Path2D per crawl phase (PH phases across the tie spacing). This used to be
+   30 strokes per bundle, half of them dashed, redone every frame; dashing a long curve is slow to rasterise (the
+   owner saw the scene stutter), so the ties are now explicit and a bundle is two strokes. */
+const PH = 4;
 function strandPaths() {
   const pts = [];
   for (let x = -520; x <= 1700; x += 5) {
     const u = (x - X0) / UX - 5;
     pts.push([x, CY - wave(u) * AMP]);
   }
-  const two = new Path2D(),
-    mid = new Path2D();
+  // the centre line by arc length
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const len = cum[cum.length - 1];
+  let seg = 0;
+  const at = s => {
+    if (s < cum[seg]) seg = 0;
+    while (seg < pts.length - 2 && cum[seg + 1] < s) seg++;
+    const a = pts[seg],
+      b = pts[seg + 1],
+      f = (s - cum[seg]) / (cum[seg + 1] - cum[seg] || 1);
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  };
+  // the two lines of a strand: offsets of the centre line, thinned where it is nearly straight (the long plateaus):
+  // a sample is dropped when the line through its neighbours passes within 0.3 units of it. Fewer vertices is most
+  // of the saving, since the bundle is stroked up to four times a frame
+  const keep = [0];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[keep[keep.length - 1]],
+      b = pts[i + 1],
+      p = pts[i],
+      dx = b[0] - a[0],
+      dy = b[1] - a[1],
+      d = Math.abs(dy * (p[0] - a[0]) - dx * (p[1] - a[1])) / (Math.hypot(dx, dy) || 1);
+    if (d > 0.3) keep.push(i);
+  }
+  keep.push(pts.length - 1);
+  const one = new Path2D();
   for (const s of [-1, 1])
-    pts.forEach((p, i) => {
-      const a = pts[Math.max(0, i - 1)],
-        b = pts[Math.min(pts.length - 1, i + 1)],
+    keep.forEach((k, i) => {
+      const p = pts[k],
+        a = pts[Math.max(0, k - 1)],
+        b = pts[Math.min(pts.length - 1, k + 1)],
         dx = b[0] - a[0],
         dy = b[1] - a[1],
         l = Math.hypot(dx, dy) || 1,
         x = p[0] - (dy / l) * GAP * 0.5 * s,
         y = p[1] + (dx / l) * GAP * 0.5 * s;
-      i ? two.lineTo(x, y) : two.moveTo(x, y);
+      i ? one.lineTo(x, y) : one.moveTo(x, y);
     });
-  pts.forEach((p, i) => (i ? mid.lineTo(p[0], p[1]) : mid.moveTo(p[0], p[1])));
-  return [two, mid];
+  const two = new Path2D();
+  for (let j = 0; j < NS; j++) two.addPath(one, new DOMMatrix().translate(j * DX * UX, 0));
+  // ties: what setLineDash([on, period - on]) with lineDashOffset = phase + 5 j drew on strand j
+  const ties = (on, period) =>
+    Array.from({ length: PH }, (_, q) => {
+      const P = new Path2D();
+      for (let j = 0; j < NS; j++) {
+        const o = (((q * period) / PH + j * 5) % period + period) % period,
+          ox = j * DX * UX;
+        seg = 0;
+        for (let s = (period - o) % period; s < len; s += period) {
+          const p0 = at(s),
+            p1 = at(Math.min(len, s + on));
+          P.moveTo(p0[0] + ox, p0[1]);
+          P.lineTo(p1[0] + ox, p1[1] + (p1[0] === p0[0] && p1[1] === p0[1] ? 0.01 : 0));
+        }
+      }
+      return P;
+    });
+  return [two, ties(1.4, 13.4), ties(0.1, 17.1)];
 }
 const TC = ['±0:14:12387', '±0:38:50909', '±0:01:97011', '±0:02:18875'],
   TC37 = ['+0:02:97011', '+0:14:12387', '+0:01:97011', '+0:02:12695', '+0:38:50909', '+0:02:18645', '+0:01:50911'];
 
 EV('harmonics', { tv: 1.8, eoe: 1.2, rb: 1.4 }, 'plan', () => {
-  const [two, mid] = strandPaths(),
+  const [two, tieA, tieN] = strandPaths(),
     rei = chance(0.35),
     once = mkOnce(),
     // v4-S08 then v4-S02a: diverge, hold, converge, pure magenta for ~0.2 s, then the hard switch to pale
@@ -61,25 +110,82 @@ EV('harmonics', { tv: 1.8, eoe: 1.2, rb: 1.4 }, 'plan', () => {
     // v4-S37: the orange and blue bundles slide into phase with the pink one
     tM = rr(6.5, 7.5),
     OFF = rei ? rr(0.8, 1.1) : rr(0.6, 0.8);
+  /* Even as two strokes a bundle, rasterising thousands of thin segments up to four times a frame held the scene
+     near 35 fps on a 2× display. So the strands and each crawl phase of the ties are rasterised once, white, into
+     masks covering the plot plus the bundles' sideways travel (in design units MX0 … MX0 + MW), at most 2048 px
+     wide; each frame a bundle is its two masks tinted on a scratch canvas and blitted at its offset. */
+  const MX0 = -180,
+    MW = 1960,
+    MY0 = YT + 5,
+    MH = YB - YT - 5;
+  let mk = null; // { k, strands, ties[q], nodes[q], tmp }
+  const mask = (k, fn) => {
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(MW * k);
+    c.height = Math.ceil(MH * k);
+    const g = c.getContext('2d');
+    g.setTransform(k, 0, 0, k, -MX0 * k, -MY0 * k);
+    g.strokeStyle = '#fff';
+    fn(g);
+    return c;
+  };
+  const masks = () => {
+    const k = Math.min(X.getTransform().a, 2048 / MW);
+    if (mk && Math.abs(mk.k - k) < 1e-3) return mk;
+    const tmp = document.createElement('canvas');
+    mk = {
+      k,
+      strands: mask(k, g => {
+        g.lineWidth = 1.7;
+        g.stroke(two);
+      }),
+      ties: [],
+      nodes: [],
+      tmp,
+    };
+    tmp.width = mk.strands.width;
+    tmp.height = mk.strands.height;
+    return mk;
+  };
+  const tieMask = (m, nodes, q) => {
+    const arr = nodes ? m.nodes : m.ties;
+    return (arr[q] ||= mask(m.k, g => {
+      g.lineWidth = nodes ? 4 : GAP;
+      g.lineCap = nodes ? 'round' : 'butt';
+      g.stroke((nodes ? tieN : tieA)[q]);
+    }));
+  };
   // draw the whole bundle in one flat colour, shifted by `off` axis units
   const bundle = (off, col, lw, crawl, al = 1, nodes = false) => {
-    X.globalAlpha = al;
-    X.strokeStyle = col;
-    for (let j = 0; j < NS; j++) {
+    // the cross-ties: short marks as wide as the strand, crawling along it on every field (v4-S02a)
+    const per = nodes ? 17.1 : 13.4,
+      q = Math.floor(((((crawl % per) + per) % per) / per) * PH) % PH;
+    if (lw > 2.2) {
+      // the opening's over-exposed white and its halo (2 anime frames): stroked directly
+      X.globalAlpha = al;
+      X.strokeStyle = col;
       X.save();
-      X.translate((j * DX + off) * UX, 0);
+      X.translate(off * UX, 0);
       X.lineWidth = lw;
       X.stroke(two);
-      // the cross-ties: a dashed centre stroke as wide as the strand; it crawls on every field (v4-S02a)
       X.lineWidth = nodes ? 4 : GAP;
-      X.lineCap = nodes ? 'round' : 'butt';
-      X.setLineDash(nodes ? [0.1, 17] : [1.4, 12]);
-      X.lineDashOffset = crawl + j * 5;
-      X.stroke(mid);
-      X.setLineDash([]);
-      X.lineCap = 'butt';
+      X.stroke((nodes ? tieN : tieA)[q]);
       X.restore();
+      X.globalAlpha = 1;
+      return;
     }
+    const m = masks(),
+      g = m.tmp.getContext('2d');
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, m.tmp.width, m.tmp.height);
+    g.drawImage(m.strands, 0, 0);
+    g.drawImage(tieMask(m, nodes, q), 0, 0);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = col;
+    g.fillRect(0, 0, m.tmp.width, m.tmp.height);
+    g.globalCompositeOperation = 'source-over';
+    X.globalAlpha = al;
+    X.drawImage(m.tmp, MX0 + off * UX, MY0, MW, MH);
     X.globalAlpha = 1;
   };
   return {

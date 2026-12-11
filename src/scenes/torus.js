@@ -1,5 +1,5 @@
 import { H, W, X } from '../core/canvas.js';
-import { TAU, clamp, lerp, mkOnce } from '../core/util.js';
+import { TAU, clamp, lerp, mkOnce, quant } from '../core/util.js';
 import { FB, MW, T } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { sfx } from '../audio/sfx.js';
@@ -38,18 +38,24 @@ const PAL = Array.from({ length: 11 }, (_, n) => (n ? fillAt(n) : null));
 
 // 5th ANGEL A.T. Field / INNER TORUS REACTOR (v4-S15–S16, v4-S19). A navy panel on a yellow-green-blue
 // gradient; the torus starts as a thin red ticked outline, then fills in 10 hard colour steps about 4 anime
-// frames apart (blue-violet → purple → mauve-brown → gold rim over crimson). Nothing else moves. The shot is
-// replayed with the S19 timing after 3 black fields, alternating, as the reference repeats it.
+// frames apart (blue-violet → purple → mauve-brown → gold rim over crimson). The shot is replayed with the S19
+// timing after 3 black fields, as the reference repeats it. At the owner's request the steps come half as far apart
+// again as the footage's, the ring spins (its radial marks turning, stepped on twos) from the moment they appear,
+// and the finished torus holds, still spinning, for 6 s before the repeat.
+const SLOW = 1.5, // fill steps this much further apart than the footage's
+  REST = 6, // seconds the finished torus holds
+  SPIN = 0.7; // rad/s
 EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
   const once = mkOnce(),
-    dur = 8,
     arcs = [];
-  for (let t = 0, i = 0; t < dur; i++) {
-    const a = ARCS[i % 2],
-      len = (a.hold + a.at[9] + 20) / 24;
-    arcs.push({ t0: t, len, ...a });
-    t += len + 2 / 24;
+  for (let t = 0, i = 0; i < 2; i++) {
+    const a = ARCS[i],
+      at = a.at.map(f => Math.round(f * SLOW)),
+      len = (a.hold + at[9]) / 24 + REST;
+    arcs.push({ t0: t, len, hold: a.hold, at });
+    t += len + 3 / 60;
   }
+  const dur = arcs[1].t0 + arcs[1].len;
   return {
     dur,
     draw(lt) {
@@ -65,11 +71,11 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
       while (n < 10 && k >= ac.hold + ac.at[n]) n++;
       once('f' + ai, n >= 1, () => sfx('field'));
       once('l' + ai, n >= 10, () => sfx('lock'));
-      draw(n);
+      draw(n, quant(Math.max(0, lt - ac.t0 - (ac.hold + ac.at[1]) / 24), 12) * SPIN);
     },
   };
 
-  function draw(n) {
+  function draw(n, rot) {
     // a 4:3 picture centred on the screen; the backdrop runs full bleed
     const u = Math.min(H, W * 0.75),
       x0 = (W - (u * 4) / 3) / 2,
@@ -172,7 +178,7 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
       X.beginPath();
       X.arc(cx, cy, Rt, 0, TAU);
       for (let i = 0; i < 36; i++) {
-        const a = (i / 36) * TAU;
+        const a = rot + (i / 36) * TAU;
         X.moveTo(cx + Math.cos(a) * Rt, cy + Math.sin(a) * Rt);
         X.lineTo(cx + Math.cos(a) * (Rt - u * 0.014), cy + Math.sin(a) * (Rt - u * 0.014));
       }
@@ -181,7 +187,7 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
       X.lineWidth = u * 0.008;
       X.beginPath();
       for (let i = 0; i < 12; i++) {
-        const a = -1.38 + (i / 12) * TAU;
+        const a = -1.38 + rot + (i / 12) * TAU;
         X.moveTo(cx + Math.cos(a) * Rt, cy + Math.sin(a) * Rt);
         X.lineTo(cx + Math.cos(a) * Ro, cy + Math.sin(a) * Ro);
       }

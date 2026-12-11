@@ -64,6 +64,22 @@ Every full-screen scene, its file, its mood (which music track it brings up, see
 | `die` | Circuit die (interstitial) | tension | `{tv:0.7,eoe:0.6,rb:0.4}` | v1-S22, v1-S48–S63, v3-S21 |
 | `overlay` | EVA plate overlay | plan | `{tv:1.4,eoe:1,rb:0.6}` | v1-S44 |
 | `life` | LIFE bars (safety line) | tension | `{tv:1.6,eoe:1.2,rb:0.6}` | v4-S18a |
+| `plugdepth` | Entry plug gauges | tension | `{tv:1.4,eoe:1.2,rb:1}` | — (original) |
+| `restraint` | Restraint release | tension | `{tv:1.4,eoe:1,rb:1.2}` | — (original) |
+| `orbit` | Orbital tracking | plan | `{tv:1.2,eoe:1,rb:1.4}` | — (original) |
+| `blast` | Blast radius | battle | `{tv:1.2,eoe:1.4,rb:1}` | — (original) |
+| `geofront` | Base cross-section | plan | `{tv:1.3,eoe:1.2,rb:1.1}` | — (original) |
+| `selfdestruct` | Self-destruct | battle | `{tv:1,eoe:1.8,rb:0.8}` | — (original) |
+| `seismic` | Seismic array | tension | `{tv:1.3,eoe:1.1,rb:1}` | — (original) |
+| `catapult` | Launch route | plan | `{tv:1.4,eoe:1,rb:1.2}` | — (original) |
+| `radar` | Search radar | battle | `{tv:1.3,eoe:1.2,rb:1.1}` | — (original) |
+| `sonar` | Lake sonar | plan | `{tv:1.2,eoe:1.1,rb:1.2}` | — (original) |
+| `shelters` | Evacuation shelters | tension | `{tv:1.3,eoe:1.4,rb:0.9}` | — (original) |
+| `recon` | Satellite recon | plan | `{tv:1.1,eoe:1,rb:1.4}` | — (original) |
+| `thermal` | Thermal imaging | plan | `{tv:1.2,eoe:1,rb:1.3}` | — (original) |
+| `bulkhead` | Bulkhead control | battle | `{tv:1.2,eoe:1.5,rb:1}` | — (original) |
+| `turrets` | Weapon systems | battle | `{tv:1.3,eoe:1.3,rb:1.1}` | — (original) |
+| `lissajous` | Sync oscilloscope | plan | `{tv:1.3,eoe:1.1,rb:1.2}` | — (original) |
 
 ## Variants, arcs and decisions
 
@@ -81,7 +97,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 - **alert** (`?v=<ALERTS word>`): the chevron entries are the red card with static V/Λ bands, cycling CAUTION bar → word → stepped fade.
 - **warnbig**:
   - A stencil WARNING, rotated 11–15° and drawn in-scene (`cam: null`).
-  - The reference's 12-frame loop alternates a clean cel with 4 cached noise cels.
+  - The reference's 12-frame loop alternates a clean cel with 4 cached noise cels, at the footage's speed; the gold static is about half as dense and half as bright (owner).
 - **lost**: a VANISHED list strobing with black while rising at 21 % H/s, then the LOST pulse card.
 - **atproject**: an extreme close-up with LOST flashing every other anime frame from the start.
 - **word** (`?v=password|delete|topsecret|count|vanished|cover`):
@@ -94,15 +110,15 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
   - `vote`: asymmetric blinks (4/2, 審議中 9/3).
   - `hack`: the ep-13 intrusion timeline with a blocky blue dissolve.
   - `code`: CODE:132, a fresh random set of lit panels every anime frame.
-- **netmap / net3d / magihex**: strict two-cel swaps every anime frame. Over the scene, the netmap web thickens, net3d's links are cut, and the "696" rows bury the MAGI badge (the footage reads 666; ours reads 696 at the owner's request).
+- **netmap / net3d / magihex**: strict two-cel swaps every anime frame; net3d's one-cel elements (ray fans, node rings, status panels) at about half strength (owner). Over the scene, the netmap web thickens, net3d's links are cut, and the "696" rows bury the MAGI badge (the footage reads 666; ours reads 696 at the owner's request).
 - **protect**: nothing rotates. A 1 s cycle of hold → dark ripple → counters tick (`000,000 sec.`). It reads PROTECT NO. 696 (666 in the footage, changed at the owner's request); the mint field is groups of 6-9-6, turned upright in the lower half so none read 969.
-- **intruder**: a stepped magenta spear probing forward.
+- **intruder**: a stepped magenta spear probing forward, under the CRT flicker with its occasional tears (`crtFlicker`).
 - **logic**: green → red state machine, ending in the MAIN close-up.
 
 ### Graphs
 - **brain**: four looks (calm, active, dark red, dying). Traces always scroll down.
 - **fieldlines**: a one-way relaxation with a colour sweep; readouts loop 5 values per anime frame and shrink to zero.
-- **harmonics**: the bundle never travels; three colour copies converge, then snap to pale pink. Rei variant in 35 % of showings.
+- **harmonics**: the bundle never travels; three colour copies converge, then snap to pale pink. Rei variant in 35 % of showings. Strands and ties are pre-rasterised masks, tinted and blitted per bundle (see DECISIONS §12, Frame rate).
 - **psycho**:
   - A fresh complete scribble on every flash (the owner's request), in the reference's B C D E F E F G order.
   - Asuka variant in two phases.
@@ -118,7 +134,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 - **reserve**: the SEG staircase, with SEG.1 and LIFE SUPPORT flashing at 12 Hz and escalating.
 - **levelwall**: a perspective mint slab run whose lit count jumps every field or every 1–2 anime frames.
 - **coolant**:
-  - Draws its own −25° perspective.
+  - Draws its own −25° perspective; the big digits and FULL/STOP follow it fully (tiled projective warp).
   - FULL / STOP state machine.
   - Pump-chart opener in 40 % of showings.
 - **mentox**: the crimson count alternates base ↔ spike every anime frame. The three-subject panel opener appears in 45 % of showings.
@@ -129,39 +145,59 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
   - Prints live like a terminal: each line types out in a quick burst, Check rows hold before their OK, headers and reboots pause, and the page jumps up a whole line at each newline; an underscore cursor blinks while it waits. (The footage pans an already-printed page; changed at the owner's request.)
   - Three text sets: green JA reboot, red JA boot, MAGI.
 - **dump** (`?v=soup|protein|hex`):
-  - `soup` (48 %): a key=value crop jumping every anime frame, with 1-frame red flashes.
-  - `protein` (32 %): blocks flashed in, field-exact.
-  - `hex` (20 %): the red hex dump from the end of trace's montage, as page flips: runs of a new page every anime frame, then a page held 0.3–1.2 s. No reference shot holds this screen; the timing borrows the soup's.
+  - `soup` (48 %): a key=value crop jumping every anime frame, with single-field (1/60 s) red flashes 12, 10 and 8 af apart (the footage: whole anime frames 6, 5, 3 af apart).
+  - `protein` (32 %): blocks flashed in, field-exact, then moving up a whole line at a time like a terminal, 6–13 lines a second.
+  - `hex` (20 %): the red hex dump from the end of trace's montage, as page flips: runs of a new page every anime frame, then a page held 0.3–1.2 s, under the CRT flicker. No reference shot holds this screen; the timing borrows the soup's.
 - **trace** (`?v=montage|path`):
   - `montage` (60 %): a different dense red board every anime frame for 1 s, ending on the legible red hex dump (1 af, still videoframe_72503: 8-digit addresses and two-digit bytes, 24 columns in 4:3, more on wider screens), noise (2 af) and one orange board (1 af); then INTRUDER TRACE PATH, with a shorter second burst later.
   - `path`: INTRUDER TRACE PATH alone: the maze jumps a quarter screen every anime frame under the orange overlay, which is on for 1 af and off for 1.
 - **topo**: filled red relief with a lake and the octagonal Tokyo-3, panning down at 0.1 H/s (the footage's 0.65 H/s was too fast for the owner), with a quick CRT flicker on the map (a 0–6 % per-field shimmer, a 15 % one-field dip on 8 % of fields and a faint band rolling down every 1.9 s) and a soft phosphor glow (a blurred quarter-size copy added at 26 %). This is screen content scrolling, not the camera.
-- **terrain**: static → top-down roll-in → triple needle that pops in one field.
-- **schematic**: starts empty, then rows print in bursts to 21 by 1.4 s; about 21 static joint markers.
+- **terrain**: static → the picture tuning in through thinning static, rolling and settling (not the footage's hard wipe) → triple needle that pops in one field.
+- **schematic**: starts empty, then rows print in bursts to 21 by 1.4 s; about 21 static joint markers on the figures' joints. The figures are an original armoured giant (not the series' unit) in five views (front, front with core, three-quarter, back, side) as black negative space on the gradient plate, laid out after v1-S42 / v4-S01, under the CRT flicker.
 - **neuron**:
   - The lists counter-scroll.
-  - Two EVA-00 profiles.
+  - An original armoured giant (not the series' unit): a streaked helmet-and-shoulders profile on the left and the whole figure from a low three-quarter angle on the right, framed and coloured after the footage, under the CRT flicker.
   - Alarm state in 75 % of showings: the lists red out, then the middle block strobes at 12 Hz.
-- **bodymesh**: a meshed body; framings joined by a 0.37 s right-to-left hard wipe.
+- **bodymesh**: a meshed human body 7.5 heads tall, lofted from smooth cross-section tubes with clean silhouettes and joint seams, pale ring markers (fingertips too); framings joined by a 0.37 s right-to-left hard wipe.
 - **deleted**:
   - `records`: in-scene bezel; DELETED wipes on twos.
   - `board`: slots breaking.
 
 ### Hex, Angel, new screens
-- **hexemerg**: a steep perspective wall built in, cell by cell, then whole-wall strobing. A flat variant in 28 % of showings.
+- **hexemerg**: a steep perspective wall built in, cell by cell, then whole-wall strobing. Each hex outline goes through the wall's perspective, so the gaps are even. A flat variant in 28 % of showings.
 - **hexpen**: erosion; then a replay; then PENETRATING. PENETRATING-only variant in 35 % of showings.
 - **atstatus**: two stills swap; dashed ripples grow.
 - **angel**: retimed; adds an "Nth ANGEL: A.T.Field; extended" callout and the 601 strobe.
-- **torus**: ring fills in 10 hard colour steps at the measured gaps.
+- **torus**: ring fills in 10 hard colour steps, 1.5× the measured gaps, while its marks turn; the finished ring holds 6 s before the repeat.
 - **capture**: maroon → green lock-on, with asymmetric blinks.
 - **decon**:
   - Phases step exactly every 0.5 s.
   - The reference's slow camera tilt is replaced by hard reframes, because the camera never moves during a shot.
 - **slots**: the orange slot board, breaking in accelerating bursts. The Λ/sine spike that appears on a wire after its slot splits holds still (the footage re-draws it every anime frame). Its drawing is shared with the `slant` widget (`slotBoard()` in `dash/widgets/slant.js`).
 - **die**: a 2.6 s interstitial, in three variants: double-scrolling orange die, boiling orange layers, green collage with white flashes.
-- **overlay**: an EVA bust under red and cyan plate layers, in a 3-phase 10.7 Hz cycle; the layers step apart.
+- **overlay**: an ambiguous original mechanical assembly in flat ochre cel tones. A red exterior overlay (plates, red-glass tint, L tags with leaders) and a cyan section overlay (chambers, shaft, piston, rotor, R tags with leaders) are both built from the device's own geometry. They run the 3-phase cycle (red, both, cyan; 1/32 s each), sitting on the device and now and then stepping a little apart and back.
 
 ### Not in the reference videos
+- **Original screens (2026-12-11):** six screens the owner picked from a list of ideas; none of them is in the footage. They follow its conventions (flat cel colour, Mincho + condensed labels, motion on the anime-frame grid, hard two-cel flashing within the 3-per-second limit, the CRT flicker) and vary per showing. Their sound beds are borrowed (`KIN` in `audio/cues.js`).
+  - **plugdepth** (`?v=warn|calm`): a plug section dropping into its socket beside an insertion-depth ladder, LCL fill / pressure / O₂ / temperature rows and eight nerve-link lamps. STANDBY → INSERTION → PLUG LOCK → LCL fill → PRESSURIZE; in about 45 % the pressure overshoots (OVER PRESSURE, venting) before STABLE.
+  - **restraint** (`?v=stuck|clean`): 拘束具 解除, five groups of numbered lock bolts (safety locks, three bolt groups, umbilical bridge) letting go every 3–5 anime frames, each group header turning green as it clears; in about half one bolt sticks (NOT RELEASED, then RETRY). Ends ALL RELEASED.
+  - **orbit**: the Earth's curve with an unidentified object's radar fixes, a descent line inside a 99 % cone, and an invented coast with nested 50/90/99 % impact ellipses that shrink in six hard steps until the impact point is fixed; a seven-segment T-IMPACT countdown.
+  - **blast**: an invented relief map with ground zero, damage rings (TOTAL, SEVERE, MODERATE, LIGHT, thermal) stepping out, evacuation hatching by quadrant, a revised yield that pushes every ring out, a repeating shock front, and a 総員退避 / EVACUATE plate swapping twice a second.
+  - **geofront**: a section under the city (strata, 22 armour plates, a cavern with a generic pyramid HQ and lower levels) with a lift car riding shafts and an inclined rail level by level, a seven-segment depth readout, and a 30 % emergency stop; ends LOCK.
+  - A second set of ten (2026-12-11, "come up with 10 more screens"):
+    - **seismic**: 8–12 station traces stepping left, P and S picks station by station, an inset map closing range circles on the epicentre; three events, each nearer and stronger, ending 震源確定 / EPICENTRE LOCKED.
+    - **sonar**: a sonar waterfall scrolling down on twos with a tonal strengthening and drifting, a bearing plot with four active pings closing a track, classification bars falling to CLASS UNKNOWN; ends CONTACT LOCKED.
+    - **catapult** (`?v=fault|clean`): an invented rail network from launch bays to surface exits; points throw, the route lights section by section, 24 gates flip, sometimes a point jams and the route is reset; then the car climbs at constant G to 発進 LIFT-OFF.
+    - **bulkhead** (`?v=fail|clean`): a cutaway grid of sectors and levels; a breach spreads room by room while numbered bulkheads close round it (sometimes one jams and a second line closes); ends 隔壁閉鎖 完了 / BREACH CONTAINED.
+    - **radar**: a PPI with a sweep stepping 10° on twos and held afterglow wedges, friendly tracks, one large return going NEW CONTACT → UNIDENTIFIED → 目標 TARGET, then TRACK LOCK with interceptors vectored and a countdown.
+    - **turrets** (`?v=cease|none`): 12–20 numbered weapon buildings with round counters and READY / FIRING / RELOAD / OUT lamps, staggered volleys, an intercept map; ends CEASE FIRE or EFFECT: NONE.
+    - **shelters** (`?v=straggler|clean`): 36–42 shelters with stepped occupancy bars and gates sealing faster and faster, a district map with sirens; sometimes gates are held for stragglers; ends ALL SHELTERS SEALED / 避難完了.
+    - **recon**: an invented posterised ground image zooming ×1 → ×4 → ×16 → ×64 in held steps onto a compound, ENHANCE resolving block by block; ends TARGET ACQUIRED.
+    - **thermal** (`?v=over|lock`): a fixed infrared view of invented country in 12 flat bands with an abstract heat source approaching in steps, a hard palette cut; ends OVER RANGE or SOURCE LOCKED.
+    - **lissajous** (`?v=circle|line`): an X–Y scope whose figure tangles, catches on 5:2, 2:1, 3:2, then settles to a circle or a line as the phase rings in; ends SYNC LOCKED / 同期完了.
+  - **selfdestruct**: three MAGI cabinets work through a check-list and vote (sometimes 2–1, the dissent OVERRULED), a hazard-striped 自爆 承認 banner, then a giant countdown; in 55 % an abort code halts it short (CANCELLED), otherwise one white flash and NO SIGNAL.
+- **yashima**: the shot is seen down the scope: a burst on the crosshair that shrinks to a point as the beam leaves, with corkscrew streaks and blast rings, stepped on twos, and a starburst on a hit (owner's request; it used to be a beam from the screen's lower-left corner).
+
 `title`, `seele`, `activate`, `yashima`, `tree` and the hex-wall entries of `alert` follow the series in general: none of the 173 reference stills (`NERV\screenshots`) shows these screens. They were retimed to the anime-frame grid where they flash.
 
 ## Brightness

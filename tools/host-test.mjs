@@ -4,7 +4,7 @@
 //   3. a dozen scene changes run without console errors.
 // Each run checks both ways a host can answer a missing file: a 404, or the index page with status 200.
 //   node tools/host-test.mjs            prints the file list with --list
-// Step 2 needs the two MP3s in music/; without them it is skipped.
+// Step 2 needs the soundtrack MP3 in music/; without it it is skipped.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +16,7 @@ if (process.argv.includes('--list')) {
   console.log(files.join('\n') + `\n${files.length} files`);
   process.exit(0);
 }
-const TRACKS = ['Decisive Battle.mp3', 'Spending Time In Preparation.mp3'];
+const TRACKS = ['Spending Time In Preparation.mp3'];
 const haveMp3 = TRACKS.every(f => fs.existsSync(path.join(ROOT, 'music', f)));
 const TYPES = {
   '.html': 'text/html',
@@ -73,7 +73,7 @@ async function run(mode) {
     await page.eval(`(async () => {
       const f = async n => new File([await (await fetch('/__test/' + encodeURIComponent(n))).arrayBuffer()], n, { type: 'audio/mpeg' });
       const m = await import('./src/audio/music.js');
-      await m.musFromFiles([await f(${JSON.stringify(TRACKS[0])}), await f(${JSON.stringify(TRACKS[1])})]);
+      await m.musFromFiles([await f(${JSON.stringify(TRACKS[0])})]);
     })()`);
     await until(['ready', 'missing'], 60000);
     check((await music()) === 'ready', `hand-loaded MP3s play (${await music()})`);

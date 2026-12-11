@@ -1,4 +1,4 @@
-import { H, W, X } from '../core/canvas.js';
+import { H, W, X, retarget } from '../core/canvas.js';
 import { E } from '../core/era.js';
 import { R, TAU, flip, hash, mkOnce, n2, pad, ri, rr } from '../core/util.js';
 import { FT, T } from '../core/type.js';
@@ -6,12 +6,15 @@ import { FR, L } from '../core/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
-/* v1-S34–S41: TV static for 4 fields, a hard-edged top-to-bottom roll (16 fields) reveals a contour terrain whose
-   lines fan from a pinch point at the left edge into a bowl; a 0.2 s hold, then a triple needle spike pops in within
-   one anime frame and holds. The arc is ~1 s, so each showing plays it three times on fresh terrain. */
+/* v1-S34–S41: TV static, then a contour terrain whose lines fan from a pinch point at the left edge into a bowl; a
+   0.2 s hold, then a triple needle spike pops in within one anime frame and holds. The arc plays three times a
+   showing on fresh terrain. The footage reveals the picture with a hard-edged top-to-bottom wipe through the static;
+   the owner found that read as an overlay sliding off, so ours tunes in like a set finding the signal: full static,
+   then the picture appears through static that thins out field by field, rolling vertically (with the dark blanking
+   bar at the wrap) and settling, with a few bands of heavier interference tearing across it. */
 const CYC = 3.65,
-  ROLL0 = 4 / 60, // static only
-  ROLL = 16 / 60, // the wipe
+  ROLL0 = 6 / 60, // static only
+  ROLL = 24 / 60, // the lock-in
   POP = ROLL0 + ROLL + 0.2, // spike: one field small, then full
   SPLIT = 0.55; // line families: radiating fan and bowl above, steep diagonals below
 
@@ -98,6 +101,29 @@ EV('terrain', { tv: 1.6, eoe: 1.2, rb: 1.4 }, 'plan', () => {
       });
     geo[q] = { lines, reds, xsW, base: Y(ss, r.os), x0 };
   }
+  /* The picture only changes when the needle pops, so it is drawn into a canvas of its own in two states, before
+     the spike and with it (the flickering drop line is drawn live on top), and each frame is a copy. Drawing its
+     56 long contours every frame, twice while it rolled in, held the scene near 55 fps on a 2× display. Only the
+     current run's two stills are kept. */
+  let pic = { q: -1, s: [] };
+  const still = (G, r, rb, cy, q, m) => {
+    const c = X.canvas;
+    if (pic.q !== q) pic = { q, s: [] };
+    const o0 = pic.s[m];
+    if (o0 && o0.width === c.width && o0.height === c.height) return o0;
+    const o = document.createElement('canvas');
+    o.width = c.width;
+    o.height = c.height;
+    const g = o.getContext('2d'),
+      back = retarget(g, W, H);
+    try {
+      g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+      picture(G, r, rb, m ? POP + 0.1 : 0, cy);
+    } finally {
+      back();
+    }
+    return (pic.s[m] = o);
+  };
   return {
     dur: 11,
     draw(lt) {
@@ -118,83 +144,101 @@ EV('terrain', { tv: 1.6, eoe: 1.2, rb: 1.4 }, 'plan', () => {
       if (!geo[q]) build(q);
       const G = geo[q],
         r = runs[q],
-        // the roll edge advances on fields (5.9 %H per field)
-        edge = H * Math.min(1, Math.floor((s - ROLL0) * 60 + 1) / 16),
+        // lock-in progress, stepped per field; the vertical hold settles as it nears 1
+        ph = Math.min(1, Math.floor((s - ROLL0) * 60 + 1) / (ROLL * 60)),
+        roll = ph < 1 ? Math.round((1 - ph) ** 2 * H * 0.7) : 0,
         rb = E.id === 'rb';
       FR(0, 0, W, H, '#041a03');
-      X.save();
-      X.beginPath();
-      X.rect(0, 0, W, edge);
-      X.clip();
-      // spike: one field of a small bump, then full height (v1 #1701 → #1702)
       const pk = s < POP ? 0 : s < POP + 1 / 60 ? 0.15 : 1;
-      if (pk) once('pk' + cy, true, () => sfx('field'));
-      const amp = Math.max(H * 0.3, G.base - H * 0.08) * pk, // the centre needle reaches y ≈ 8 %
-        nx = [
-          [0, 1],
-          [-0.02, 0.55],
-          [0.02, 0.48],
-        ],
-        nwid = W * 0.004;
-      X.strokeStyle = rb ? '#a4ff40' : '#70e080';
-      X.lineWidth = Math.max(1, W * 0.0015);
-      X.lineJoin = 'round';
-      G.lines.forEach((P, i) => {
-        const o = i / (nl - 1),
-          a = amp * Math.exp(-(((o - r.os) / 0.035) ** 2));
-        X.beginPath();
-        for (let k = 0; k < P.length; k += 2) {
-          let y = P[k + 1];
-          if (a > 0.5) {
-            const dx = P[k] - G.xsW;
-            if (Math.abs(dx) < W * 0.035)
-              for (const [ox, h] of nx) y -= a * h * Math.exp(-(((dx - ox * W) / nwid) ** 2));
-          }
-          k ? X.lineTo(P[k], y) : X.moveTo(P[k], y);
-        }
-        X.stroke();
-      });
-      // ~6 red contours crossing the green ones, with tiny numerals and tick clusters
-      X.strokeStyle = '#c83040';
-      X.lineWidth = Math.max(1, W * 0.0013);
-      const nf = FT(Math.max(6, H * 0.014));
-      G.reds.forEach(([P, n]) => {
-        X.beginPath();
-        P.forEach(([x, y], k) => (k ? X.lineTo(x, y) : X.moveTo(x, y)));
-        X.stroke();
-        const [x, y] = P[Math.min(P.length - 1, 3)];
-        for (let t = 0; t < 4; t++) L(x + t * H * 0.008, y - H * 0.012, x + t * H * 0.008, y + H * 0.004);
-        T(pad(n, 3), x + H * 0.04, y - H * 0.006, nf, '#c83040', 'left', 'bottom');
-      });
-      // white crosses: two columns near the edges, four rows
-      X.strokeStyle = '#e0e0d0';
-      X.lineWidth = Math.max(1, W * 0.0014);
-      const cs = Math.min(W, H) * 0.018;
-      for (const cx of [0.12, 0.89])
-        for (const cy of [0.09, 0.38, 0.66, 0.93]) {
-          L(W * cx - cs, H * cy, W * cx + cs, H * cy);
-          L(W * cx, H * cy - cs, W * cx, H * cy + cs);
-        }
-      // a red drop line from the peak flickers on a few frames after the pop (v1 #1722–1729)
-      if (pk === 1 && s > POP + 0.35 && flip(s, 12)) {
-        const x = G.xsW + W * 0.03;
-        X.strokeStyle = '#d83040';
-        L(x, H * 0.06, x, G.base + H * 0.06);
-        X.beginPath();
-        X.arc(x, G.base + H * 0.07, H * 0.008, 0, TAU);
-        X.stroke();
-        for (let t = 1; t < 6; t++) L(x - H * 0.006, H * 0.06 + t * H * 0.08, x + H * 0.006, H * 0.06 + t * H * 0.08);
+      if (pk === 0.15) picture(G, r, rb, s, cy); // the one field of a small bump, drawn live
+      else {
+        const im = still(G, r, rb, cy, q, pk ? 1 : 0);
+        for (const off of roll ? [roll, roll - H] : [0]) X.drawImage(im, 0, off, W, H);
+        if (pk) dropLine(G, s);
       }
-      X.restore();
-      // below the roll edge the static keeps churning
-      if (edge < H) {
+      if (roll) FR(0, roll - H * 0.035, W, H * 0.035, '#000'); // the blanking bar where the rolling picture wraps
+      if (ph < 1) {
+        // static over the picture, thinning out (with a flutter), and bands of heavier interference
         X.save();
-        X.beginPath();
-        X.rect(0, edge, W, H - edge);
-        X.clip();
+        X.globalAlpha = Math.min(1, (0.12 + (1 - ph) * 0.88) * (0.8 + 0.2 * hash(fld * 1.7)));
         noise();
+        X.globalAlpha = Math.min(1, 1.3 * (1 - ph));
+        for (let b = 0; b < 3; b++) {
+          const y = hash(fld * 2.3 + b) * H,
+            h = H * (0.015 + hash(fld * 3.1 + b) * 0.06);
+          X.save();
+          X.beginPath();
+          X.rect(0, y, W, h);
+          X.clip();
+          noise();
+          X.restore();
+        }
         X.restore();
       }
     },
   };
+
+  function picture(G, r, rb, s, cy) {
+    // spike: one field of a small bump, then full height (v1 #1701 → #1702)
+    const pk = s < POP ? 0 : s < POP + 1 / 60 ? 0.15 : 1;
+    if (pk) once('pk' + cy, true, () => sfx('field'));
+    const amp = Math.max(H * 0.3, G.base - H * 0.08) * pk, // the centre needle reaches y ≈ 8 %
+      nx = [
+        [0, 1],
+        [-0.02, 0.55],
+        [0.02, 0.48],
+      ],
+      nwid = W * 0.004;
+    X.strokeStyle = rb ? '#a4ff40' : '#70e080';
+    X.lineWidth = Math.max(1, W * 0.0015);
+    X.lineJoin = 'round';
+    G.lines.forEach((P, i) => {
+      const o = i / (nl - 1),
+        a = amp * Math.exp(-(((o - r.os) / 0.035) ** 2));
+      X.beginPath();
+      for (let k = 0; k < P.length; k += 2) {
+        let y = P[k + 1];
+        if (a > 0.5) {
+          const dx = P[k] - G.xsW;
+          if (Math.abs(dx) < W * 0.035)
+            for (const [ox, h] of nx) y -= a * h * Math.exp(-(((dx - ox * W) / nwid) ** 2));
+        }
+        k ? X.lineTo(P[k], y) : X.moveTo(P[k], y);
+      }
+      X.stroke();
+    });
+    // ~6 red contours crossing the green ones, with tiny numerals and tick clusters
+    X.strokeStyle = '#c83040';
+    X.lineWidth = Math.max(1, W * 0.0013);
+    const nf = FT(Math.max(6, H * 0.014));
+    G.reds.forEach(([P, n]) => {
+      X.beginPath();
+      P.forEach(([x, y], k) => (k ? X.lineTo(x, y) : X.moveTo(x, y)));
+      X.stroke();
+      const [x, y] = P[Math.min(P.length - 1, 3)];
+      for (let t = 0; t < 4; t++) L(x + t * H * 0.008, y - H * 0.012, x + t * H * 0.008, y + H * 0.004);
+      T(pad(n, 3), x + H * 0.04, y - H * 0.006, nf, '#c83040', 'left', 'bottom');
+    });
+    // white crosses: two columns near the edges, four rows
+    X.strokeStyle = '#e0e0d0';
+    X.lineWidth = Math.max(1, W * 0.0014);
+    const cs = Math.min(W, H) * 0.018;
+    for (const cx of [0.12, 0.89])
+      for (const cy of [0.09, 0.38, 0.66, 0.93]) {
+        L(W * cx - cs, H * cy, W * cx + cs, H * cy);
+        L(W * cx, H * cy - cs, W * cx, H * cy + cs);
+      }
+  }
+  // a red drop line from the peak flickers on a few frames after the pop (v1 #1722–1729)
+  function dropLine(G, s) {
+    if (s > POP + 0.35 && flip(s, 12)) {
+      const x = G.xsW + W * 0.03;
+      X.strokeStyle = '#d83040';
+      L(x, H * 0.06, x, G.base + H * 0.06);
+      X.beginPath();
+      X.arc(x, G.base + H * 0.07, H * 0.008, 0, TAU);
+      X.stroke();
+      for (let t = 1; t < 6; t++) L(x - H * 0.006, H * 0.06 + t * H * 0.08, x + H * 0.006, H * 0.06 + t * H * 0.08);
+    }
+  }
 });

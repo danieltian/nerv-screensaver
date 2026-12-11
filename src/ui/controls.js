@@ -10,7 +10,7 @@ import { sfx } from '../audio/sfx.js';
 import { makeDash } from '../dash/layout.js';
 import { GL } from '../render/crt.js';
 import { advance, go, startDash, startEvent } from '../app.js';
-import { $, bCrt, bMus, bPause, bSnd, cycBox, eraL, hud, hudEra, vol } from './dom.js';
+import { $, bCrt, bMus, bPause, bSnd, eraL, hud, hudEra, vol } from './dom.js';
 import { SCN, goScene, scnI } from './scene-picker.js';
 
 export let idleT,
@@ -18,7 +18,7 @@ export let idleT,
   booted = false;
 const bootEl = $('boot'),
   gear = $('gear');
-// the emblem button is always there; the settings panel stays open until the emblem (or Esc) closes it. Only the cursor hides when idle.
+// the emblem button is always there; the settings panel stays open until the emblem, its X or Esc closes it. Only the cursor hides when idle.
 export function wake(ms = 3500) {
   document.body.classList.remove('idle');
   clearTimeout(idleT);
@@ -49,7 +49,7 @@ function toggleGear() {
   gearHidden = !gearHidden;
   document.body.classList.toggle('nogear', gearHidden);
   if (gearHidden && !hud.hidden) closeHud();
-  toast(gearHidden ? 'SETTINGS BUTTON HIDDEN // H TO SHOW' : 'SETTINGS BUTTON // SHOWN');
+  toast(gearHidden ? 'OPTIONS BUTTON HIDDEN // H TO SHOW' : 'OPTIONS BUTTON // SHOWN');
 }
 export function eraLabel() {
   eraL.textContent = state.eraMode === 'auto' ? 'AUTO' : state.eraMode.toUpperCase();
@@ -66,15 +66,26 @@ function cycleEra() {
     if (!state.trans) go(startDash);
   }
 }
+/* cycle timing: a slider with a stop per setting and a label under each stop (owner's request, in place of a row of
+   buttons). The slider shows the setting; a label can be clicked too. */
+const CYCS = [0, 5, 10, 15, 20, 30, 45, 60, 120],
+  CYCL = ['NATURAL', '5 S', '10 S', '15 S', '20 S', '30 S', '45 S', '60 S', '2 MIN'],
+  cycR = $('cycR'),
+  cycT = $('cycT');
+const cycText = v => (v ? `every ${CYCL[CYCS.indexOf(v)].replace(' S', ' seconds').replace('2 MIN', '2 minutes')}` : 'natural timing');
 export function cycUI() {
-  for (const b of cycBox.children) b.setAttribute('aria-pressed', String(+b.dataset.v === state.cyc));
+  const i = Math.max(0, CYCS.indexOf(state.cyc));
+  cycR.value = String(i);
+  cycR.setAttribute('aria-valuetext', cycText(CYCS[i]));
+  cycR.style.setProperty('--f', String(i / (CYCS.length - 1)));
+  [...cycT.children].forEach((b, k) => b.classList.toggle('on', k === i));
 }
-function setCycle(v) {
+function setCycle(v, quiet) {
   state.cyc = v;
   LS.set('nerv-cycle', String(v));
   cycUI();
   if (state.scene) state.scene.dur = state.cyc > 0 ? state.cyc : state.scene.nat || state.scene.dur;
-  toast(state.cyc > 0 ? `CYCLE // EVERY ${state.cyc} S` : 'CYCLE // NATURAL TIMING');
+  if (!quiet) toast(state.cyc > 0 ? `CYCLE // EVERY ${CYCL[CYCS.indexOf(v)]}` : 'CYCLE // NATURAL TIMING');
 }
 function toggleFs() {
   try {
@@ -157,6 +168,7 @@ function toggleMusic() {
 function engage(withSound) {
   if (booted) return;
   booted = true;
+  if (state.standby) state.standby = 'leaving';
   bootEl.classList.add('gone');
   setTimeout(() => {
     bootEl.hidden = true;
@@ -175,8 +187,7 @@ function engage(withSound) {
   }
   wake(4500);
 }
-const EV_KEYS = [null, 'alert', 'magi', 'title', 'seele', 'battery', 'activate', 'angel', 'yashima', 'tree'],
-  CYCS = [0, 5, 10, 15, 20, 30, 45, 60, 120];
+const EV_KEYS = [null, 'alert', 'magi', 'title', 'seele', 'battery', 'activate', 'angel', 'yashima', 'tree'];
 $('bNext').addEventListener('click', () => {
   if (!state.trans) advance();
 });
@@ -186,29 +197,29 @@ bCrt.addEventListener('click', toggleCrt);
 bPause.addEventListener('click', togglePause);
 bSnd.addEventListener('click', toggleSound);
 bMus.addEventListener('click', toggleMusic);
-[
-  [0, 'NATURAL'],
-  [5, '5 S'],
-  [10, '10 S'],
-  [15, '15 S'],
-  [20, '20 S'],
-  [30, '30 S'],
-  [45, '45 S'],
-  [60, '60 S'],
-  [120, '2 MIN'],
-].forEach(([v, l]) => {
+CYCL.forEach((l, k) => {
+  // a label under each stop, centred on it; clicking it moves the slider there
   const b = document.createElement('button');
   b.type = 'button';
-  b.dataset.v = v;
   b.textContent = l;
-  b.setAttribute('aria-label', v ? `Change scene every ${l.toLowerCase()}` : 'Natural scene timing');
+  b.tabIndex = -1; // the slider itself is the keyboard control
+  b.style.setProperty('--f', String(k / (CYCL.length - 1)));
   b.addEventListener('click', () => {
-    setCycle(v);
+    setCycle(CYCS[k]);
     wake();
   });
-  cycBox.appendChild(b);
+  cycT.appendChild(b);
 });
+// dragging updates as it goes (quietly); letting go announces the setting
+cycR.addEventListener('input', () => {
+  setCycle(CYCS[+cycR.value], true);
+  wake();
+});
+cycR.addEventListener('change', () => setCycle(CYCS[+cycR.value]));
+// the volume slider's fill (see the sliders in styles.css)
+export const volFill = () => vol.style.setProperty('--f', String(+vol.value / 100));
 vol.addEventListener('input', () => {
+  volFill();
   AU.vol = +vol.value / 100;
   LS.set('nerv-vol', vol.value);
   if (AU.C && AU.on) AU.master.gain.setTargetAtTime(AU.vol, AU.C.currentTime, 0.05);
@@ -216,7 +227,7 @@ vol.addEventListener('input', () => {
 addEventListener('click', e => {
   if (!booted || state.trans || e.button !== 0) return;
   const tg = e.target;
-  if (tg && tg.closest && tg.closest('#hud,#gear,#boot')) return;
+  if (tg && tg.closest && tg.closest('#hud,#gear,#boot,#fps,#fpsG')) return;
   advance();
   wake();
 });
@@ -225,6 +236,7 @@ addEventListener('pointerdown', () => wake());
 $('bGo').addEventListener('click', () => engage(true));
 $('bQuiet').addEventListener('click', () => engage(false));
 gear.addEventListener('click', toggleHud);
+$('hudX').addEventListener('click', closeHud);
 $('bLoadMus').addEventListener('click', () => $('musIn').click());
 $('musIn').addEventListener('change', () => {
   const fl = [...($('musIn').files || [])];
@@ -240,7 +252,7 @@ addEventListener('drop', e => {
     musFromFiles(fl);
     return;
   }
-  toast('DROP BOTH MP3s TO LOAD THE MUSIC');
+  toast('DROP SPENDING TIME IN PREPARATION.MP3 TO LOAD THE MUSIC');
 });
 document.addEventListener('visibilitychange', () => {
   if (!AU.C) return;
