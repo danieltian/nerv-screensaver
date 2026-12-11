@@ -9,18 +9,26 @@ def('city', { minW: 170, minH: 120, pref: 'wide', w: 2, era: { tv: 1.5, eoe: 1, 
   const mode = chance(0.5) ? 'city' : 'terrain',
     G = mode === 'city' ? ri(7, 11) : ri(14, 22),
     bl = [];
+  /* Tokyo-3's armament buildings are raised out of the ground and lowered back into it. About 30 % are moving, each
+     one way only and slowly (2.5–6 % of its height a second): risers stop at full height; sinkers stop flush with
+     the street and stay there, their roofs highlighted green (owner's request: no bobbing up and down, and a sunk
+     building is not hidden). */
   if (mode === 'city')
     for (let i = 0; i < G; i++)
       for (let j = 0; j < G; j++)
-        if (chance(0.55))
+        if (chance(0.55)) {
+          const mv = chance(0.3) ? (chance(0.5) ? 1 : -1) : 0;
           bl.push({
             x: i - G / 2 + 0.5,
             z: j - G / 2 + 0.5,
             h: rr(0.3, 3) * (chance(0.15) ? 2 : 1),
             s: rr(0.28, 0.42),
-            rt: chance(0.3),
-            ph: rr(0, TAU),
+            mv,
+            f0: mv > 0 ? rr(0.1, 0.6) : mv < 0 ? rr(0.15, 0.9) : 1, // starting fraction of the full height
+            rate: rr(0.025, 0.06),
           });
+        }
+  let t0 = null; // the first draw: the buildings' movement is timed from it
   const tg = { x: rr(-G / 3, G / 3), z: rr(-G / 3, G / 3) },
     yaw0 = Math.PI / 4 + (ri(0, 3) * Math.PI) / 2,
     ysp = 0,
@@ -75,19 +83,25 @@ def('city', { minW: 170, minH: 120, pref: 'wide', w: 2, era: { tv: 1.5, eoe: 1, 
           X.fill();
           X.stroke();
         };
+        if (t0 === null) t0 = t;
         for (const b of bl.slice().sort((p, q) => DZ(q.x, q.z) - DZ(p.x, p.z))) {
-          let hh = b.h;
-          if (b.rt) hh = b.h * clamp(0.5 + 0.7 * Math.sin(t * 0.6 + b.ph), 0, 1);
-          if (hh < 0.02) continue;
-          const s = b.s,
+          const hh = b.h * clamp(b.f0 + b.mv * b.rate * (t - t0), 0, 1),
+            s = b.s,
             q = [
               [-s, -s],
               [s, -s],
               [s, s],
               [-s, s],
             ];
-          const v = q.map(o => P(b.x + o[0], 0, b.z + o[1])),
-            u = q.map(o => P(b.x + o[0], hh, b.z + o[1]));
+          const v = q.map(o => P(b.x + o[0], 0, b.z + o[1]));
+          if (hh < 0.02) {
+            // sunk: the roof sits flush with the street, highlighted
+            X.strokeStyle = A('g');
+            poly(v, A('g', 0.55));
+            X.strokeStyle = A(lc, 0.9);
+            continue;
+          }
+          const u = q.map(o => P(b.x + o[0], hh, b.z + o[1]));
           const sides = [0, 1, 2, 3]
             .map(k => ({ k, d: DZ(b.x + (q[k][0] + q[(k + 1) % 4][0]) / 2, b.z + (q[k][1] + q[(k + 1) % 4][1]) / 2) }))
             .sort((p, r) => r.d - p.d);

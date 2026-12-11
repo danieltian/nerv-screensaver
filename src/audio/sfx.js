@@ -227,7 +227,7 @@ export const SFX = {
   },
 };
 export function sfx(k, ...a) {
-  if (!AU.on || !AU.C || document.hidden) return;
+  if (!AU.on || !AU.C || AU.hush || document.hidden) return;
   if (!AU.test && AU.C.state !== 'running') return;
   try {
     if (cueEvent(k)) return; // the sound-design videos' own effect, when sfx/ has been extracted
@@ -236,6 +236,7 @@ export function sfx(k, ...a) {
 }
 const sfxLast = {};
 export function chatS(k, ...a) {
+  if (AU.hush) return; // a preview drawing: don't let it use up the rate limit either
   const t = performance.now();
   if (t - (sfxLast[k] || 0) < (k === 'chatter' ? 700 : 190)) return;
   sfxLast[k] = t;

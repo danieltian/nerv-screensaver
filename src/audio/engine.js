@@ -1,7 +1,19 @@
 import { R } from '../core/util.js';
 
 /* ---------- audio: the two soundtrack files locked together, plus modelled NERV sound effects ---------- */
-export const AU = { on: false, mus: true, vol: 0.7, C: null, test: false, tOv: null, user: {}, smp: {}, pw: {} };
+// hush: set while a scene is drawn as a preview, so its sound events and music cues do nothing
+export const AU = {
+  on: false,
+  mus: true,
+  vol: 0.7,
+  C: null,
+  test: false,
+  hush: false,
+  tOv: null,
+  user: {},
+  smp: {},
+  pw: {},
+};
 export const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 export const ct = () => Math.max(0, (AU.tOv ?? AU.C.currentTime) + 0.008);
 export const J = (v, p = 0.05) => v * (1 + (R() * 2 - 1) * p);

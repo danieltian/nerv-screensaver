@@ -1,13 +1,13 @@
 import { H, W, X } from '../core/canvas.js';
 import { E } from '../core/era.js';
-import { chance, hash, mkOnce, pick, ri, rr } from '../core/util.js';
+import { chance, flip, hash, mkOnce, pick, ri, rr } from '../core/util.js';
 import { CJK, sz } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
-/* v1-S16–S21, v1-S46b, v3-S13–S20, v4-S20a: the Jet Alone boot log. The page is already printed (no typing, no
-   cursor) and the whole page pans up smoothly on video (0.27–0.9 H/s across the clips). Chunky bold mono, ~58 columns
+/* v1-S16–S21, v1-S46b, v3-S13–S20, v4-S20a: the Jet Alone boot log. In the footage the page is already printed and
+   pans up smoothly on video (0.27–0.9 H/s); ours prints live instead (see below). Chunky bold mono, ~58 columns
    across the width, ~36 rows per height, so the glyphs are taller than the row pitch and the table rows touch. */
 const P = (s, n) => String(s).padEnd(n);
 const hx = () => ri(0, 65535).toString(16).toUpperCase().padStart(4, '0');
@@ -122,13 +122,17 @@ function magiBoot(re) {
   return L;
 }
 
+/* The owner asked for a terminal that is printing, not a printed page panning past, so the log is typed out live:
+   each line appears in a quick burst of characters, Check rows hold before their OK, headers and reboots pause,
+   and the page jumps up one line at each newline once the screen is full. An underscore cursor sits at the print
+   position, solid while printing and blinking while the machine waits. The showing starts with the screen already
+   full, part-way through the log. */
 EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
   const red = chance(0.45),
     ja = chance(0.75),
     rb = E.id === 'rb',
     // green #84f096 (v1/v3) or the pinker red #d8403a (v1-S46b, v4-S20a); Rebuild tints to its palette
     c = red ? (rb ? '#ff3060' : '#d8403a') : rb ? '#b4ff60' : '#84f096',
-    speed = rr(0.3, 0.55), // screen heights per second
     once = mkOnce(),
     L = [],
     boots = [];
@@ -157,6 +161,62 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
     }
     return r;
   });
+  // the print schedule, in s from the start of the log: when each line starts, how fast it types, and the hold
+  // before a Check row's OK ([chars before the hold, seconds])
+  const ST = [],
+    CPS = [],
+    HOLD = [],
+    bootAt = new Set(boots);
+  let t = 0;
+  L.forEach((s, i) => {
+    const cps = rr(450, 900),
+      ok = / OK$/.test(s) && /Chec[kh]/.test(s),
+      hold = ok ? [s.length - 2, s.startsWith('MEMORY') ? rr(0.5, 0.9) : rr(0.12, 0.4)] : null;
+    ST.push(t);
+    CPS.push(cps);
+    HOLD.push(hold);
+    t += s.length / cps + (hold ? hold[1] : 0);
+    // the pause before the next line
+    t += !s
+      ? rr(0.02, 0.06)
+      : /BOOT!/.test(s)
+        ? rr(0.5, 0.9)
+        : /^Copyright|^\(C\)/.test(s)
+          ? rr(0.25, 0.5)
+          : /^-|^addr|^handle| -----/.test(s)
+            ? rr(0.08, 0.2)
+            : rr(0.03, 0.12);
+    if (bootAt.has(i + 1)) t += rr(0.9, 1.5); // the machine resets before the next boot
+  });
+  const TOT = t, // the whole log; it starts over for long CYCLE settings
+    N = L.length,
+    lineT = n => Math.floor(n / N) * TOT + ST[n % N],
+    Yn = n => Math.floor(n / N) * acc + Y[n % N],
+    // characters of line n on screen at log time tau (-1: not started)
+    shown = (n, tau) => {
+      const i = n % N,
+        h = HOLD[i];
+      let k = (tau - lineT(n)) * CPS[i];
+      if (k < 0) return -1;
+      if (h && k > h[0]) k = Math.max(h[0], k - h[1] * CPS[i]);
+      return Math.min(L[i].length, Math.floor(k));
+    },
+    // the last line started by log time tau
+    lineAt = tau => {
+      const lap = Math.floor(tau / TOT),
+        r = tau - lap * TOT;
+      let a = 0,
+        b = N - 1;
+      while (a < b) {
+        const m = (a + b + 1) >> 1;
+        if (ST[m] <= r) a = m;
+        else b = m - 1;
+      }
+      return lap * N + a;
+    },
+    // start part-way through the first boot or the next, with the screen already full of earlier lines
+    t0 = ST[ri(40, Math.max(41, Math.floor(N * 0.4)))];
+  let seen = -1;
   return {
     dur: 11,
     draw(lt) {
@@ -165,10 +225,17 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
         col = Math.min(W / 58, row * 1.1),
         fa = `700 ${sz(col / 0.6)}px "Courier New",Courier,monospace`,
         fj = `700 ${sz(col * 1.5)}px "MS Gothic","Osaka-Mono","Yu Gothic","Noto Sans JP",monospace`,
-        tot = acc * row, // the whole log; it wraps round for long CYCLE settings
-        lap = Math.floor((lt * speed * H) / tot),
-        off = lt * speed * H - lap * tot,
+        tau = t0 + lt,
+        k = lineAt(tau),
+        sk = shown(k, tau),
+        done = sk >= L[k % N].length,
+        cl = done ? k + 1 : k, // the cursor's line: after a full line the newline has already gone out
+        fit = H / row - 1.8, // rows from the top line's centre to the lowest centre that still fits
         x0 = W * 0.012;
+      // the top line: the first one that leaves room for the cursor's line, so the page moves a whole line at a time
+      let top = Math.max(0, cl - 80);
+      while (Yn(cl) - Yn(top) > fit) top++;
+      const off = Yn(top) * row;
       // a faint rolling band and a few-percent field shimmer: the subtle CRT flicker the owner asked for, kept well
       // under what would read as the flicker the references don't have
       const bandY = (((lt * 0.33) % 1.3) - 0.15) * H;
@@ -179,29 +246,32 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
       X.lineJoin = 'round';
       X.textAlign = 'left';
       X.textBaseline = 'middle';
-      const i0 = Math.max(
-        0,
-        Y.findIndex(y => (y + 1.4) * row - off > 0)
-      );
-      for (let n = i0; n < i0 + L.length; n++) {
-        const i = n % L.length,
-          y = row * (1 + Y[i]) - off + (n >= L.length ? tot : 0);
-        if (y > H + row) break;
-        if (!L[i]) continue;
-        let x = x0;
-        for (const [s, j] of runs[i]) {
+      let cx = x0;
+      for (let n = top; n <= k; n++) {
+        const i = n % N,
+          y = row * (1 + Yn(n)) - off;
+        let x = x0,
+          left = n === k ? sk : L[i].length;
+        for (const [s0, j] of runs[i]) {
+          if (left <= 0) break;
+          const s = s0.slice(0, left);
+          left -= s.length;
           X.font = j ? fj : fa;
           if (!j) X.strokeText(s, x, y);
           X.fillText(s, x, y);
           x += j ? X.measureText(s).width : s.length * col;
         }
+        if (n === k && !done) cx = x;
       }
+      // the cursor: solid while characters are coming, blinking (two-state, 2 Hz) while the machine waits
+      const busy = !done && shown(k, tau - 0.05) < sk;
+      if (busy || flip(tau, 4))
+        FR(cx, row * (1 + Yn(cl)) - off + row * 0.3, col * 0.9, Math.max(2, row * 0.16), c);
       X.globalAlpha = 1;
-      // sound: the drives working through the log, and the relays as each (re)boot scrolls into view
+      // sound: the drives working through the log, and the relays as each (re)boot starts printing
       once('c' + Math.floor(lt / 1.3), true, () => chatS('chatter'));
-      boots.forEach((b, k) => {
-        if (k) once('b' + lap + '-' + k, row * (1 + Y[b]) - off < H, () => sfx('ok'));
-      });
+      if (seen >= 0) for (let n = seen + 1; n <= k; n++) if (bootAt.has(n % N)) once('b' + n, true, () => sfx('ok'));
+      seen = k;
     },
   };
 });

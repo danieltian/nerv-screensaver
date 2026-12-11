@@ -244,6 +244,7 @@ export function musApply(fadeIn) {
   }
 }
 export function cue(trk, lvl = 1) {
+  if (AU.hush) return; // a scene drawn as a preview doesn't steer the music
   MZ.want = trk;
   MZ.lvl = lvl;
   musApply();

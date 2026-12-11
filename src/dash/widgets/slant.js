@@ -195,10 +195,10 @@ export function slotBoard(vis = [0, 0, BW, BH]) {
     for (const g of r.seg) {
       for (const k of r.kinks) {
         if (k.g !== g || lt < k.slot.t + 3 * AF) continue;
-        // the spike re-draws every anime frame: it jitters along the wire and now and then dips the other way
-        const f = Math.floor((lt - k.slot.t) * 24),
-          a = k.amp * (hash(f * 7.3 + k.id) < 0.2 ? -0.7 : 1) * (0.8 + 0.4 * hash(f + k.id * 3.1)),
-          s0 = k.s - g.s - k.w / 2 + (hash(f * 1.7 + k.id) - 0.5) * k.w * 0.4;
+        // once its slot has split the spike holds still (owner's request; the footage re-draws it every anime frame).
+        // Each spike keeps its own height, place and, for about one in five, a dip the other way.
+        const a = k.amp * (hash(k.id * 7.3) < 0.2 ? -0.7 : 1) * (0.8 + 0.4 * hash(k.id * 3.1)),
+          s0 = k.s - g.s - k.w / 2 + (hash(k.id * 1.7) - 0.5) * k.w * 0.4;
         X.lineTo(g.x + g.ux * s0, g.y + g.uy * s0);
         for (let i = 1; i <= 12; i++) {
           const u = i / 12,

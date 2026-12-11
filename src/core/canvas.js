@@ -1,7 +1,8 @@
 import { clamp } from './util.js';
 
-export const cv = document.getElementById('cv'),
-  X = cv.getContext('2d');
+export const cv = document.getElementById('cv');
+// the 2D context every drawing helper and scene draws into; retarget() points it elsewhere for a moment
+export let X = cv.getContext('2d');
 export const gc = document.createElement('canvas'),
   G = gc.getContext('2d');
 export let W = 0,
@@ -21,4 +22,13 @@ export function resize(w = innerWidth, h = innerHeight) {
   gc.height = Math.max(1, Math.round(H / 4));
   TOPH = Math.round(clamp(H * 0.05, 30, 52));
   BOTH = Math.round(clamp(H * 0.032, 20, 30));
+}
+// draw into another context of another size (the scene previews): X, W and H point at ctx and w×h until the returned
+// function is called. Use it synchronously, between frames, and always put it back (try/finally).
+export function retarget(ctx, w, h) {
+  const p = [X, W, H];
+  X = ctx;
+  W = w;
+  H = h;
+  return () => ([X, W, H] = p);
 }

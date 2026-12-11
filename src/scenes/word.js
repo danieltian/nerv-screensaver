@@ -5,7 +5,7 @@ import { FB, FC, FM, MW, T, TS } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
-import { errorCel } from './danger.js';
+import { errorStrobe } from './danger.js';
 
 // ?v=<variant> pins a variant for test captures
 const pinV = vs => {
@@ -184,14 +184,12 @@ EV('word', { tv: 2, eoe: 2, rb: 1 }, 'tension', () => {
       FR(0, 0, W, H, '#000');
       if (v === 'password') {
         // v4-S27b → S27c: the PASSWORD prompt sits still with a cursor flickering on ones, then the ERROR strobe
-        // (red ⇄ black every anime frame, closing on one inverse frame). Played twice.
+        // (red ⇄ black, slowed to 3 Hz, closing on one inverse frame; see errorStrobe). Played twice.
         const ph = lt < 2 ? [0, 0] : lt < 3.55 ? [1, 2] : lt < 5 ? [0, 3.55] : [1, 5],
           t = lt - ph[1];
         if (ph[0]) {
           once('e' + ph[1], true, () => sfx('ng'));
-          const k = AF(t);
-          if (k < 36 && k % 2 === 0) errorCel();
-          else if (k === 36) errorCel(true);
+          errorStrobe(AF(t));
           return;
         }
         // someone keys the password in; nothing is echoed

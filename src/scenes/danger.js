@@ -126,6 +126,14 @@ export function errorCel(inv = false) {
   SR(x0 - W * 0.05, H * 0.49 - bh / 2, tw + W * 0.11, bh, ink, Math.max(1.5, H * 0.004));
   errWord(x0, H * 0.49 - h / 2, h, ink);
 }
+// the ERROR strobe at anime frame k of a burst: red ⇄ black, closing on one inverse frame at k = 36. The footage
+// swaps every anime frame (12 Hz); at the owner's request each state holds 4 af, 3 red flashes a second, the usual
+// photosensitivity ceiling.
+export function errorStrobe(k) {
+  if (k < 36 && Math.floor(k / 4) % 2 === 0) errorCel();
+  else if (k === 36) errorCel(true);
+  else FR(0, 0, W, H, '#000');
+}
 
 EV('danger', { tv: 2.6, eoe: 2, rb: 1 }, 'battle', () => {
   const v = pinV(['danger', 'refused', 'emerg', 'error']),
@@ -333,15 +341,13 @@ EV('danger', { tv: 2.6, eoe: 2, rb: 1 }, 'battle', () => {
         FR(0, H * G.rule, W, Math.max(2, H * (fast ? 0.009 : 0.006)), CEL() ? '#e0200a' : A('r'));
         return;
       }
-      // v1-S15 / v3-S12 / v4-S27c: the whole screen swaps red ERROR ⇄ black every anime frame. A burst lasts 1.5 s
-      // and closes on one inverse frame (red on black); bursts recur with a short black rest between them.
+      // v1-S15 / v3-S12 / v4-S27c: the whole screen swaps red ERROR ⇄ black (slowed to 3 Hz, see errorStrobe). A burst
+      // lasts 1.5 s and closes on one inverse frame (red on black); bursts recur with a short black rest between them.
       const P = 54,
         bi = Math.floor(f / P),
         k = f % P;
       once('e' + bi, true, () => sfx('ng'));
-      if (k < 36 && k % 2 === 0) errorCel();
-      else if (k === 36) errorCel(true);
-      else FR(0, 0, W, H, '#000');
+      errorStrobe(k);
     },
   };
 });

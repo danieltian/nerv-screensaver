@@ -22,7 +22,7 @@ src/
   dev.js              test and capture mode (URL parameters, see Testing)
   core/
     state.js          `state`: shared scene-manager state (now, scene, trans, paused, eraMode, cyc …)
-    canvas.js         the 2D canvas (X), bloom canvas (G), W/H/DPR, status-bar heights, resize()
+    canvas.js         the 2D canvas (X), bloom canvas (G), W/H/DPR, status-bar heights, resize(), retarget()
     util.js           seeded RNG (R, rr, ri, pick, chance), noise (n1, fbm), flip(t,hz), mkOnce …
     era.js            ERAS palettes, current era E, A(key,alpha) colours, setEra()
     type.js           fonts (FB, FC, FT, FV, FM, FX, FF), T() text, fit(), clipT()
@@ -52,6 +52,7 @@ src/
   ui/
     dom.js            element lookups ($, hud, …)
     scene-picker.js   SCENES list, the scene listbox, ◀ ▶ arrows, scene lock
+    previews.js       the listbox's square preview icons, each drawn by its scene's own code
     controls.js       settings panel, keyboard, click-to-advance, start dialog, sound on/off
     toast.js          on-screen notices
 tools/                headless-browser tools (see Testing)
@@ -79,6 +80,7 @@ docs/                 these notes
 
 - **ES module exports are read-only bindings.** Other modules can read `W`, `H`, `E` and so on, but only the owning module can assign them.
 - **Window size:** `W`, `H`, `DPR`, `TOPH`, `BOTH` live in `core/canvas.js` and change only through `resize()`.
+- **Drawing target:** `X`, `W` and `H` also change, for a moment, through `retarget(ctx, w, h)`: `ui/previews.js` points them at a small offscreen canvas, draws a scene there between frames with `AU.hush` set (so its `sfx()`, `chatS()` and music `cue()` calls do nothing), and puts them back. So a scene or widget must read `X`, `W` and `H` when it draws, never keep a copy of them.
 - **Era:** the current era `E` lives in `core/era.js` and changes only through `setEra()`.
 - **Everything else** that several modules change goes in the `state` object in `core/state.js`: `state.now`, `state.scene`, `state.paused` and so on.
 
@@ -111,7 +113,7 @@ docs/                 these notes
    ```
 
 2. Add `import './<id>.js';` to `src/scenes/index.js`.
-3. Add `['<id>', 'Display name']` to `SCENES` in `src/ui/scene-picker.js` so the scene shows in the picker.
+3. Add `['<id>', 'Display name']` to `SCENES` in `src/ui/scene-picker.js` so the scene shows in the picker. Its preview icon is drawn at 3 s; if another moment reads better, add it to `AT` in `src/ui/previews.js`.
 4. Check it with `node tools/shoot.mjs <id> --t 3`, then run `node tools/stress.mjs`.
 
 ### Conventions

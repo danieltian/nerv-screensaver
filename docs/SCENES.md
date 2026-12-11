@@ -72,7 +72,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 ### Flashing words and warnings
 - **danger** (`?v=danger|error|emerg|refused`; `?v=emerg-v3|emerg-v4` also pins the EMERGENCY timing):
   - DANGER stays on, with single-anime-frame dropouts on an 8-frame loop.
-  - ERROR swaps the whole screen red ↔ black every anime frame, in a thin extended face, ending on an inverse frame.
+  - ERROR swaps the whole screen red ↔ black, in a thin extended face, ending on an inverse frame. The footage swaps every anime frame; ours holds each state 4 af (3 red flashes a second) at the owner's request (`errorStrobe()`, shared with `word`'s PASSWORD → ERROR).
   - EMERGENCY has static hazard bands and comes in two timings, picked at random:
     - v4-S02b: the bands on an asymmetric 0.5 s envelope (on, fade with [ ] brackets, off); the word ≈1.0 W long, scrolling at 0.41 W/s.
     - v3-S06: a video-rate loop of 4 frames at 30 fps (≈7.5 Hz): bright, bright, dim (≈55 %) with the bracket bars, black with only the bars; the word ≈1.06 W long with ≈0.4 W between repeats, scrolling at ≈1.6 W/s; both 非常事態 boxed.
@@ -126,7 +126,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 
 ### Text, maps, anatomy
 - **sysboot**:
-  - An already-printed page panning up; no typing.
+  - Prints live like a terminal: each line types out in a quick burst, Check rows hold before their OK, headers and reboots pause, and the page jumps up a whole line at each newline; an underscore cursor blinks while it waits. (The footage pans an already-printed page; changed at the owner's request.)
   - Three text sets: green JA reboot, red JA boot, MAGI.
 - **dump** (`?v=soup|protein|hex`):
   - `soup` (48 %): a key=value crop jumping every anime frame, with 1-frame red flashes.
@@ -135,7 +135,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 - **trace** (`?v=montage|path`):
   - `montage` (60 %): a different dense red board every anime frame for 1 s, ending on the legible red hex dump (1 af, still videoframe_72503: 8-digit addresses and two-digit bytes, 24 columns in 4:3, more on wider screens), noise (2 af) and one orange board (1 af); then INTRUDER TRACE PATH, with a shorter second burst later.
   - `path`: INTRUDER TRACE PATH alone: the maze jumps a quarter screen every anime frame under the orange overlay, which is on for 1 af and off for 1.
-- **topo**: filled red relief with a lake and the octagonal Tokyo-3, panning down at 0.65 H/s. This is screen content scrolling, not the camera.
+- **topo**: filled red relief with a lake and the octagonal Tokyo-3, panning down at 0.2 H/s (the footage's 0.65 H/s was too fast for the owner), with the CRT flicker on the map (a 0–6 % per-field shimmer, a rare 15 % one-field dip and a faint rolling band) and a soft phosphor glow (a blurred quarter-size copy added at 26 %). This is screen content scrolling, not the camera.
 - **terrain**: static → top-down roll-in → triple needle that pops in one field.
 - **schematic**: starts empty, then rows print in bursts to 21 by 1.4 s; about 21 static joint markers.
 - **neuron**:
@@ -157,7 +157,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 - **decon**:
   - Phases step exactly every 0.5 s.
   - The reference's slow camera tilt is replaced by hard reframes, because the camera never moves during a shot.
-- **slots**: the orange slot board, breaking in accelerating bursts. Its drawing is shared with the `slant` widget (`slotBoard()` in `dash/widgets/slant.js`).
+- **slots**: the orange slot board, breaking in accelerating bursts. The Λ/sine spike that appears on a wire after its slot splits holds still (the footage re-draws it every anime frame). Its drawing is shared with the `slant` widget (`slotBoard()` in `dash/widgets/slant.js`).
 - **die**: a 2.6 s interstitial, in three variants: double-scrolling orange die, boiling orange layers, green collage with white flashes.
 - **overlay**: an EVA bust under red and cyan plate layers, in a 3-phase 10.7 Hz cycle; the layers step apart.
 

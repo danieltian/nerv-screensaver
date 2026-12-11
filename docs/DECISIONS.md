@@ -73,6 +73,7 @@ Three generations:
   2. "Too blurry at the corners" → reduced curvature, soft focus and edge fringing.
   3. "Bring the glow back" → glow restored to full.
   4. "Fringing barely noticeable" → now mostly an even ~2 px horizontal offset, plus mild radial growth.
+  5. "Increase the chromatic aberration just a smidge" (2026-12-10) → tried about 25 % more (2.5 px horizontal); the owner pulled it back to 2 px the same day, so the numbers are unchanged.
 - Current numbers are in `docs/VISUALS.md`.
 
 ## 7. Settings and interaction
@@ -150,3 +151,14 @@ Three generations:
   - **Events:** an event whose category the bed already holds plays nothing extra, because the bed carries it.
 - **Earlier sound brief:** "mechanical 1990s, nothing tonal" (§5) now describes only the fallback set. The videos' cues include tonal alarms and data chirps; the owner asked for them by name.
 - **Hard cuts:** the audit for missing screens found single white frames and short black lead-ins between shots (v4-S23b–S26, v4-S19 → S20a, v4-S20b). `go()` now makes 10 % of screen changes a one-frame white flash, and another 15 % of changes away from a full-screen scene about three black frames. These cuts play no glitch sound, so the next scene's cue starts on the cut.
+
+## 12. Departures from the footage for comfort and feel
+
+- **Request (2026-12-10):** five changes to individual screens.
+- **System boot:** "should look like a terminal that's continuously outputting lines, not a scrolling screenshot." The log now prints live: line-by-line bursts, a hold before each Check row's OK, pauses at headers and reboots, a one-line jump at each newline, and a blinking underscore cursor. The footage's smooth pan of a pre-printed page is dropped.
+- **Circuit disconnect:** "after the circuit is disconnected, the sine or sawtooth line should show but stay still." The spike that appears on a wire after its slot splits keeps its own height, place and direction instead of re-drawing every anime frame. The `slant` widget on the monitor wall shares the drawing, so it changed too.
+- **Tokyo-3 map:** "the scrolling is too fast, and it should have a subtle CRT pulsing effect." A first pass slowed the pan to 0.25 H/s and added a slow brightness throb. Then: "slow it down a tad; by CRT pulsing I meant that CRT flashing effect; apply a subtle glow so it looks more analog." Now the pan is 0.2 H/s (the footage pans at 0.65 H/s); the map carries the boot screen's kind of CRT flicker, a little stronger (a 0–6 % per-field shimmer, a rare 15 % one-field dip, a faint rolling band), and a soft phosphor glow; the label stays steady.
+- **ERROR strobe:** "a little too epileptic, slow down the flashing rate." Each red or black state now holds 4 anime frames, 3 red flashes a second (the usual photosensitivity ceiling), instead of swapping every anime frame (12 Hz). It applies to `danger` ERROR and to `word`'s PASSWORD → ERROR.
+- **Chromatic aberration:** tried slightly stronger, then pulled back to 2 px (§6, item 5).
+- **City map widget (`city`, "buildings going up and down"):** "these are tall buildings being raised and lowered out of the ground, so only have them go in one direction slowly, not reversing; if a building sinks into the ground, stop it at ground level and keep it highlighted green instead of hiding it." About 30 % of buildings move, each one way at 2.5–6 % of its height a second; risers stop at full height, sinkers stop flush with the street with their roofs filled green.
+- **Scene previews:** "show a square preview icon in front of each scene name" in the settings panel's scene list. Each icon is the scene itself, drawn by its own code into a small offscreen canvas (`ui/previews.js`, `retarget()` in `core/canvas.js`) at a moment that shows it well, with its sounds muted, and cropped to the middle square; RANDOM gets a 2×2 mosaic. Nothing is stored or shipped: the icons are built in idle moments when the list first opens, and again after an era change, so they always match the current code and era.

@@ -4,6 +4,7 @@ import { LS } from '../core/storage.js';
 import { go, startDash, startEvent } from '../app.js';
 import { $ } from './dom.js';
 import { booted, wake } from './controls.js';
+import { buildPreviews } from './previews.js';
 
 const SCENES = [
   ['dash', 'Monitors'],
@@ -76,11 +77,20 @@ export let scnI = Math.max(
     SCN.findIndex(s => s[0] === LS.get('nerv-scene', 'random'))
   ),
   scAct = 0;
+// each item: a square preview icon (src/ui/previews.js fills it in) and the scene's name
+const ICONS = [];
 SCN.forEach(([v, l], i) => {
-  const li = document.createElement('li');
+  const li = document.createElement('li'),
+    ic = document.createElement('canvas'),
+    nm = document.createElement('span');
   li.id = 'sco-' + v;
   li.setAttribute('role', 'option');
-  li.textContent = l.toUpperCase();
+  ic.className = 'th';
+  ic.width = ic.height = 80;
+  ic.setAttribute('aria-hidden', 'true');
+  nm.textContent = l.toUpperCase();
+  li.append(ic, nm);
+  ICONS.push([v, ic]);
   li.addEventListener('click', e => {
     e.stopPropagation();
     closeList(true);
@@ -131,6 +141,7 @@ function openList() {
   scList.hidden = false;
   scBtn.setAttribute('aria-expanded', 'true');
   setAct(scnI);
+  buildPreviews(ICONS);
   try {
     scList.focus({ preventScroll: true });
   } catch (e) {}
