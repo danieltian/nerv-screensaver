@@ -18,6 +18,8 @@ body {
   margin: 0;
   background: #000;
   overflow: hidden;
+  /* horizontal swipes change the scene (ui/gestures.js), not the browser's page history */
+  overscroll-behavior: none;
 }
 body {
   font:
@@ -33,6 +35,8 @@ body.idle {
 }
 #cv,
 #gl {
+  /* the screens take every touch: swipes change the scene, taps advance (ui/gestures.js, ui/controls.js) */
+  touch-action: none;
   position: fixed;
   inset: 0;
   width: 100%;

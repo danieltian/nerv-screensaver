@@ -56,6 +56,7 @@ A full-screen generative screensaver that recreates the command-centre monitors 
   - A click anywhere changes the scene.
   - The scene selector defaults to RANDOM; picking a scene locks the show to it.
   - ← and → step to the previous and next scene in the selector's list, wrapping round (2026-12-11), and a toast at the bottom centre names the scene. With a scene picked, the pick moves with them; on RANDOM the show goes on at random afterwards. SPACE and N still skip to a random scene.
+  - Swipes do the same (2026-12-11, `src/ui/gestures.js`): a horizontal swipe on a touch screen, or a two-finger horizontal swipe on a Mac trackpad, steps to the next (swipe left) or previous (swipe right) scene with the same toast. A tap or click still does what it did.
 
 ## Version control
 

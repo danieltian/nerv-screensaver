@@ -14,6 +14,7 @@ import { DASH_MOOD, applyDur, frame } from './app.js';
 import { $, bMus, vol } from './ui/dom.js';
 import { cycUI, eraLabel, volFill } from './ui/controls.js';
 import './ui/fps.js';
+import './ui/gestures.js';
 
 /* ---------- boot ---------- */
 // The web fonts' stylesheet comes with media="print" (index.html), so it never holds up the first paint or the
