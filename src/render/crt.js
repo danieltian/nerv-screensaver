@@ -9,7 +9,14 @@ import { camH } from './camera.js';
    ~330 visible scanlines with bright lines fattening, a faint aperture grille, film grain and dust,
    frame-to-frame exposure flicker and gate weave, a rolling band, slight tube curvature and vignetting.
    It also carries the camera: off-angle close-ups of a screen, with the monitor bezel when it comes into frame. */
-export const GL = { on: false, crt: true, cam: { on: 0, a: null, b: null, t0: 0, dur: 1 } };
+// cam: the shot the scene asked for (render/camera.js camSet); free: the free cam (ui/freecam.js), which takes its
+// place while it is on
+export const GL = {
+  on: false,
+  crt: true,
+  cam: { on: 0, a: null, b: null, t0: 0, dur: 1 },
+  free: { on: 0, a: { yaw: 0, pitch: 0, roll: 0, zoom: 1, fx: 0.5, fy: 0.5, D: 2.2, ox: 0, oy: 0 } },
+};
 const GL_VS = 'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
 const GL_FS = `precision mediump float;
 varying vec2 v;uniform sampler2D T0,T1;uniform vec2 R;uniform float fr,crt,glw,cam,flk,roll;uniform mat3 Hm;uniform vec3 bz;uniform vec2 wv;
@@ -146,10 +153,10 @@ export function glDraw() {
   gl.uniform1f(U.flk, 1 + k * (state.paused ? 0 : (R() - 0.5) * 0.035 - (chance(0.012) ? 0.07 : 0)));
   gl.uniform1f(U.roll, ((state.now * 0.09) % 1.4) - 0.2);
   gl.uniform2f(U.wv, k * n1(state.now * 1.7) * 0.0003, k * n1(state.now * 1.3 + 7) * 0.0004);
-  const K = GL.cam;
-  gl.uniform1f(U.cam, K.on);
-  if (K.on) {
-    const h = camH();
+  const K = GL.free.on ? GL.free : GL.cam,
+    h = K.on ? camH(K.a) : null;
+  gl.uniform1f(U.cam, h ? 1 : 0);
+  if (h) {
     gl.uniformMatrix3fv(U.Hm, false, [h[0], h[3], h[6], h[1], h[4], h[7], h[2], h[5], h[8]]);
   }
   const bz = BEZ[E.id] || BEZ.tv;

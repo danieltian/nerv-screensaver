@@ -14,6 +14,7 @@ import { glInit } from './render/crt.js';
 import { DASH_MOOD, applyDur, frame } from './app.js';
 import { $, bMus, vol } from './ui/dom.js';
 import { cycUI, trkUI, volFill } from './ui/controls.js';
+import { freeUI } from './ui/freecam.js';
 import './ui/fps.js';
 import './ui/gestures.js';
 
@@ -159,6 +160,7 @@ state.dashN = 1;
 setMood(DASH_MOOD[state.scene.alert]);
 musUI();
 trkUI();
+freeUI();
 IDB.open()
   .then(ok => (ok ? IDB.all() : {}))
   .then(all => {

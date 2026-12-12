@@ -6,6 +6,7 @@
 //   ?freeze=1            hold that frame (pauses the clock)
 //   ?hud=0               hide the start dialog, emblem button, settings and toasts
 //   ?cam=ev|mon|tilt|low|dash|none   force (or suppress) the off-angle camera
+//   ?free=20,-10,50      the free cam, on: crane 20° (above), tilt 10° to the left, FOV 50° (ui/freecam.js)
 //   ?seed=123            repeatable randomness
 //   ?v=error             pin a scene variant (scenes with variants read it themselves)
 //   ?wid=hex,osc,route   monitor wall whose panels use these widgets, in order (repeats if needed)
@@ -363,6 +364,12 @@ export async function setup(q) {
       id: id !== 'dash' ? id : null,
       seed: state.scene.seed,
     });
+  if (q.has('free') && GL.on) {
+    const [c = 0, tl = 0, fov = 0] = q.get('free').split(',').map(Number),
+      r = Math.PI / 180;
+    Object.assign(GL.free.a, { pitch: c * r, roll: -tl * r, D: fov > 0 ? 0.5 / Math.tan((fov / 2) * r) : 2.2 });
+    GL.free.on = 1;
+  }
   const t = +q.get('t') || 0;
   if (t > 0) fastForward(t);
   if (q.get('freeze') === '1') state.paused = true;

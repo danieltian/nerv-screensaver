@@ -42,7 +42,17 @@ export function applyDur(s) {
   if (state.cyc > 0) s.dur = state.cyc;
 }
 export const DASH_MOOD = { normal: 'ambient', caution: 'plan', alert: 'battle' },
-  FLAT = new Set(['title', 'seele', 'tree', 'sysboot']);
+  // scenes always shot straight on, never with the off-angle camera (nor the portrait close-ups): a few from the
+  // footage, and every original screen, the ones not based on a reference still ("(original)" in docs/SCENES.md;
+  // owner, 2026-12-11: "remove the off axis camera mode" for them). The free cam still turns them.
+  FLAT = new Set([
+    ...['title', 'seele', 'tree', 'sysboot'],
+    ...['plugdepth', 'restraint', 'orbit', 'blast', 'geofront', 'selfdestruct', 'seismic', 'catapult', 'radar'],
+    ...['sonar', 'shelters', 'recon', 'thermal', 'bulkhead', 'turrets', 'lissajous', 'cityshift', 'weather'],
+    ...['comms', 'cardio', 'horizon', 'bakelite', 'cable', 'cipher', 'freight', 'teletype', 'jamming', 'satlink'],
+    ...['traffic', 'grid', 'perimeter', 'spectrum', 'chrono', 'airlock', 'crane', 'vault', 'radiation'],
+    ...['lifesupport', 'tapelib', 'analyzer', 'access', 'firesupp', 'selftest'],
+  ]);
 // the palette (TV, End of Evangelion, Rebuild) changes by itself, quietly, on about one scene change in five; the
 // settings no longer choose or announce it (owner, 2026-12-11). Capture URLs pin it (dev.js sets eraMode).
 function shiftEra() {
@@ -82,7 +92,7 @@ export function startEvent(id) {
   applyDur(state.scene);
   cueScene(e.id, o.snd);
   camSet(
-    o.cam !== undefined ? o.cam : !FLAT.has(e.id) && chance(0.3) ? pick(['ev', 'ev', 'low', 'mon']) : null,
+    FLAT.has(e.id) ? null : o.cam !== undefined ? o.cam : chance(0.3) ? pick(['ev', 'ev', 'low', 'mon']) : null,
     state.scene.dur,
     { id: e.id, seed }
   );

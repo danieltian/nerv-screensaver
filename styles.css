@@ -762,6 +762,25 @@ body.nogear #gear {
 #hud .mus span {
   flex: 1 1 300px;
 }
+/* the free cam's readout, and how to steer it, beside its buttons (ui/freecam.js) */
+#hud .row .cam {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  font-size: 13px;
+}
+#hud .row .cam b {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+#hud .row .cam i {
+  font-style: normal;
+  font-weight: 500;
+  opacity: 0.75;
+}
 #toast {
   position: fixed;
   top: 72px;

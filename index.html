@@ -77,8 +77,14 @@
       <button id="bMus" type="button" aria-pressed="true">MUSIC<kbd>M</kbd></button>
       <label class="sel" for="vol">VOL<input id="vol" type="range" min="0" max="100" value="70"></label>
       <button id="bFs" type="button">FULLSCREEN<kbd>F</kbd></button>
-      <button id="bCrt" type="button" aria-pressed="true">CRT<kbd>C</kbd></button>
+      <button id="bCrt" type="button" aria-pressed="true">CRT<kbd>V</kbd></button>
       <button id="bPause" type="button" aria-pressed="false">PAUSE<kbd>P</kbd></button>
+    </div>
+    <div class="row" role="group" aria-label="Free camera">
+      <span class="sec" aria-hidden="true"><b>撮影</b><i>CAMERA</i></span>
+      <button id="bFree" type="button" aria-pressed="false">FREE CAM<kbd>C</kbd></button>
+      <button id="bFreeR" type="button">RESET</button>
+      <span class="cam"><b id="freeS">CRANE 0° · TILT 0° · FOV 26°</b><i>Drag up or down to crane, left or right to tilt; wheel or pinch for the FOV.</i></span>
     </div>
     <div class="row" role="group" aria-label="Music track">
       <span class="sec" aria-hidden="true"><b>音楽</b><i>MUSIC</i></span>
@@ -87,7 +93,7 @@
       <button id="trkSt" type="button" aria-pressed="false" aria-label="Spending Time In Preparation">SPENDING TIME</button>
     </div>
     <div class="note mus" role="status"><span id="musS">MUSIC // STANDBY</span><button id="bLoadMus" type="button" hidden>LOAD THE TWO MP3s</button></div>
-    <div class="note">A click or tap anywhere on the screen moves to the next scene; swipe left or right (touch screens, trackpads) for the next or previous scene in the list. Keys: SPACE next, ← → previous and next scene in the list, 1–9 and 0 call scenes, S sound, M music, T cycle timing, C CRT, G glow, H hides the options button, ESC or the X closes this panel. Unofficial fan tribute; all readouts are generated.</div>
+    <div class="note">A click or tap anywhere on the screen moves to the next scene; swipe left or right (touch screens, trackpads) for the next or previous scene in the list. Keys: SPACE next, ← → previous and next scene in the list, 1–9 and 0 call scenes, S sound, M music, T cycle timing, C free camera (drag on the screen to crane and tilt it, wheel or pinch for its FOV; a drag then never changes the scene), V CRT, G glow, H hides the options button, ESC or the X closes this panel. Unofficial fan tribute; all readouts are generated.</div>
   </div>
 </div>
 <input id="musIn" type="file" accept="audio/mpeg,.mp3,audio/*" multiple hidden>

@@ -41,6 +41,8 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 - **Camera:**
   - Off-angle shots are good, and steep ones are welcome: up to about 52–57° since 2026-12-10.
   - The camera is **stationary** (no pan or zoom during a shot).
+  - The **original screens** ("(original)" in `docs/SCENES.md`, listed in `FLAT` in `src/app.js`) are always shot straight on: no off-angle shots, no portrait close-ups (2026-12-11).
+  - **Free cam** (2026-12-11, `src/ui/freecam.js`): C or FREE CAM in a 撮影 / CAMERA settings row turns it on in place of the scenes' shots. Drag up/down cranes the camera (it keeps looking at the screen's middle), drag left/right tilts it (roll), the wheel or a pinch sets the FOV as perspective (wider = camera nearer, the middle keeps its size); RESET puts it straight on. While it is on, drags and swipes never change the scene; a click still does. The CRT toggle moved from C to V.
   - Framing stays **wide** (most of the panel visible), except on a portrait screen: there an off-axis shot is a **close-up on one element**, about a quarter of the screen in view, not tighter (a gauge, a readout, a title plate) found in a copy of the scene (`src/render/focus.js`), with a dutch angle and/or a wide lens, as the series angles onto a gauge or progress bar (2026-12-11).
 - **CRT:** full glow; visible but not heavy colour fringing; no heavy blur at the corners.
 - **Sound:**

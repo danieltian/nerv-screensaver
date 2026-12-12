@@ -11,6 +11,7 @@ import { GL } from '../render/crt.js';
 import { advance, go, startDash } from '../app.js';
 import { $, bCrt, bMus, bPause, bSnd, hud, vol } from './dom.js';
 import { SCN, goScene, scnI, stepScene } from './scene-picker.js';
+import { toggleFree } from './freecam.js';
 
 export let idleT,
   gearHidden = false,
@@ -282,7 +283,8 @@ addEventListener('keydown', e => {
     stepScene(k === 'arrowright' ? 1 : -1);
     return; // stepScene wakes the HUD's idle timer itself
   } else if (k === 'f') toggleFs();
-  else if (k === 'c') toggleCrt();
+  else if (k === 'c') toggleFree();
+  else if (k === 'v') toggleCrt();
   else if (k === 'p') togglePause();
   else if (k === 's') toggleSound();
   else if (k === 'm') toggleMusic();

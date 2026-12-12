@@ -1,3 +1,4 @@
+import { GL } from '../render/crt.js';
 import { booted } from './controls.js';
 import { stepScene } from './scene-picker.js';
 
@@ -25,7 +26,8 @@ addEventListener(
 addEventListener('pointerup', e => {
   const s = stroke;
   stroke = null;
-  if (!s || e.pointerId !== s.id || !booted) return;
+  // with the free cam on, a drag steers the camera (ui/freecam.js), not the scene list
+  if (!s || e.pointerId !== s.id || !booted || GL.free.on) return;
   const dx = e.clientX - s.x,
     dy = e.clientY - s.y;
   if (
