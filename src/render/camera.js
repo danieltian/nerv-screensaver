@@ -99,19 +99,21 @@ export function camSet(kind, dur, opt = {}) {
   // on a portrait screen (a phone held upright) an off-axis shot is a close-up on one element of the screen (owner,
   // 2026-12-11): the series angles a camera onto a gauge, a reading or a progress bar to make it dramatic, and a
   // mild zoom on the whole tall screen only looked tilted for no reason. So the camera finds the scene's busiest
-  // elements (render/focus.js), takes one, and frames it tight (2.6–3.4×) with a dutch angle (a roll of 11–24°) or a
-  // wide lens (the camera close, D about 1, so the screen rakes away in strong perspective), or both. The frame is
+  // elements (render/focus.js), takes one, and frames it close (1.75–2.3×: about a quarter of the screen in view) with
+  // a dutch angle (a roll of 11–24°) or a wide lens (the camera nearer, D 1.35–1.7, so the screen rakes away in
+  // perspective), or both. Tighter framing (2.6–3.4×, D about 1) showed a tenth of the screen and pulled "way too
+  // close to the UI" (owner, 2026-12-11). The frame is
   // then checked against the screen until no edge of the frame falls off it (see the loop below). The monitor wall
   // keeps its own push-in.
   if (W < H && kind !== 'dash') {
     const ar = W / H,
-      z = rr(2.6, 3.4),
+      z = rr(1.75, 2.3),
       dutch = chance(0.65),
       wide = !dutch || chance(0.5),
-      // peaks for a 3× footprint, kept far enough from the edges for one, found in a copy of the scene made from the
+      // peaks for a 2× footprint, kept far enough from the edges for one, found in a copy of the scene made from the
       // same random state as the one on screen (so with its layout); the best one more often than not, otherwise a
       // strong runner-up
-      pk = opt.id ? focusPeaks(opt.id, ar, 3, 0.2, opt.seed) : [],
+      pk = opt.id ? focusPeaks(opt.id, ar, 2, 0.24, opt.seed) : [],
       alt = pk.slice(1).filter(q => q.s >= 0.75),
       f = pk.length ? (alt.length && chance(0.4) ? pick(alt) : pk[0]) : null;
     Object.assign(p, {
@@ -119,16 +121,17 @@ export function camSet(kind, dur, opt = {}) {
       roll: dutch ? rr(0.2, 0.42) * pick([-1, 1]) : rr(-0.05, 0.05),
       yaw: (wide ? rr(0.35, 0.65) : rr(0.12, 0.35)) * sg,
       pitch: (wide ? rr(0.18, 0.45) : rr(0.04, 0.2)) * pick([-1, 1]),
-      D: wide ? rr(0.95, 1.3) : 2.2,
+      D: wide ? rr(1.35, 1.7) : 2.2,
       fx: f ? f.u : rr(0.3, 0.7),
       fy: f ? f.v : rr(0.3, 0.7),
       ox: 0,
       oy: 0,
     });
-    // if the frame falls off the screen: zoom in a little, then ease the angles and the lens off, and only then move
-    // toward the middle, so the element stays the subject (moving first slid the frame off it, onto empty space)
+    // if the frame falls off the screen: zoom in a little (at most 10 %, so it never ends up much closer than it
+    // set out), then ease the angles and the lens off, and only then move toward the middle, so the element stays
+    // the subject (moving first slid the frame off it, onto empty space)
     for (let i = 0; i < 24 && !fits(p); i++) {
-      if (i < 4) p.zoom *= 1.05;
+      if (i < 2) p.zoom *= 1.05;
       else if (i < 14) {
         p.roll *= 0.85;
         p.yaw *= 0.85;
