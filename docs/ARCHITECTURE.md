@@ -61,7 +61,8 @@ src/
     dom.js            element lookups ($, hud, …)
     scene-picker.js   SCENES list, the scene listbox, ◀ ▶ arrows, scene lock, ← → keys (stepScene)
     gestures.js       swipes (touch strokes, trackpad horizontal wheel bursts) → stepScene (not while the free cam is on)
-    freecam.js        the free cam: C and the CAMERA row; W A S D R F Q E fly it, drag to look, wheel or pinch for the FOV (GL.free)
+    freecam.js        the free cam: C and the CAMERA row; W A S D R F Q E fly it, drag to look, wheel or pinch for the FOV (GL.free);
+                      on a touch screen the pad (#pad): thumb stick, tilt buttons
     previews.js       the listbox's square preview icons, each drawn by its scene's own code
     fps.js            the frame-rate counter under the options tab
     standby.js        the launch screen, drawn on the canvas until LAUNCH (by the frame loop while `state.standby`)
