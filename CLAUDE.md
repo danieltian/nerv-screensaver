@@ -41,7 +41,7 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 - **Camera:**
   - Off-angle shots are good, and steep ones are welcome: up to about 52–57° since 2026-12-10.
   - The camera is **stationary** (no pan or zoom during a shot).
-  - Framing stays **wide** (most of the panel visible), except on a portrait screen: there an off-axis shot is a **close-up** of part of the screen at an angle, as the series angles onto a gauge or progress bar (2026-12-11).
+  - Framing stays **wide** (most of the panel visible), except on a portrait screen: there an off-axis shot is a tight **close-up on one element** (a gauge, a readout, a title plate) found in a copy of the scene (`src/render/focus.js`), with a dutch angle and/or a wide lens, as the series angles onto a gauge or progress bar (2026-12-11).
 - **CRT:** full glow; visible but not heavy colour fringing; no heavy blur at the corners.
 - **Sound:**
   - Since 2026-12-10 the effects are the ones in the three sound-design videos (v1–v3, not v4) and, since 2026-12-11, the owner's "new set" of three clips, cut per shot into `sfx/` and played with the scene that draws that shot (`src/audio/cues.js`, `docs/AUDIO.md`).

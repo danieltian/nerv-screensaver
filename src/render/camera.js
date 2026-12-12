@@ -1,7 +1,8 @@
 import { state } from '../core/state.js';
 import { H, W } from '../core/canvas.js';
-import { pick, rr } from '../core/util.js';
+import { chance, pick, rr } from '../core/util.js';
 import { GL } from './crt.js';
+import { focusPeaks } from './focus.js';
 
 // 4-point homography: maps points P[i] onto Q[i]
 function homog(P, Q) {
@@ -95,39 +96,78 @@ export function camSet(kind, dur, opt = {}) {
       fy: rr(0.35, 0.65),
     });
   if (opt.yaw > 0) p.yaw = opt.yaw * sg;
-  // on a portrait screen (a phone held upright) an off-axis shot is a close-up of part of the screen (owner,
-  // 2026-12-11): the series angles a camera onto a gauge or a progress bar to make it dramatic. Fitting the whole
-  // tall screen in frame only showed it slanted, edges and all, "tilted for no apparent reason". So the shot zooms
-  // in until the screen's edges leave the frame, even when it is turned away (the zoom covers 1/cos(yaw)), keeps
-  // its full roll, and looks at a point anywhere the crop stays on the screen. A tall screen recedes better up and
-  // down than sideways, so these close-ups pitch more and yaw a little less. The monitor shot ('mon') keeps one
-  // edge of the monitor in view so it still reads as a monitor.
-  if (W < H) {
-    p.yaw *= 0.8;
-    if (kind === 'ev' || kind === 'dash') p.pitch = rr(0.12, 0.42) * pick([-1, 1]);
+  // on a portrait screen (a phone held upright) an off-axis shot is a close-up on one element of the screen (owner,
+  // 2026-12-11): the series angles a camera onto a gauge, a reading or a progress bar to make it dramatic, and a
+  // mild zoom on the whole tall screen only looked tilted for no reason. So the camera finds the scene's busiest
+  // elements (render/focus.js), takes one, and frames it tight (2.6–3.4×) with a dutch angle (a roll of 11–24°) or a
+  // wide lens (the camera close, D about 1, so the screen rakes away in strong perspective), or both. The frame is
+  // then checked against the screen until no edge of the frame falls off it (see the loop below). The monitor wall
+  // keeps its own push-in.
+  if (W < H && kind !== 'dash') {
     const ar = W / H,
-      cyw = Math.cos(p.yaw),
-      cpt = Math.cos(p.pitch),
-      z = (p.zoom = Math.max(kind === 'mon' ? rr(1.3, 1.55) : rr(1.5, 2.1), 1.15 / cyw)),
-      r = Math.abs(p.roll),
-      hw = (0.5 * ar) / z,
-      hh = 0.5 / z,
-      // half the crop's extent in screen fractions, rotated by the roll and widened by the yaw and pitch (more
-      // margin for the low shot, whose closer camera spreads the perspective further)
-      mg = kind === 'low' ? 1.35 : 1.1,
-      ex = ((hw * Math.cos(r) + hh * Math.sin(r)) / (ar * cyw)) * mg,
-      ey = ((hw * Math.sin(r) + hh * Math.cos(r)) / cpt) * mg;
-    p.fx = kind === 'mon' ? 0.5 + sg * Math.max(0, 0.5 - ex * 0.85) : ex < 0.5 ? rr(ex, 1 - ex) : 0.5;
-    p.fy = ey < 0.5 ? rr(ey, 1 - ey) : 0.5;
-    p.ox = 0;
-    p.oy = 0;
+      z = rr(2.6, 3.4),
+      dutch = chance(0.65),
+      wide = !dutch || chance(0.5),
+      // peaks for a 3× footprint, kept far enough from the edges for one, found in a copy of the scene made from the
+      // same random state as the one on screen (so with its layout); the best one more often than not, otherwise a
+      // strong runner-up
+      pk = opt.id ? focusPeaks(opt.id, ar, 3, 0.2, opt.seed) : [],
+      alt = pk.slice(1).filter(q => q.s >= 0.75),
+      f = pk.length ? (alt.length && chance(0.4) ? pick(alt) : pk[0]) : null;
+    Object.assign(p, {
+      zoom: z,
+      roll: dutch ? rr(0.2, 0.42) * pick([-1, 1]) : rr(-0.05, 0.05),
+      yaw: (wide ? rr(0.35, 0.65) : rr(0.12, 0.35)) * sg,
+      pitch: (wide ? rr(0.18, 0.45) : rr(0.04, 0.2)) * pick([-1, 1]),
+      D: wide ? rr(0.95, 1.3) : 2.2,
+      fx: f ? f.u : rr(0.3, 0.7),
+      fy: f ? f.v : rr(0.3, 0.7),
+      ox: 0,
+      oy: 0,
+    });
+    // if the frame falls off the screen: zoom in a little, then ease the angles and the lens off, and only then move
+    // toward the middle, so the element stays the subject (moving first slid the frame off it, onto empty space)
+    for (let i = 0; i < 24 && !fits(p); i++) {
+      if (i < 4) p.zoom *= 1.05;
+      else if (i < 14) {
+        p.roll *= 0.85;
+        p.yaw *= 0.85;
+        p.pitch *= 0.85;
+        p.D += (2.2 - p.D) * 0.2;
+      } else {
+        p.fx += (0.5 - p.fx) * 0.1;
+        p.fy += (0.5 - p.fy) * 0.1;
+      }
+    }
   }
   // the camera holds still for the whole shot: angle and framing are set once, never panned or pushed
   Object.assign(K, { on: 1, a: p, b: p, t0: state.now, dur: Math.max(2, dur || 12), kind });
 }
-export function camH() {
-  const K = GL.cam,
-    p = K.a;
+// does the frame stay on the screen: every corner and edge middle of the frame lands inside the screen, and no part
+// of the screen is behind or too near the camera
+function fits(p) {
+  const h = camH(p);
+  if (!h) return false;
+  return [
+    [0, 0],
+    [0.5, 0],
+    [1, 0],
+    [1, 0.5],
+    [1, 1],
+    [0.5, 1],
+    [0, 1],
+    [0, 0.5],
+  ].every(([x, y]) => {
+    const w = h[6] * x + h[7] * y + h[8];
+    if (w <= 0) return false;
+    const u = (h[0] * x + h[1] * y + h[2]) / w,
+      v = (h[3] * x + h[4] * y + h[5]) / w;
+    return u > 0.004 && u < 0.996 && v > 0.004 && v < 0.996;
+  });
+}
+// the frame-to-screen homography for camera values p (the current shot's by default); null if part of the screen
+// would be behind or too near the camera
+export function camH(p = GL.cam.a) {
   // the camera stands further back from panels wider than 16:9, so at the steepest angles the near edge of an
   // ultrawide window stays well in front of the camera instead of blowing up or flipping behind it
   const ar = W / H,
@@ -138,6 +178,7 @@ export function camH() {
     sy = Math.sin(p.yaw),
     cp = Math.cos(p.pitch),
     sp = Math.sin(p.pitch);
+  let near = false;
   const S = [
       [0, 0],
       [1, 0],
@@ -154,7 +195,8 @@ export function camH() {
         y3 = y1 * cp - z2 * sp,
         z3 = y1 * sp + z2 * cp,
         s = (p.zoom * D) / (D + z3);
+      if (D + z3 < D * 0.25) near = true;
       return [0.5 + (p.ox || 0) + (x2 * s) / ar, 0.5 + (p.oy || 0) + y3 * s];
     });
-  return homog(O, S);
+  return near && p !== GL.cam.a ? null : homog(O, S);
 }
