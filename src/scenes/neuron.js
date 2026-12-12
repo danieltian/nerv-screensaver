@@ -224,7 +224,11 @@ const PITCH = 22.5,
   T_AL = 7.4, // the alarm, then the cycle repeats (for long CYCLE settings)
   CYC = 11,
   KF = 0.64, // the far half of the giant, foreshortened by the three-quarter turn
-  GLOW = 0.5; // how much of a measured box is glow, per side
+  GLOW = 0.5, // how much of a measured box is glow, per side
+  // portrait halves: from SENSORY NEURON's first letter to the right window's edge, and from there to the end of
+  // PROTO NEURON; RG the gap between them (design px)
+  PX = [-58, 954, 1640],
+  RG = 36;
 
 EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
   const once = mkOnce(),
@@ -237,6 +241,24 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
     COL = [rb ? '#a4ff60' : '#6ae89a', '#cc4c26', rb ? '#a4ff60' : '#6ae89a'];
   // the 1600×900 design space, fitted to the drawing target as it is now (previews retarget W and H)
   const geo = () => {
+    if (W < H) {
+      /* portrait: fitted whole, the 16:9 frame was a thin band. It is cut in two at the right window's left edge and
+         the halves stacked, one scale for both: the left list, the streak close-up and the middle list on top; the
+         giant, its rail and the right list under them. Each half is centred and clipped to the frame's height (the
+         rails run off it, as at its top and bottom edges); the outer headers, which the frame's sides cut, show
+         whole. rows: the screen point of the design origin and the design x span of each half */
+      const tw = PX[1] - PX[0],
+        bw = PX[2] - PX[1],
+        s = Math.min((W * 0.98) / tw, (H * 0.98) / (1800 + RG)),
+        oy = (H - (1800 + RG) * s) / 2;
+      return {
+        s,
+        rows: [
+          { ox: (W - tw * s) / 2 - PX[0] * s, oy, x0: PX[0] - 100, x1: PX[1] },
+          { ox: (W - bw * s) / 2 - PX[1] * s, oy: oy + (900 + RG) * s, x0: PX[1], x1: PX[2] + 100 },
+        ],
+      };
+    }
     const s = Math.min(W / 1600, H / 900);
     return { s, ox: (W - 1600 * s) / 2, oy: (H - 900 * s) / 2 };
   };
@@ -258,16 +280,29 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
   function layer() {
     const key = W + 'x' + H + '@' + DPR;
     if (key === stKey) return st;
-    const { s, ox, oy } = geo();
+    const { s, ox, oy, rows } = geo();
     st = document.createElement('canvas');
     stKey = key;
     st.width = Math.max(2, Math.round(W * DPR));
     st.height = Math.max(2, Math.round(H * DPR));
     const o = st.getContext('2d');
     o.scale(DPR, DPR);
-    o.translate(ox, oy);
-    o.scale(s, s);
-    paint(o);
+    if (rows)
+      for (const r of rows) {
+        o.save();
+        o.translate(r.ox, r.oy);
+        o.scale(s, s);
+        o.beginPath();
+        o.rect(r.x0, 0, r.x1 - r.x0, 900);
+        o.clip();
+        paint(o);
+        o.restore();
+      }
+    else {
+      o.translate(ox, oy);
+      o.scale(s, s);
+      paint(o);
+    }
     listType(o);
     return st;
   }
@@ -512,7 +547,7 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
   return {
     dur: 11,
     draw(lt) {
-      const { s, ox, oy } = geo();
+      const { s, ox, oy, rows } = geo();
       FR(0, 0, W, H, '#000');
       X.drawImage(layer(), 0, 0, W, H);
       const t = lt % CYC,
@@ -528,8 +563,10 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
       if (al >= 0) once('ng' + k, true, () => sfx('ng'));
       if (strob) once('al' + k, true, () => sfx('alarm'));
       X.save();
-      X.translate(ox, oy);
-      X.scale(s, s);
+      if (!rows) {
+        X.translate(ox, oy);
+        X.scale(s, s);
+      }
       X.font = LT.font;
       X.textAlign = 'left';
       X.textBaseline = 'middle';
@@ -539,6 +576,13 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
           base = c === 1 ? WIN[1][0][1] - PITCH / 2 : WIN[0][1][2] + PITCH / 2;
         // 1 video frame on, 3 off: 12 Hz at 25 % duty (v4-S11b)
         if (c === 1 && strob && !strobe(al - 1.6, 48, [1, 3], true, true)) return;
+        // portrait: the right list is in the lower half
+        const r = rows?.[c === 2 ? 1 : 0];
+        if (r) {
+          X.save();
+          X.translate(r.ox, r.oy);
+          X.scale(s, s);
+        }
         for (const [x, y0, y1] of WIN[c]) {
           X.save();
           X.beginPath();
@@ -574,6 +618,7 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
           }
           X.restore();
         }
+        if (r) X.restore();
       });
       X.restore();
       crtFlicker(lt);

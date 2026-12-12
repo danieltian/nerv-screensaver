@@ -1,15 +1,23 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { TAU, chance, clamp, flip, fw, mkOnce, n1, pad, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS, fit } from '../core/type.js';
+import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
 import { FR, SR, chevrons, flickered, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
 // a font fitted to maxW, at most maxS tall
-const fB = (s, maxW, maxS, w = 900, sx = 1) => FB(fit(s, z => FB(z, w), maxW, maxS, sx), w),
+const fB = (s, maxW, maxS, w = 900, sx = 1) =>
+    FB(
+      fit(s, z => FB(z, w), maxW, maxS, sx),
+      w
+    ),
   fM = (s, maxW, maxS) => FM(fit(s, z => FM(z), maxW, maxS)),
-  fC = (s, maxW, maxS) => FC(fit(s, z => FC(z, 700), maxW, maxS), 700);
+  fC = (s, maxW, maxS) =>
+    FC(
+      fit(s, z => FC(z, 700), maxW, maxS),
+      700
+    );
 
 const AF = 1 / 24,
   CLOSE = 12 * AF; // a gate's CLOSING run before it seals
@@ -50,12 +58,18 @@ const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
    civil-defence board for one district of the city while the population goes underground. A grid of about 40
    numbered shelters (第１２避難所), each with its head count, a ten-step occupancy bar and its gate; a district map
    (invented street blocks, a river, sirens, evacuation routes marching into the shelters); the running totals.
+   Layout (2026-12-11 redesign, "L-shape"): the shelter grid fills the top left corner, the edge of the screen its
+   own; the district map runs down the right and the totals (with the time since the declaration and the alert
+   lamp) along the bottom, an L round the grid; where the L's arms meet, the opposite corner is a flat colour
+   field with 避難状況 in giant black kanji, the title and the status line under it. Portrait turns the L: the
+   totals down the right, the map along the bottom, the giant kanji two by two in the corner.
    The arc: every gate OPEN, the bars filling in steps (each shelter on its own beat of 2–4 anime frames, quick at
    first, then trickling); from about 2 s the gates go CLOSING (two-cel, amber ↔ outline on twos) and SEALED (one
    white cel, then solid red) one after another, faster and faster. In about half the showings (?v=straggler|clean
-   pins it) one or two gates stop half-closed and HOLD for stragglers: the band turns to GATE HELD, a marker walks
-   the route on the map, the head count ticks up, and only then do they seal, last. The board ends on the band's
-   ALL SHELTERS SEALED / 避難完了, swapping solid ↔ outline at 2.5 a second, then solid, with the sirens silent.
+   pins it) one or two gates stop half-closed and HOLD for stragglers: the corner's field turns amber and its status
+   reads GATE HELD (flashing at 2.5 a second), a marker walks the route on the map, the head count ticks up, and
+   only then do they seal, last. The board ends with the corner's giant 避難状況 replaced by 避難完了 on a mint field,
+   ALL SHELTERS SEALED, swapping solid ↔ outline at 2.5 a second, then solid, with the sirens silent.
    Cost: one board layer holds the frames and the map (drawn once a size) and every readout, each drawn into it
    again only when what it shows changes; a frame is a copy of the board with the sirens, route chevrons and
    stragglers drawn over it. (A second full-size layer composed once an anime frame cost more in copying than it
@@ -225,33 +239,31 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
   }
   const GK = { open: 'g', closing: 'a', hold: 'b', sealed: 'r', white: 'w' };
 
-  // ---- layout, in design units ----
+  // ---- layout, in design units: the grid in the top left corner, an L of map and totals round it, the corner ----
   function geo(dw, dh, port) {
     const M = 28,
-      G = 18,
-      hh = port ? 116 : 100,
-      bh = port ? 100 : 90,
-      head = [M, 22, dw - 2 * M, hh],
-      band = [M, dh - 22 - bh, dw - 2 * M, bh],
-      y0 = 22 + hh + G,
-      y1 = dh - 22 - bh - G,
-      bw = dw - 2 * M;
-    let grid, map, tot;
+      G = 16;
+    let grid, map, tot, cor;
     if (!port) {
-      const gw = (bw - G) * 0.58,
+      const gw = (dw - 2 * M - G) * 0.6,
+        gh = (dh - 2 * M - G) * 0.64,
         rx = M + gw + G,
-        rw = dw - M - rx,
-        mh = (y1 - y0 - G) * 0.6;
-      grid = [M, y0, gw, y1 - y0];
-      map = [rx, y0, rw, mh];
-      tot = [rx, y0 + mh + G, rw, y1 - y0 - mh - G];
+        by = M + gh + G;
+      grid = [M, M, gw, gh];
+      map = [rx, M, dw - M - rx, gh];
+      tot = [M, by, gw, dh - M - by];
+      cor = [rx, by, dw - M - rx, dh - M - by];
     } else {
-      const bH = y1 - y0 - 2 * G,
-        mh = bH * 0.3,
-        th = bH * 0.17;
-      map = [M, y0, bw, mh];
-      grid = [M, y0 + mh + G, bw, bH - mh - th];
-      tot = [M, y1 - th, bw, th];
+      const aw = 250,
+        gw = dw - 2 * M - G - aw,
+        av = dh - 2 * M - G,
+        gh = av * 0.6,
+        rx = M + gw + G,
+        by = M + gh + G;
+      grid = [M, M, gw, gh];
+      tot = [rx, M, aw, gh];
+      map = [M, by, gw, dh - M - by];
+      cor = [rx, by, aw, dh - M - by];
     }
     // the shelter cells: as many columns as keep them a little wider than tall
     const BH = 30,
@@ -271,7 +283,7 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
       spare.push([ga[0] + (k % best.c) * cw, ga[1] + Math.floor(k / best.c) * ch, cw, ch]);
     // the map's drawing area inside its panel (below the bar, above the legend)
     const mA = [map[0] + 1, map[1] + BH, map[2] - 2, map[3] - BH - 26];
-    return { M, G, BH, head, band, grid, map, tot, cells, spare, mA, port };
+    return { M, G, BH, grid, map, tot, cor, cells, spare, mA, port };
   }
   // a panel title bar: solid, black heavy text, Japanese at the right; the panel's outline
   function bar(r, en, jp, BH, k = 'a') {
@@ -288,20 +300,6 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
   /* ---------- the static board ---------- */
   function drawStatic(g, dw, dh) {
     FR(-dw, -dh, dw * 3, dh * 3, '#000');
-    // header
-    const [hx, hy, hw, hh] = g.head,
-      bw = Math.min(hw * 0.27, hh * 2.9),
-      j = '避難状況';
-    FR(hx, hy, bw, hh, A('a'));
-    TS(j, hx + bw / 2, hy + hh * 0.54, fM(j, bw * 0.86, hh * 0.66), '#000', 2, 'center', 'middle');
-    const ex = hx + bw + 20,
-      rbw = g.port ? 0 : Math.min(hw * 0.22, 300),
-      ew = hw - bw - rbw - 40,
-      e = 'EVACUATION SHELTERS';
-    T(e, ex, hy + hh * 0.48, fB(e, ew, hh * 0.6, 900, 0.8), A('a'), 'left', 'middle', 0.8);
-    const sub = `CIVIL DEFENSE NETWORK // DISTRICT ${pad(ward)} // AREA ${area} // SPECIAL EMERGENCY DECLARED`;
-    T(sub, ex, hy + hh * 0.92, fC(sub, ew, hh * 0.17), A('a', 0.85), 'left', 'alphabetic');
-    if (rbw) SR(hx + hw - rbw + 1, hy + 2, rbw - 2, hh - 4, A('a'), 3);
     // the shelter grid
     bar(g.grid, 'SHELTER STATUS // GATE CONTROL', '避難所 扉制御', g.BH);
     for (const [x, y, w, h] of g.spare) {
@@ -309,7 +307,7 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
       SR(x + 4, y + 4, w - 8, h - 8, A('a', 0.35), 1.5);
     }
     // the map
-    bar(g.map, 'DISTRICT MAP // EVACUATION ROUTES', '避難経路図', g.BH);
+    bar(g.map, g.map[2] > 420 ? 'DISTRICT MAP // EVACUATION ROUTES' : 'DISTRICT MAP', '避難経路図', g.BH);
     mapStatic(g);
     // the totals
     bar(g.tot, 'EVACUATION TOTALS', '避難集計', g.BH);
@@ -402,7 +400,7 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
       X.fill();
     }
     X.restore();
-    // grid ticks and the legend under the map
+    // the legend under the map
     const [mx, my, mw, mh] = g.map,
       ly = my + mh - 13,
       f = FC(12, 700),
@@ -420,8 +418,10 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
     X.fill();
     T('SIREN 警報', x + ms + 6, ly + 1, f, A('a', 0.85), 'left', 'middle');
     x += ms + 14 + MW('SIREN 警報', f);
-    chevrons(x, ly - ms / 2, ms * 2.4, ms, A('b'), 0, 1);
-    T('ROUTE 経路', x + ms * 2.4 + 6, ly + 1, f, A('a', 0.85), 'left', 'middle');
+    if (x + ms * 2.4 + 18 + MW('ROUTE 経路', f) < mx + mw - 10) {
+      chevrons(x, ly - ms / 2, ms * 2.4, ms, A('b'), 0, 1);
+      T('ROUTE 経路', x + ms * 2.4 + 6, ly + 1, f, A('a', 0.85), 'left', 'middle');
+    }
     const sc = 'GRID 250m',
       sw = mw * 0.16;
     if (x + ms * 2.4 + 18 + MW('ROUTE 経路', f) < mx + mw - sw - MW(sc, f) - 20) {
@@ -429,32 +429,36 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
       T(sc, mx + mw - 20 - sw, ly + 1, f, A('w', 0.7), 'right', 'middle');
     }
   }
-  // the totals panel: three readouts, side by side when the panel is wide, stacked when it is tall
+  // the totals panel: four readouts (evacuated, persons, sealed, and the time since the declaration with the alert
+  // lamp), side by side when the panel is wide, stacked when it is tall
   function totRows(g) {
     const [x, y, w, h] = g.tot,
       iy = y + g.BH + 6,
       ih = h - g.BH - 12,
-      wide = w / ih > 3.2;
+      wide = w / ih > 2.2;
     if (wide)
-      return [0, 1, 2].map(i => [x + 12 + ((w - 24) / 3) * i, iy, (w - 24) / 3 - 10, ih]).map(r => ({ r, wide }));
-    return [0, 1, 2].map(i => [x + 12, iy + (ih / 3) * i, w - 24, ih / 3]).map(r => ({ r, wide }));
+      return [0, 1, 2, 3].map(i => [x + 12 + ((w - 24) / 4) * i, iy, (w - 24) / 4 - 10, ih]).map(r => ({ r, wide }));
+    return [0, 1, 2, 3].map(i => [x + 12, iy + (ih / 4) * i, w - 24, ih / 4]).map(r => ({ r, wide }));
   }
   const TL = [
     ['EVACUATED', '避難率'],
     ['PERSONS', '収容人員'],
     ['SEALED', '閉鎖'],
+    ['ELAPSED', '発令後経過'],
   ];
+  // a readout's label: top left of its cell, English over Japanese
+  const labF = (r, wide) => Math.min(r[3] * (wide ? 0.13 : 0.2), r[2] * 0.09, 22);
   function totStatic(g) {
-    totRows(g).forEach(({ r }, i) => {
+    totRows(g).forEach(({ r, wide }, i) => {
       const [x, y, w, h] = r,
-        f = Math.min(h * 0.3, w * 0.09, 22);
-      T(TL[i][0], x, y + h * 0.3, FB(f, 900), A('a'), 'left', 'middle', 0.9);
-      TS(TL[i][1], x, y + h * 0.3 + f * 1.15, FM(f * 0.8), A('a', 0.75), 0.3, 'left', 'middle');
-      if (i < 2) {
+        f = labF(r, wide);
+      T(TL[i][0], x, y + f * 1.1, FB(f, 900), A('a'), 'left', 'middle', 0.9);
+      TS(TL[i][1], x, y + f * 2.3, FM(f * 0.8), A('a', 0.75), 0.3, 'left', 'middle');
+      if (i < 3) {
         X.strokeStyle = A('a', 0.25);
         X.lineWidth = 1;
         X.beginPath();
-        if (g.tot[2] / (g.tot[3] - g.BH - 12) > 3.2) {
+        if (wide) {
           X.moveTo(x + w + 5, y + 4);
           X.lineTo(x + w + 5, y + h - 4);
         } else {
@@ -656,22 +660,28 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
   function totGeo(g) {
     return totRows(g).map(({ r, wide }, i) => {
       const [x, y, w, h] = r,
-        f = Math.min(h * 0.3, w * 0.09, 22),
-        lx = x + Math.max(MW(TL[i][0], FB(f, 900)) * 0.9, MW(TL[i][1], FM(f * 0.8))) + 14,
-        vw = x + w - lx - 4,
-        vh = wide ? h * 0.62 : h * 0.72;
+        f = labF(r, wide),
+        // the value: under the label in a wide panel or a tall cell, right of it in a flat stacked one
+        under = wide || h > w * 0.6,
+        top = under ? y + f * 3.2 : y + 4,
+        lx = under ? x : x + Math.max(MW(TL[i][0], FB(f, 900)) * 0.9, MW(TL[i][1], FM(f * 0.8))) + 14,
+        vw = (x + w - lx - 4) * (wide ? 0.88 : 1), // a wide panel's values keep clear of their neighbours
+        vh = under ? y + h - top - 6 : h - 10;
       return {
-        clr: [lx, y + 2, x + w - lx, h - 5],
+        clr: [lx, top, x + w - lx, y + h - top - 3],
         x: x + w - 4,
-        cy: wide ? y + h * 0.62 : y + h * 0.5,
+        cy: top + vh / 2,
         vw,
+        vh,
         f:
           i === 1
             ? Math.min(vh * 0.8, vw / (6 * 0.66 + 0.2))
-            : FB(
-                fit(i ? '00/00' : '100.0%', z => FB(z, 900), vw, vh, 0.86),
-                900
-              ),
+            : i === 3
+              ? Math.min(vh * 0.5, (vw - 40) / (6 * 0.66 + 2 * 0.44))
+              : FB(
+                  fit(i ? '00/00' : '100.0%', z => FB(z, 900), vw, vh, 0.86),
+                  900
+                ),
       };
     });
   }
@@ -679,6 +689,7 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
     const pct = Math.min(100, (now.p / P) * 100),
       k = done ? 'g' : 'w';
     g.tg.forEach((t, i) => {
+      if (i > 2) return;
       FR(...t.clr, '#000');
       if (t.vw < 20) return;
       if (i === 0) T(pct.toFixed(1) + '%', t.x, t.cy, t.f, A(k), 'right', 'middle', 0.86);
@@ -686,33 +697,26 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
       else T(`${pad(now.sealed)}/${pad(n)}`, t.x, t.cy, t.f, A(now.sealed === n ? 'g' : 'r'), 'right', 'middle', 0.86);
     });
   }
-  // the header's right box: the alert tag with its lamp, and the time since the declaration
-  function headBox(g, sec, lamp, done) {
-    const [hx, hy, hw, hh] = g.head,
-      rbw = Math.min(hw * 0.22, 300),
-      rx = hx + hw - rbw,
+  // the fourth readout: the alert tag with its lamp, and the time since the declaration
+  function clockCell(g, sec, lamp, done) {
+    const t = g.tg[3],
+      [cx, cy, cw, ch] = t.clr,
       tg = done ? '避難完了' : '警報発令中',
-      ty = hy + 10 + hh * 0.17;
-    FR(rx + 5, hy + 6, rbw - 10, hh - 12, '#000');
-    if (done) FR(rx + 10, hy + 10, rbw - 20, hh * 0.32, A('g'));
-    else if (lamp) FR(rx + 18, ty - hh * 0.08, hh * 0.16, hh * 0.16, A('r'));
-    TS(
-      tg,
-      rx + rbw / 2 + (done ? 0 : hh * 0.08),
-      ty,
-      fM(tg, rbw * 0.62, hh * 0.24),
-      done ? '#000' : A('r'),
-      0.5,
-      'center',
-      'middle'
-    );
-    const clk = `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
-      dh = Math.min(hh * 0.36, (rbw - 70) / 5.3);
-    T('T+', rx + 14, hy + hh * 0.52 + dh * 0.5, FB(dh * 0.6, 900), A('a'), 'left', 'middle');
-    seven(clk, rx + rbw - 14, hy + hh * 0.52, dh, A('w'), 'rgba(0,0,0,0)', 'right');
+      th = Math.min(t.vh * 0.34, 34),
+      ty = cy + th * 0.6;
+    FR(cx, cy, cw, ch, '#000');
+    if (t.vw < 20) return;
+    const tf = fM(tg, Math.max(20, cw - th - 16), th * 0.72),
+      tw = MW(tg, tf);
+    if (done) FR(t.x - tw - 12, ty - th / 2, tw + 12, th, A('g'));
+    else if (lamp) FR(t.x - tw - 8 - th * 0.75, ty - th * 0.25, th * 0.5, th * 0.5, A('r'));
+    TS(tg, t.x - 6, ty, tf, done ? '#000' : A('r'), 0.5, 'right', 'middle');
+    const clk = `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
+    T('T+', cx, cy + th * 1.3 + t.f * 0.5, FB(t.f * 0.6, 900), A('a'), 'left', 'middle');
+    seven(clk, t.x, cy + th * 1.3, t.f, A('w'), 'rgba(0,0,0,0)', 'right');
   }
-  // the status band: what it says at lt, as a key, and its drawing
-  function bandState(lt, af) {
+  // the corner: what it says at lt, as a key, and its drawing
+  function cornerState(lt, af) {
     const fin = lt >= tAll,
       hs = strag.filter(s => lt >= s.h0 && lt < s.h1);
     if (fin) return { mode: 'fin', inv: lt - tAll > 1.2 || flip(lt - tAll, 5), k: 'g' };
@@ -721,51 +725,110 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
   }
   const fitMemo = new Map(),
     fitK = (s, ff, w, h, sx, tag) => {
-      const key = `${tag}|${s}|${w}|${h}`;
+      const key = `${tag}|${s}|${w}|${h}|${fontKey()}`;
       if (!fitMemo.has(key)) fitMemo.set(key, fit(s, ff, w, h, sx));
       return fitMemo.get(key);
     };
-  function band(g, b) {
-    const [x, y, w, h] = g.band,
-      k = b.k,
-      c = b.inv ? '#000' : A(k);
-    FR(x - 2, y - 2, w + 4, h + 4, b.inv ? A(k) : '#000');
+  /* The corner: a flat colour field (amber, the held gates' colour while a gate is held, mint at the end), 避難状況
+     in giant black kanji (避難完了 at the end), the English title and the district line, and the status strip at
+     the foot, inverting on its state changes. The end swaps the field solid ↔ outline. The field is drawn into the
+     board when its state changes, the strip on its own when only the chevrons have moved. */
+  function corGeo(g, fin) {
+    const [x, y, w, h] = g.cor,
+      p = 12,
+      narrow = w < 420,
+      sh = narrow ? Math.min(h * 0.34, 230) : Math.min(h * 0.24, 70),
+      sy = y + h - p - sh,
+      big = fin ? '避難完了' : '避難状況',
+      two = g.port, // the giant kanji: one row of four in landscape, two by two in the portrait corner
+      top = y + p + 6,
+      avail = sy - top - 8,
+      ez = Math.min(avail * 0.16, 40),
+      jz = two
+        ? Math.min((w - p * 2 - 16) / 2.05, (avail - ez * 2.6) / 2.1)
+        : fitK(big, z => FM(z, 900), w - p * 2 - 20, avail - ez * 2.8, 1, 'J'),
+      sx = x + p,
+      sw = w - p * 2;
+    return { x, y, w, h, p, narrow, sh, sy, big, two, top, ez, jz, cx: x + w / 2, sx, sw };
+  }
+  function corner(g, b) {
+    const k = b.k,
+      fin = b.mode === 'fin',
+      solid = !fin || b.inv,
+      ink = solid ? '#000' : A(k),
+      { x, y, w, h, top, ez, jz, cx, two, big, p } = corGeo(g, fin),
+      en = fin ? 'ALL SHELTERS SEALED' : 'EVACUATION SHELTERS';
+    FR(x - 2, y - 2, w + 4, h + 4, '#000');
+    if (solid) FR(x, y, w, h, A(k, 0.72));
     SR(x + 1.5, y + 1.5, w - 3, h - 3, A(k), 3);
-    SR(x + 8, y + 8, w - 16, h - 16, b.inv ? '#000' : A(k), 2);
-    if (b.mode === 'fin') {
-      const e = 'ALL SHELTERS SEALED',
-        j = '避難完了',
-        fs = fitK(e, s => FB(s, 900), w * 0.62, h * 0.66, 0.84, 'B'),
-        tw = MW(e, FB(fs, 900)) * 0.84,
-        jw = w - tw - 110;
-      T(e, x + 36, y + h * 0.54, FB(fs, 900), c, 'left', 'middle', 0.84);
-      if (jw > 40) TS(j, x + 70 + tw, y + h * 0.54, fM(j, jw, h * 0.56), c, 1.5, 'left', 'middle');
-      return;
+    SR(x + 8, y + 8, w - 16, h - 16, solid ? '#000' : A(k), 1.5);
+    if (two)
+      [big.slice(0, 2), big.slice(2)].forEach((s2, i) =>
+        TI(s2, cx, top + jz * (0.52 + i * 1.04), FM(jz, 900), ink, 'center', 'middle', 1, jz * 0.02)
+      );
+    else TI(big, cx, top + jz * 0.52, FM(jz, 900), ink, 'center', 'middle', 1, jz * 0.02);
+    const ey = top + jz * (two ? 2.12 : 1.06) + ez * 0.7,
+      ef = fitK(en, s => FB(s, 900), w - p * 2 - 20, ez, 0.86, 'E');
+    TI(en, cx, ey, FB(ef, 900), ink, 'center', 'middle', 0.86);
+    const sub = `CIVIL DEFENSE // DISTRICT ${pad(ward)} // AREA ${area} // SPECIAL EMERGENCY DECLARED`,
+      sf = fitK(sub, s => FC(s, 700), w - p * 2 - 20, ez * 0.5, 1, 'S');
+    T(sub, cx, ey + ez * 0.6 + sf * 0.8, FC(sf, 700), ink, 'center', 'middle');
+    strip(g, b);
+  }
+  // the status strip: black with the field's colour, inverted (field colour, black type) on a held gate's flash.
+  // A narrow corner (portrait) stacks it: the English in lines, the Japanese under them
+  function strip(g, b) {
+    const k = b.k,
+      fin = b.mode === 'fin',
+      solid = !fin || b.inv,
+      { narrow, sh, sy, sx, sw } = corGeo(g, fin),
+      inv = (b.mode === 'held' && b.inv) || !solid,
+      tc = inv ? '#000' : A(k),
+      chev = b.mode === 'seal' || b.mode === 'evac',
+      lh = chev ? sh * (narrow ? 0.8 : 0.56) : sh;
+    let lines, mj;
+    if (fin) [lines, mj] = [['ALL GATES SEALED'], '全扉閉鎖'];
+    else if (b.mode === 'held')
+      [lines, mj] = [
+        [`GATE${b.hs.length > 1 ? 'S' : ''} No.${b.hs.map(s => pad(s.no)).join(', ')} HELD`, 'STRAGGLERS INBOUND'],
+        '扉保持',
+      ];
+    else if (b.mode === 'seal') [lines, mj] = [['SEALING SHELTER GATES'], '閉鎖作業中'];
+    else [lines, mj] = [['EVACUATION IN PROGRESS'], '避難誘導中'];
+    FR(sx, sy, sw, sh, inv ? A(k) : '#000');
+    if (narrow) {
+      const rows = [...lines, mj],
+        rh = lh / (rows.length + 0.4);
+      rows.forEach((r, i) => {
+        const ry = sy + rh * (i + 0.7);
+        if (i === rows.length - 1) TI(r, sx + sw / 2, ry, fM(r, sw * 0.8, rh * 0.8), tc, 'center', 'middle', 1, 0.8);
+        else
+          TI(
+            r,
+            sx + sw / 2,
+            ry,
+            FB(
+              fitK(r, z => FB(z, 900), sw * 0.9, rh * 0.62, 0.86, 'N' + i),
+              900
+            ),
+            tc,
+            'center',
+            'middle',
+            0.86
+          );
+      });
+    } else {
+      const m = lines.join(' // '),
+        jf = fM(mj, sw * 0.3, lh * 0.56),
+        jw = MW(mj, jf),
+        fs = fitK(m, z => FB(z, 900), sw - jw - 30, lh * 0.5, 0.86, 'B' + b.mode),
+        tw = MW(m, FB(fs, 900)) * 0.86,
+        x0 = sx + (sw - tw - jw - 14) / 2;
+      TI(m, x0, sy + lh * 0.54, FB(fs, 900), tc, 'left', 'middle', 0.86);
+      TI(mj, x0 + tw + 14, sy + lh * 0.54, jf, tc, 'left', 'middle', 1, 0.8);
     }
-    const lw = Math.min(w * 0.16, 200);
-    FR(x + 8, y + 8, lw, h - 16, A(k));
-    T('STATUS', x + 8 + lw / 2, y + h * 0.36, fB('STATUS', lw * 0.8, h * 0.24), '#000', 'center', 'middle');
-    TS('避難状況', x + 8 + lw / 2, y + h * 0.69, fM('避難状況', lw * 0.8, h * 0.24), '#000', 0.6, 'center', 'middle');
-    const px = x + lw + 30,
-      pw = w - lw - 50;
-    if (b.mode === 'held') {
-      const m = `GATE${b.hs.length > 1 ? 'S' : ''} No.${b.hs.map(s => pad(s.no)).join(', ')} HELD // STRAGGLERS INBOUND`,
-        mj = '扉保持',
-        fs = fitK(m, s => FB(s, 900), pw * 0.74, h * 0.46, 0.86, 'B'),
-        tw = MW(m, FB(fs, 900)) * 0.86;
-      T(m, px, y + h * 0.53, FB(fs, 900), c, 'left', 'middle', 0.86);
-      TS(mj, px + tw + 20, y + h * 0.53, fM(mj, pw - tw - 30, h * 0.46), c, 1, 'left', 'middle');
-      return;
-    }
-    const seal = b.mode === 'seal',
-      m = seal ? 'SEALING SHELTER GATES' : 'EVACUATION IN PROGRESS',
-      mj = seal ? '閉鎖作業中' : '避難誘導中',
-      fs = fitK(m, s => FB(s, 900), pw * 0.58, h * 0.4, 0.86, 'B'),
-      tw = MW(m, FB(fs, 900)) * 0.86;
-    T(m, px, y + h * 0.42, FB(fs, 900), A(k), 'left', 'middle', 0.86);
-    TS(mj, px + tw + 24, y + h * 0.42, fM(mj, Math.max(10, pw - tw - 40), h * 0.36), A(k), 1, 'left', 'middle');
     // the people moving: chevrons marching right on twos
-    chevrons(px, y + h * 0.64, pw, h * 0.2, A(k, 0.85), b.ch * 6, 1);
+    if (chev) chevrons(sx + 8, sy + lh, sw - 16, sh - lh - 6, A(k, 0.85), b.ch * 6, 1);
   }
 
   /* ---------- layers ---------- */
@@ -790,9 +853,9 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
 
       const c = X.canvas,
         af = Math.floor(lt * 24),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${document.fonts ? document.fonts.status : ''}`;
+        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
       /* The board holds everything that changes on the anime-frame grid or slower: the frames and the map, drawn
-         once a size; the cells, map markers, totals, clock and band, each drawn into it again only when what it
+         once a size; the cells, map markers, totals, clock and corner, each drawn into it again only when what it
          shows has changed (a cell's head count and bar on their own, the whole cell when its gate changes). */
       if (board.k !== size || board.af !== af)
         onLayer(board, () => {
@@ -834,13 +897,16 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
             sealed: sh.reduce((a, s) => a + (lt >= s.ts ? 1 : 0), 0),
           };
           dirty('tot', `${now.p}|${now.sealed}|${done}`, () => totals(g, now, done));
-          if (!g.port) {
-            const sec = clk0 + Math.floor(af / 24),
-              lamp = flip(lt, 3);
-            dirty('hd', `${sec}|${lamp}|${done}`, () => headBox(g, sec, lamp, done));
-          }
-          const b = bandState(lt, af);
-          dirty('band', `${b.mode}|${b.inv}|${b.ch}|${b.hs ? b.hs.length : 0}`, () => band(g, b));
+          const sec = clk0 + Math.floor(af / 24),
+            lamp = flip(lt, 3);
+          dirty('hd', `${sec}|${lamp}|${done}`, () => clockCell(g, sec, lamp, done));
+          const b = cornerState(lt, af),
+            bk = `${b.mode}|${b.inv}|${b.hs ? b.hs.length : 0}`;
+          dirty('cor', bk, () => {
+            corner(g, b);
+            board.ck.st = `${bk}|${b.ch}`;
+          });
+          dirty('st', `${bk}|${b.ch}`, () => strip(g, b));
           board.af = af;
           X.restore();
         });

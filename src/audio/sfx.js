@@ -1,23 +1,41 @@
 import { R, clamp, pick, ri, rr } from '../core/util.js';
 import { AU, J, ct } from './engine.js';
 import { aAD, aBQ, aCH, aGN, aNS, aOFF, aOS, aWS, smp } from './synth.js';
-import { hdd, keys, motor } from './mech.js';
+import { DM_CPS, hdd, keys, motor } from './mech.js';
 import { cueEvent } from './cues.js';
 
+// the dot-matrix printer's line in progress, so a jam can stop it
+let prnV = null;
+function prnStop(t) {
+  if (!prnV) return;
+  const v = prnV;
+  prnV = null;
+  v.g.gain.cancelScheduledValues(t);
+  v.g.gain.setTargetAtTime(0, t, 0.004);
+  v.srcs.forEach(s => {
+    try {
+      s.stop(t + 0.05);
+    } catch (e) {}
+  });
+}
 export const SFX = {
   // a tally counter advancing (rate follows the caller's value)
   blip: (f = 2200) => {
     const t = ct();
     smp(pick(AU.smp.count), t, 0.26, clamp(f / 2200, 0.7, 1.4) * J(1, 0.03), AU.desk);
   },
-  // computers working: a disk seeking, someone typing, a floppy stepping, the printer
+  // computers working: a disk seeking, someone typing, a floppy or a stepper stepping, the printer, the card
+  // punch, a tape transport
   chatter: () => {
     const t = ct(),
       r = R();
-    if (r < 0.36) hdd(t, rr(0.15, 0.5));
-    else if (r < 0.7) keys(t, ri(3, 8), 0.9);
-    else if (r < 0.86) smp(pick(AU.smp.floppy), t, 0.24, J(1, 0.03), AU.desk);
-    else smp(pick(AU.smp.printer), t, 0.2, J(1, 0.02), AU.desk);
+    if (r < 0.28) hdd(t, rr(0.15, 0.5));
+    else if (r < 0.55) keys(t, ri(3, 8), 0.9);
+    else if (r < 0.66) smp(pick(AU.smp.floppy), t, 0.24, J(1, 0.03), AU.desk);
+    else if (r < 0.76) smp(pick(AU.smp.printer), t, 0.2, J(1, 0.02), AU.desk);
+    else if (r < 0.85) smp(pick(AU.smp.stepper), t, 0.22, J(1, 0.03), AU.desk);
+    else if (r < 0.93) smp(pick(AU.smp.punch), t, 0.2, J(1, 0.02), AU.desk);
+    else smp(pick(AU.smp.tape), t, 0.22, J(1, 0.02), AU.desk);
   },
   type: () => {
     const t = ct();
@@ -224,6 +242,80 @@ export const SFX = {
   relay: () => {
     const t = ct();
     smp(R() < 0.5 ? pick(AU.smp.relay) : pick(AU.smp.relayOff), t, 0.2, J(1, 0.04), AU.desk);
+  },
+  // the newer machinery (2026-12-11), also run under the scenes' sound by machinery.js
+  servo: () => smp(pick(AU.smp.servo), ct(), 0.26, J(1, 0.04), AU.desk),
+  stepper: () => smp(pick(AU.smp.stepper), ct(), 0.24, J(1, 0.03), AU.desk),
+  hydraulic: () => smp(pick(AU.smp.hydra), ct(), 0.34, J(1, 0.03), AU.room),
+  ratchet: () => smp(pick(AU.smp.ratchet), ct(), 0.24, J(1, 0.04), AU.desk),
+  fan: () => smp(pick(AU.smp.fan), ct(), 0.2, J(1, 0.03), AU.room),
+  tape: () => smp(pick(AU.smp.tape), ct(), 0.24, J(1, 0.02), AU.desk),
+  punch: () => smp(pick(AU.smp.punch), ct(), 0.22, J(1, 0.02), AU.desk),
+  // the dot-matrix printer, driven line by line by the Teleprinter screen (mechanical only, 2026-12-11).
+  // One line: the head and carriage travel for d seconds at cps characters a second, the pins firing only over
+  // the runs of characters (runs: [[from, to], …] in seconds), panned from p0 to p1 along the rail; the carriage
+  // knocks at the end of the line
+  printLine: (d = 0.3, cps = DM_CPS, runs = null, p0 = -0.3, p1 = 0.3) => {
+    const t = ct(),
+      C = AU.C;
+    prnStop(t);
+    const out = aGN(1),
+      pan = C.createStereoPanner ? C.createStereoPanner() : null;
+    if (pan) {
+      pan.pan.setValueAtTime(clamp(p0, -1, 1), t);
+      pan.pan.linearRampToValueAtTime(clamp(p1, -1, 1), t + d);
+      out.connect(pan);
+      pan.connect(AU.desk);
+    } else out.connect(AU.desk);
+    const rate = clamp(cps / DM_CPS, 0.8, 1.25),
+      s = C.createBufferSource(),
+      g = aGN(0);
+    s.buffer = pick(AU.smp.dmRun);
+    s.playbackRate.value = rate;
+    s.connect(g);
+    g.connect(out);
+    for (const [a, b] of runs || [[0, d * 0.85]]) {
+      g.gain.setTargetAtTime(0.55, t + a, 0.0008);
+      g.gain.setTargetAtTime(0, t + b, 0.0015);
+    }
+    s.start(t, rr(0, Math.max(0, s.buffer.duration - d * rate - 0.05)));
+    s.stop(t + d + 0.05);
+    const c = C.createBufferSource(),
+      cg = aGN(0);
+    c.buffer = AU.smp.dmCarr;
+    c.loop = true;
+    c.connect(cg);
+    cg.connect(out);
+    cg.gain.setValueAtTime(0, t);
+    cg.gain.linearRampToValueAtTime(0.15, t + 0.015);
+    cg.gain.setValueAtTime(0.15, t + Math.max(0.016, d - 0.03));
+    cg.gain.linearRampToValueAtTime(0, t + d);
+    c.start(t, rr(0, 1.5));
+    c.stop(t + d + 0.05);
+    const k = C.createBufferSource(),
+      kg = aGN(0.3);
+    k.buffer = pick(AU.smp.dmStop);
+    k.playbackRate.value = J(1, 0.03);
+    k.connect(kg);
+    kg.connect(out);
+    k.start(t + Math.max(0, d - 0.03));
+    prnV = { g: out, srcs: [s, c, k] };
+  },
+  lineFeed: () => smp(pick(AU.smp.dmFeed), ct(), 0.34, J(1, 0.03), AU.desk),
+  formFeed: () => smp(pick(AU.smp.dmFF), ct(), 0.42, J(1, 0.02), AU.desk),
+  headHome: () => smp(pick(AU.smp.dmHome), ct(), 0.4, J(1, 0.02), AU.desk),
+  // a jam: the line stops where it is, the carriage stalls, the bell rings n times from dl seconds
+  printJam: (n = 2, dl = 0.45) => {
+    const t = ct();
+    prnStop(t);
+    smp(pick(AU.smp.dmStall), t, 0.45, J(1, 0.02), AU.desk);
+    for (let k = 0; k < n; k++) smp(AU.smp.dmBell, t + dl + k * 0.34, 0.18, J(1, 0.004), AU.desk);
+  },
+  // the ON LINE key: its switch, and the platen taking up the paper
+  printOnline: () => {
+    const t = ct();
+    smp(pick(AU.smp.toggle), t, 0.36, J(1.1, 0.03), AU.desk);
+    smp(pick(AU.smp.dmFeed), t + 0.06, 0.18, J(1, 0.03), AU.desk);
   },
 };
 export function sfx(k, ...a) {

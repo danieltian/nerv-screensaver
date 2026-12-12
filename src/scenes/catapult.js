@@ -1,7 +1,7 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS, fit } from '../core/type.js';
+import { FB, FC, FM, FT, MW, T, TS, fit, fontKey } from '../core/type.js';
 import { FR, L, SR, brackets, flickered, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -18,8 +18,11 @@ import { EV } from './registry.js';
    behind it (gates closing again), the speed and G readouts climbing; it locks at the surface (SURFACE, final safety
    release) and the band ends on LIFT-OFF / 発進 with the exit's coordinates. Speed, G, rail length and depths agree:
    rail = ½·a·t².
-   The network, labels and frames are drawn once into a layer keyed to size and era; the live parts are a few lines,
-   small rectangles and cached text chips. */
+   The whole board (title, gate ribbon, readouts, network) is drawn as one tilted plane (see plane()), and the status
+   band runs slanted under it and off both edges of the screen; 発進 / LIFT-OFF also cuts in as a giant plate over the
+   network, italic on top of the plane's slant. The board's fixed parts are drawn once, through the plane's map, into a
+   full-screen layer keyed to size, era and fonts; the live parts are a few lines, small rectangles and cached text
+   chips laid through the same map. */
 
 const AF = 1 / 24,
   RS = 1.25; // row spacing in lane widths, for the depth scale
@@ -36,40 +39,55 @@ const fB = (s, maxW, maxS, w = 800, sx = 1) =>
       700
     );
 
-/* An adaptive design space: 900 units on the short side, the long side following the window's shape (clamped). The
-   offset is whole device pixels, so cached chips land on the pixel grid. X.restore() after. */
-function space() {
-  const a = W / H,
-    port = a < 1,
-    dw = port ? 900 : clamp(900 * a, 1200, 1900),
-    dh = port ? clamp(900 / a, 1200, 1800) : 900,
-    s = Math.min(W / dw, H / dh),
-    k0 = X.getTransform().a || 1;
-  X.save();
-  X.translate(Math.round(((W - dw * s) / 2) * k0) / k0, Math.round(((H - dh * s) / 2) * k0) / k0);
-  X.scale(s, s);
-  return [dw, dh, port];
+/* The board's plane (2026-12-11 redesign, layout I): the whole board is one flat sheet in board units, BW wide and
+   BH tall with the status band under it, laid onto the screen tilted like warnbig's slanted plate: rolled so it
+   rises to the right, sheared so its verticals lean, and (landscape) a little foreshortened. Landscape boards are
+   1600 wide, portrait ones 900 wide and as tall as the screen wants. Returns the board and its map, an affine
+   [a, b, c, d, e, f] in CSS px, fitted so the board and band fill the screen. */
+function plane() {
+  const port = W / H < 1.1,
+    BW = port ? 900 : 1600,
+    BH = port ? clamp(BW * (H / W) * 0.86, 1150, 1750) : clamp(BW * (H / W) * 0.9, 760, 1000),
+    TH = BH + 18 + (port ? 100 : 90), // down to the band's foot
+    th = port ? 0.1 : 0.125, // roll, rad
+    sh = port ? -0.14 : -0.2, // lean
+    q = port ? 1 : 0.84, // foreshortening
+    co = Math.cos(th),
+    si = Math.sin(th),
+    // board → screen without scale or offset: shear (x += sh·y), squash (y ·= q), then roll (counter-clockwise)
+    a = co,
+    b = -si,
+    c = co * sh + si * q,
+    d = -si * sh + co * q,
+    pts = [
+      [0, 0],
+      [BW, 0],
+      [0, TH],
+      [BW, TH],
+    ].map(([x, y]) => [a * x + c * y, b * x + d * y]),
+    xs = pts.map(p => p[0]),
+    ys = pts.map(p => p[1]),
+    bw = Math.max(...xs) - Math.min(...xs),
+    bh = Math.max(...ys) - Math.min(...ys),
+    // the board's own corners may run a little off the screen; the content is inset from them
+    s = Math.min((W * (port ? 0.97 : 1.04)) / bw, (H * 0.99) / bh),
+    e = W / 2 - (s * (Math.max(...xs) + Math.min(...xs))) / 2,
+    f = H / 2 - (s * (Math.max(...ys) + Math.min(...ys))) / 2;
+  return { port, BW, BH, M: [a * s, b * s, c * s, d * s, e, f] };
 }
 
-// copies an opaque layer 1:1 onto the device pixels (its top rv, for the print-in) and blacks out the rest of the
-// canvas. The layer is drawn on black with alpha off, so this replaces the full-screen clear, and the copy takes the
-// fast path (through the design-space scale it resampled: 4 ms a frame at 1920×1080)
+// copies a full-canvas opaque layer 1:1 onto the device pixels: its top rv, for the print-in, the rest black
 function blit(lay, rv) {
-  const m = X.getTransform(),
-    ox = Math.round(m.e),
-    oy = Math.round(m.f),
-    cw = X.canvas.width,
+  const cw = X.canvas.width,
     ch = X.canvas.height,
-    lw = lay.width,
-    rh = Math.round(lay.height * rv);
+    rh = Math.round(ch * rv);
   X.save();
   X.setTransform(1, 0, 0, 1, 0, 0);
-  X.fillStyle = '#000';
-  if (ox > 0) X.fillRect(0, 0, ox, ch);
-  if (ox + lw < cw) X.fillRect(ox + lw, 0, cw - ox - lw, ch);
-  if (oy > 0) X.fillRect(0, 0, cw, oy);
-  if (oy + rh < ch) X.fillRect(0, oy + rh, cw, ch - oy - rh);
-  if (rh > 0) X.drawImage(lay, 0, 0, lw, rh, ox, oy, lw, rh);
+  if (rh > 0) X.drawImage(lay, 0, 0, cw, rh, 0, 0, cw, rh);
+  if (rh < ch) {
+    X.fillStyle = '#000';
+    X.fillRect(0, rh, cw, ch - rh);
+  }
   X.restore();
 }
 
@@ -276,41 +294,44 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
       return clamp(Gpk * Math.min(1, (tt - tLaunch) / (3 * AF)) + (hash(f * 0.71) - 0.5) * 0.3, 0, 9.9);
     };
 
-  /* ---------- layout, in design units ---------- */
-  function layout(dw, dh, port) {
-    const M = 32,
-      th = port ? 112 : 96,
-      bh = port ? 110 : 96,
-      head = [M, 22, dw - 2 * M, th],
-      band = [M, dh - 22 - bh, dw - 2 * M, bh],
-      y0 = 22 + th + 22,
-      BH = dh - 22 - bh - 22 - y0,
-      BW = dw - 2 * M;
+  /* ---------- layout, in board units ---------- */
+  /* Landscape: the title across the top, the 24 gates as a ribbon of two rows under it, then the readouts (unit and
+     clock, speed and G, the route figures) in a column at the left and the rail network filling the rest. Portrait:
+     title, the gates in four rows, the network, then the readouts in a row. The status band runs under the board and
+     on past both ends of it, off the screen. */
+  function layout(pl) {
+    const { BW, BH, port } = pl,
+      band = [0, BH + 18, BW, port ? 100 : 90];
     if (!port) {
-      const dW = Math.round(BW * 0.6),
-        px = M + dW + 26,
-        pw = BW - dW - 26;
+      const y0 = 240,
+        mh = BH - y0,
+        rw = 470;
       return {
         port,
-        head,
+        head: [0, 0, BW, 96],
+        gate: [0, 112, BW, 110],
+        gc: 12,
+        unit: [0, y0, rw, 58],
+        met: [0, y0 + 76, rw, mh - 76 - 128],
+        info: [0, y0 + mh - 112, rw, 112],
+        dia: [rw + 30, y0, BW - rw - 30, mh],
         band,
-        dia: [M, y0, dW, BH],
-        gate: [px, y0, pw, BH * 0.5],
-        met: [px, y0 + BH * 0.54, pw, BH * 0.32],
-        info: [px, y0 + BH * 0.87, pw, BH * 0.13],
       };
     }
-    const dH = Math.round(BH * 0.58),
-      py = y0 + dH + 22,
-      ph = BH - dH - 22;
+    const rh = 300,
+      y0 = 352,
+      dh = BH - y0 - rh - 22,
+      ry = y0 + dh + 22;
     return {
       port,
-      head,
+      head: [0, 0, BW, 110],
+      gate: [0, 124, BW, 210],
+      gc: 6,
+      dia: [0, y0, BW, dh],
+      met: [0, ry, BW * 0.6, rh],
+      unit: [BW * 0.64, ry, BW * 0.36, 58],
+      info: [BW * 0.64, ry + 80, BW * 0.36, rh - 80],
       band,
-      dia: [M, y0, BW, dH],
-      gate: [M, py, BW, ph * 0.42],
-      met: [M, py + ph * 0.47, BW * 0.6, ph * 0.53],
-      info: [M + BW * 0.64, py + ph * 0.47, BW * 0.36, ph * 0.53],
     };
   }
   function dgeo([x, y, w, h]) {
@@ -338,28 +359,37 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
       uy = (y2 - y1) / l;
     return [x1 + ux * gap, y1 + uy * gap, x2 - ux * gap, y2 - uy * gap];
   }
+  // the board's map onto the screen, on top of whatever transform the canvas has
+  const onPlane = M => {
+    X.save();
+    X.transform(...M);
+  };
 
-  /* ---------- the static layer ---------- */
+  /* ---------- the static layer: the whole board, drawn onto a full-screen layer through the plane's map ---------- */
   let lay = null,
     lkey = '';
-  function getLayer(dw, dh, Lo) {
-    const k = X.getTransform().a || 1,
-      key = [W, H, k.toFixed(4), E.id].join('|');
+  function getLayer(pl, Lo) {
+    const cv = X.canvas,
+      m = X.getTransform(),
+      key = [cv.width, cv.height, W, H, m.a.toFixed(4), E.id, fontKey()].join('|');
     if (key !== lkey) {
       lkey = key;
       lay = lay || document.createElement('canvas');
-      lay.width = Math.max(1, Math.ceil(dw * k));
-      lay.height = Math.max(1, Math.ceil(dh * k));
+      lay.width = cv.width;
+      lay.height = cv.height;
       const o = lay.getContext('2d', { alpha: false }),
         back = retarget(o, W, H);
       try {
         o.setTransform(1, 0, 0, 1, 0, 0);
         o.fillStyle = '#000';
         o.fillRect(0, 0, lay.width, lay.height);
-        o.setTransform(k, 0, 0, k, 0, 0);
+        o.setTransform(m);
+        onPlane(pl.M);
+        planeGrid(pl);
         title(Lo.head, 'a');
         network(Lo.dia);
-        panelStatic(Lo);
+        boardStatic(Lo);
+        X.restore();
       } finally {
         back();
       }
@@ -367,23 +397,47 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     return lay;
   }
 
+  // the plane itself, faint, out to the screen's edges round the board: a 100-unit grid with a cross at every fourth
+  // crossing, so the empty corners the tilt leaves read as more of the same sheet
+  function planeGrid({ BW, BH }) {
+    X.strokeStyle = A('a', 0.09);
+    X.lineWidth = 1;
+    X.beginPath();
+    for (let x = -2400; x <= BW + 2400; x += 100) {
+      X.moveTo(x, -1600);
+      X.lineTo(x, BH + 1600);
+    }
+    for (let y = -1600; y <= BH + 1600; y += 100) {
+      X.moveTo(-2400, y);
+      X.lineTo(BW + 2400, y);
+    }
+    X.stroke();
+    X.strokeStyle = A('a', 0.3);
+    X.lineWidth = 2;
+    X.beginPath();
+    for (let x = -2400; x <= BW + 2400; x += 400)
+      for (let y = -1600; y <= BH + 1600; y += 400) {
+        X.moveTo(x - 14, y);
+        X.lineTo(x + 14, y);
+        X.moveTo(x, y - 14);
+        X.lineTo(x, y + 14);
+      }
+    X.stroke();
+  }
+  // the title: 射出経路 knocked out of a solid block, LAUNCH ROUTE and its sub-line, hazard stripes at the far end
   function title([x, y, w, h], k) {
-    const bw = w * 0.27,
+    const bw = Math.min(w * 0.24, h * 3.4),
       j = '射出経路';
     FR(x, y, bw, h, A(k));
     TS(j, x + bw / 2, y + h * 0.54, fM(j, bw * 0.86, h * 0.68), '#000', 2, 'center', 'middle');
     const ex = x + bw + 20,
-      ew = w * 0.47,
+      sw = Math.min(w * 0.08, 120),
+      ew = w - bw - 20 - sw - 30,
       e = 'LAUNCH ROUTE';
-    T(e, ex, y + h * 0.5, fB(e, ew, h * 0.64, 900, 0.8), A(k), 'left', 'middle', 0.8);
+    T(e, ex, y + h * 0.48, fB(e, ew, h * 0.66, 900, 0.8), A(k), 'left', 'middle', 0.8);
     const sub = 'EVA CATAPULT RAIL NETWORK // ROUTE CONTROL 経路制御';
-    T(sub, ex, y + h * 0.93, fC(sub, ew, h * 0.17), A(k), 'left', 'alphabetic');
-    const tw = w - bw - ew - 44,
-      rx = x + w - tw;
-    if (tw < 60) return;
-    SR(rx, y + 2, tw - 2, h - 4, A(k), 3);
-    const tg = 'EVA-' + unit;
-    T(tg, rx + tw / 2, y + h * 0.26, fB(tg, tw * 0.8, h * 0.27, 900), A(k), 'center', 'middle');
+    T(sub, ex, y + h * 0.95, fC(sub, ew * 0.8, h * 0.17), A(k), 'left', 'alphabetic');
+    stripes(x + w - sw, y, sw, h, A(k), 14, 0);
   }
 
   function network(rect) {
@@ -506,22 +560,35 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     }
   }
 
-  function panelStatic(Lo) {
-    {
-      const [x, y, w] = Lo.gate,
-        hh = 30;
-      FR(x, y, w, hh, A('a', 0.85));
-      TS('射出ゲート', x + 10, y + hh * 0.55, FM(hh * 0.6), '#000', 0.6, 'left', 'middle');
+  // the gate ribbon's label and grid
+  function gateGeo(Lo) {
+    const [x, y, w, h] = Lo.gate,
+      lab = Lo.port ? [x, y, w, 32] : [x, y, 170, h],
+      cells = Lo.port ? [x, y + 40, w, h - 40] : [x + 182, y, w - 182, h];
+    return { lab, cells, gc: Lo.gc };
+  }
+  function boardStatic(Lo) {
+    // the gates' label: a solid block (landscape) or strip (portrait)
+    const { lab } = gateGeo(Lo),
+      [lx, ly, lw, lh] = lab;
+    FR(lx, ly, lw, lh, A('a', 0.85));
+    if (Lo.port) {
+      TS('射出ゲート', lx + 10, ly + lh * 0.55, FM(lh * 0.6), '#000', 0.6, 'left', 'middle');
       T(
         'LAUNCH GATE 01–24',
-        x + 10 + hh * 3.3,
-        y + hh * 0.56,
-        fB('LAUNCH GATE 01–24', w * 0.42, hh * 0.56, 800),
+        lx + 10 + lh * 3.3,
+        ly + lh * 0.56,
+        fB('LAUNCH GATE 01–24', lw * 0.42, lh * 0.56, 800),
         '#000',
         'left',
         'middle'
       );
+    } else {
+      TS('射出ゲート', lx + 12, ly + lh * 0.24, fM('射出ゲート', lw - 24, lh * 0.26), '#000', 0.6, 'left', 'middle');
+      T('LAUNCH GATE', lx + 12, ly + lh * 0.5, fB('LAUNCH GATE', lw - 24, lh * 0.2, 900), '#000', 'left', 'middle');
+      T('01–24', lx + 12, ly + lh * 0.7, FB(lh * 0.16, 900), '#000', 'left', 'middle');
     }
+    // speed and G: their labels over the digits
     const [x, y, w, h] = Lo.met,
       hh = h / 2,
       ls = clamp(hh * 0.2, 12, 24);
@@ -537,19 +604,28 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
       T(e, x + MW(j, FM(ls * 1.05)) + 10, yy + ls * 1.15, FB(ls * 0.8, 800), A('a'), 'left', 'middle');
       T(u, x + w, yy + ls * 1.15, FB(ls * 0.8, 800), A('a', 0.8), 'right', 'middle');
     });
+    // the unit's tag and the elapsed clock's caption
+    const [ux, uy, uw, uh] = Lo.unit,
+      tw = Math.min(uw * 0.36, 150),
+      tg = 'EVA-' + unit;
+    FR(ux, uy, tw, uh, A('a'));
+    T(tg, ux + tw / 2, uy + uh * 0.54, fB(tg, tw * 0.84, uh * 0.56, 900), '#000', 'center', 'middle');
+    T('ELAPSED', ux + tw + 14, uy + uh * 0.3, FB(uh * 0.22, 800), A('a', 0.8), 'left', 'middle');
+    TS('経過', ux + tw + 14, uy + uh * 0.72, FM(uh * 0.26), A('a', 0.8), 0.4, 'left', 'middle');
     const [ix, iy, iw] = Lo.info;
     X.strokeStyle = A('a', 0.6);
     X.lineWidth = 1.5;
     L(ix, iy, ix + iw, iy);
   }
 
-  /* ---------- cached text chips (device resolution, rebuilt when the size or era changes) ---------- */
+  /* ---------- cached text chips (rebuilt when the size, era or fonts change); drawn through the plane's map ---------- */
   const chips = new Map();
   let ckey = '',
     ck = 1;
   function chip(id, w, h, draw) {
-    const k = X.getTransform().a || 1,
-      sk = [W, H, k.toFixed(4), E.id].join('|');
+    const m = X.getTransform(),
+      k = Math.min(8, Math.max(1, Math.hypot(m.a, m.b), Math.hypot(m.c, m.d))),
+      sk = [W, H, k.toFixed(4), E.id, fontKey()].join('|');
     if (sk !== ckey) {
       chips.clear();
       ckey = sk;
@@ -574,8 +650,7 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     }
     return c;
   }
-  const put = (c, x, y) =>
-    X.drawImage(c.cv, (Math.round(x * ck) - 1) / ck, (Math.round(y * ck) - 1) / ck, c.cv.width / ck, c.cv.height / ck);
+  const put = (c, x, y) => X.drawImage(c.cv, x - 1 / ck, y - 1 / ck, c.cv.width / ck, c.cv.height / ck);
   // a seven-segment digit from the chip cache (seven segment paths a digit were the dearest small thing a frame)
   const dig = (h, on, off) => (ch, x, y) =>
     put(
@@ -782,13 +857,13 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     }
   }
 
-  function gatePanel([x, y, w, h], lt, car) {
-    // as many columns as keep a cell readable: 8, 6, 4 or 3
-    const gc = [8, 6, 4, 3].find(n => (w + 6) / n - 6 >= 96) || 3,
+  // the 24 gates, a cell each, in the ribbon; the open count on the label
+  function gatePanel(Lo, lt, car) {
+    const { lab, cells, gc } = gateGeo(Lo),
+      [x, y, w, h] = cells,
       gr = Math.ceil(24 / gc),
-      y0 = y + 38,
       cw = (w + 6) / gc - 6,
-      chh = Math.min(54, (h - 38 + 6) / gr - 6),
+      chh = (h + 6) / gr - 6,
       nO = gates.filter(g => gateState(g, lt)[0] === 'O').length;
     gates.forEach((g, i) => {
       let [s, wh] = gateState(g, lt);
@@ -816,11 +891,12 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
           0.85
         );
       });
-      put(cc, x + (i % gc) * (cw + 6), y0 + Math.floor(i / gc) * (chh + 6));
+      put(cc, x + (i % gc) * (cw + 6), y + Math.floor(i / gc) * (chh + 6));
     });
-    // open count at the header's right
-    const s = 'OPEN ' + pad(nO) + ' / 24';
-    T(s, x + w - 10, y + 16, FB(14, 900), '#000', 'right', 'middle');
+    const s = 'OPEN ' + pad(nO) + ' / 24',
+      [lx, ly, lw, lh] = lab;
+    if (Lo.port) T(s, lx + lw - 10, ly + lh * 0.55, FB(lh * 0.5, 900), '#000', 'right', 'middle');
+    else T(s, lx + 12, ly + lh * 0.88, fB('OPEN 00 / 24', lw - 24, lh * 0.15, 900), '#000', 'left', 'middle');
   }
 
   function meters([x, y, w, h], lt) {
@@ -880,7 +956,7 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
         `RAIL ${Math.round(rail)} m   T ${TL.toFixed(2)} s`,
       ],
       n = lines.length,
-      fs = Math.min((h - 10) / n / 1.3, 22),
+      fs = Math.min((h - 10) / n / 1.3, 22, fit(lines[1], FT, w, 99)),
       f = FT(fs);
     lines.forEach((l, i) => T(l, x, y + 8 + fs * 0.7 + i * fs * 1.3, f, A('a', 0.92), 'left', 'middle'));
   }
@@ -930,6 +1006,7 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
       c = inv ? '#000' : A(k),
       g = bandGeo(st, w, h);
     if (inv) FR(0, 0, w, h, A(k));
+    else FR(0, 0, w, h, '#000');
     SR(1.5, 1.5, w - 3, h - 3, A(k), 3);
     SR(8, 8, w - 16, h - 16, inv ? '#000' : A(k), 2);
     if (st === 'lift') {
@@ -959,11 +1036,22 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     if (sub) T(sub, g.rx, h * 0.55, fB(sub, g.rw, h * 0.3, 800), c, 'left', 'middle');
   }
 
+  // the status band: under the board, slanted with it, running on past both its ends and off the screen
   function band([x, y, w, h], lt) {
     const st = status(lt),
       [, , k, inv] = phase(st, lt),
       c = inv ? '#000' : A(k),
       g = bandGeo(st, w, h);
+    // the band's run beyond the board: its colour (solid when the face is), its two rules, hazard blocks
+    const run = 4000;
+    FR(x - run, y, run, h, inv ? A(k) : '#000');
+    FR(x + w, y, run, h, inv ? A(k) : '#000');
+    for (const yy of [y + 1.5, y + h - 4.5]) {
+      FR(x - run, yy, run, 3, A(k));
+      FR(x + w, yy, run, 3, A(k));
+    }
+    stripes(x - 260, y + 12, 220, h - 24, inv ? '#000' : A(k), 16, 0);
+    stripes(x + w + 40, y + 12, 220, h - 24, inv ? '#000' : A(k), 16, 0);
     put(
       chip(['band', st, !!inv, w.toFixed(0), h.toFixed(0)].join('|'), w, h, () => bandFace(st, !!inv, w, h)),
       x,
@@ -1009,6 +1097,40 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     else T('ALL CIRCUITS CLEAR // 全回路 確保', rx, y + h * 0.74, FB(h * 0.14, 800), A('g'), 'left', 'middle');
   }
 
+  // 発進 / LIFT-OFF: a giant plate over the board, italic on top of the board's own slant, swapping solid and
+  // outlined at 2.5 Hz for its first 1.2 s and then holding solid
+  function liftPlate(Lo, lt) {
+    const inv = lt - tLift > 1.2 || flip(lt - tLift, 5),
+      [dx, dy, dw, dh] = Lo.dia,
+      w = Lo.port ? dw * 0.96 : dw * 0.98,
+      h = Lo.port ? Math.min(dh * 0.4, 300) : Math.min(dh * 0.56, 320),
+      cx = dx + dw / 2,
+      cy = dy + dh * 0.5,
+      cc = chip(['lift', inv, w.toFixed(0), h.toFixed(0)].join('|'), w, h, () => {
+        const c = inv ? '#000' : A('g'),
+          j = '発進',
+          e = 'LIFT-OFF',
+          fj = Math.min(h * 0.7, fit(j, FM, w * 0.3, 999)),
+          jw = MW(j, FM(fj)),
+          fe = Math.min(
+            h * 0.56,
+            fit(e, z => FB(z, 900), w - jw - 120, 999, 0.84)
+          ),
+          ew = MW(e, FB(fe, 900)) * 0.84,
+          x0 = (w - jw - 40 - ew) / 2;
+        FR(0, 0, w, h, inv ? A('g') : '#000');
+        SR(3, 3, w - 6, h - 6, A('g'), 6);
+        SR(16, 16, w - 32, h - 32, c, 3);
+        TS(j, x0, h * 0.53, FM(fj), c, fj * 0.02, 'left', 'middle');
+        T(e, x0 + jw + 40, h * 0.55, FB(fe, 900), c, 'left', 'middle', 0.84);
+      });
+    X.save();
+    X.translate(cx, cy);
+    X.transform(1, 0, -0.24, 1, 0, 0);
+    put(cc, -w / 2, -h / 2);
+    X.restore();
+  }
+
   return flickered({
     dur,
     draw(lt) {
@@ -1025,16 +1147,17 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
       once('go', lt >= tLaunch, () => sfx('launch'));
       once('arr', lt >= tArr, () => sfx('lock'));
       once('lift', lt >= tLift, () => sfx('ok'));
-      const [dw, dh, port] = space(),
-        Lo = layout(dw, dh, port),
-        lay = getLayer(dw, dh, Lo);
+      const pl = plane(),
+        Lo = layout(pl),
+        lay = getLayer(pl, Lo);
       // the screen prints in from the top in six steps on twos
       const rv = Math.min(1, Math.floor(lt * 12) / 6);
       blit(lay, rv);
-      if (rv < 1) return X.restore();
+      if (rv < 1) return;
+      onPlane(pl.M);
       const g = dgeo(Lo.dia),
         car = lt >= tLaunch ? carAt(g, lt) : null;
-      // the title turns green at lift-off; the elapsed clock in its tag
+      // the title turns green at lift-off
       if (lt >= tLift) {
         const [hx, hy, hw, hh] = Lo.head;
         FR(hx - 2, hy - 2, hw + 4, hh + 4, '#000');
@@ -1044,30 +1167,22 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
           hy
         );
       }
+      // the elapsed clock beside the unit's tag
       {
-        const [hx, hy, hw, hh] = Lo.head,
-          tw = hw - hw * 0.27 - hw * 0.47 - 44;
-        if (tw >= 60) {
-          const f = Math.floor(lt * 24),
-            clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24);
-          const ch = Math.min(hh * 0.36, (tw * 0.86) / 4.9);
-          num7(
-            clk,
-            hx + hw - tw / 2,
-            hy + hh * 0.5,
-            ch,
-            A('w'),
-            'rgba(0,0,0,0)',
-            'center',
-            dig(ch, A('w'), 'rgba(0,0,0,0)')
-          );
-        }
+        const [ux, uy, uw, uh] = Lo.unit,
+          tw = Math.min(uw * 0.36, 150),
+          x0 = ux + tw + 14 + uh * 1.7,
+          f = Math.floor(lt * 24),
+          clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24),
+          ch = Math.min(uh * 0.78, (ux + uw - x0) / 4.4);
+        num7(clk, x0, uy + (uh - ch) / 2, ch, A('w'), 'rgba(0,0,0,0)', 'left', dig(ch, A('w'), 'rgba(0,0,0,0)'));
       }
       drawRoute(g, lt);
-      gatePanel(Lo.gate, lt, car);
+      gatePanel(Lo, lt, car);
       meters(Lo.met, lt);
       info(Lo.info, lt);
       band(Lo.band, lt);
+      if (lt >= tLift) liftPlate(Lo, lt);
       X.restore();
     },
   });

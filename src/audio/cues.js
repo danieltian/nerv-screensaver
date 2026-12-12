@@ -1,6 +1,8 @@
 import { R, pick, rr, shuffle } from '../core/util.js';
 import { state } from '../core/state.js';
 import { AU, ct } from './engine.js';
+import { machineryStart, machineryStop } from './machinery.js';
+import { musSettled } from './music.js';
 import { aGN } from './synth.js';
 
 /* ---------- sound effects cut from the sound-design videos ----------
@@ -12,8 +14,22 @@ import { aGN } from './synth.js';
    - Scenes with no shot in the videos borrow the cues of the screens most like them (KIN); the monitor wall's bed is
      a few data cues, quiet. Title, SEELE and Instrumentality stay with the music.
    - sfx(name) plays a cue of the name's category, unless the bed already holds that category (it carries the sound).
-   Without sfx/index.json (the claude.ai copy, or before extraction) every call stays on the synthesized effects. */
+   Without sfx/index.json (the claude.ai copy, or before extraction) every call stays on the synthesized effects.
+   Loading: each cue comes as Ogg Opus (a tenth of the WAV's size; tools/sfx/compress.mjs) where the browser plays
+   Opus, else as the WAV, which is also the fallback when a decode fails. The index arrives first; then the cues of
+   the scene on screen, at once and at high priority; then, once the music is in (music.js, musSettled), all the
+   others in the background, a few at a time at low priority. A scene whose cues have not arrived yet asks for them
+   and starts its bed when they come. CUE.list holds the cues that have arrived; ALL, every cue in the index. */
 export const CUE = { state: 'off', list: [], buf: new Map() };
+let ALL = [];
+const OPUS = (() => {
+    try {
+      return !!new Audio().canPlayType('audio/ogg; codecs=opus');
+    } catch (e) {
+      return false;
+    }
+  })(),
+  LANES = 4; // cues fetched at once
 
 // which sfx() names each category can stand in for
 export const CAT = {
@@ -93,6 +109,31 @@ const KIN = {
   bulkhead: ['protect', 'hexemerg'],
   turrets: ['danger', 'reserve'],
   lissajous: ['harmonics', 'brain'],
+  cityshift: ['levelwall', 'slots'],
+  weather: ['terrain', 'topo'],
+  comms: ['netmap', 'sysboot'],
+  cardio: ['syncbars', 'brain'],
+  horizon: ['terrain', 'trace'],
+  bakelite: ['levelwall', 'reserve'],
+  cable: ['battery', 'reserve'],
+  freight: ['slots', 'levelwall'],
+  jamming: ['netmap', 'trace'],
+  satlink: ['trace', 'terrain'],
+  traffic: ['topo', 'slots'],
+  grid: ['reserve', 'battery'],
+  perimeter: ['trace', 'hexemerg'],
+  spectrum: ['pattern', 'brain'],
+  chrono: ['sysboot', 'magi'],
+  airlock: ['levelwall', 'reserve'],
+  crane: ['slots', 'levelwall'],
+  vault: ['magi', 'protect'],
+  radiation: ['trace', 'topo'],
+  lifesupport: ['syncbars', 'battery'],
+  tapelib: ['dump', 'sysboot'],
+  analyzer: ['slots', 'levelwall'],
+  access: ['deleted', 'multinom'],
+  firesupp: ['schematic', 'reserve'],
+  selftest: ['net3d', 'topo'],
 };
 
 function decode(ab) {
@@ -105,7 +146,54 @@ function decode(ab) {
     }
   });
 }
-// loads sfx/index.json and every cue it lists; resolves to the number of cues ready
+// the load queue: cue entries still to fetch (todo) and being fetched (fly); `now` holds the ids wanted at once,
+// ahead of the background; `waits`, the scenes waiting on cues
+const Q = { todo: [], fly: new Set(), now: new Set(), bg: false, done: null, waits: [] },
+  pending = id => Q.fly.has(id) || Q.todo.some(c => c.id === id);
+function fetchCue(c) {
+  const pri = Q.now.has(c.id) ? 'high' : 'low',
+    get = f =>
+      fetch('sfx/' + encodeURIComponent(f), { priority: pri })
+        .then(q => (q.ok ? q.arrayBuffer() : Promise.reject(new Error(String(q.status)))))
+        .then(decode);
+  return (OPUS && c.ogg ? get(c.ogg).catch(() => get(c.file)) : get(c.file)).then(
+    b => {
+      CUE.buf.set(c.id, b);
+      CUE.list.push(c);
+    },
+    () => {}
+  );
+}
+function pump() {
+  while (Q.fly.size < LANES) {
+    let i = Q.todo.findIndex(c => Q.now.has(c.id));
+    if (i < 0 && Q.bg) i = 0;
+    if (i < 0 || !Q.todo.length) break;
+    const [c] = Q.todo.splice(i, 1);
+    Q.fly.add(c.id);
+    fetchCue(c).then(() => {
+      Q.fly.delete(c.id);
+      Q.now.delete(c.id);
+      // a scene waiting on its cues starts its bed once they have all come in (or failed)
+      Q.waits = Q.waits.filter(w => (w.ids.some(pending) ? true : (w.go(), false)));
+      pump();
+    });
+  }
+  if (!Q.fly.size && !Q.todo.length && Q.done) {
+    Q.done(CUE.list.length);
+    Q.done = null;
+  }
+}
+// fetch these cues ahead of the background, then call go
+function want(cues, go) {
+  const ids = cues.map(c => c.id).filter(pending);
+  if (!ids.length) return go();
+  for (const id of ids) Q.now.add(id);
+  Q.waits.push({ ids, go });
+  pump();
+}
+// loads sfx/index.json, then the cues as above. Resolves once every cue has arrived (the audio test awaits that;
+// the app does not), to the number of cues ready.
 export async function cueLoad(force = false) {
   if (!AU.C || (AU.test && !force) || CUE.state !== 'off') return CUE.list.length;
   CUE.state = 'loading';
@@ -113,28 +201,28 @@ export async function cueLoad(force = false) {
     const r = await fetch('sfx/index.json', { cache: 'no-cache' });
     if (!r.ok) throw new Error(String(r.status));
     const ix = await r.json(); // a host that answers a missing file with a page fails here too
-    const got = await Promise.all(
-      (ix.cues || []).map(c =>
-        fetch('sfx/' + encodeURIComponent(c.file))
-          .then(q => (q.ok ? q.arrayBuffer() : Promise.reject(new Error(String(q.status)))))
-          .then(decode)
-          .then(
-            b => [c, b],
-            () => null
-          )
-      )
-    );
-    for (const g of got)
-      if (g) {
-        CUE.buf.set(g[0].id, g[1]);
-        CUE.list.push({ ...g[0], scenes: g[0].scenes || {} });
-      }
+    ALL = (ix.cues || []).map(c => ({ ...c, scenes: c.scenes || {} }));
   } catch (e) {}
-  CUE.state = CUE.list.length ? 'ready' : 'none';
-  // the scene already on screen gets its bed as soon as the cues arrive
+  if (!ALL.length) {
+    CUE.state = 'none';
+    return 0;
+  }
+  CUE.state = 'ready';
+  Q.todo = ALL.slice();
+  const all = new Promise(r => (Q.done = r));
+  // the scene already on screen asks for its cues first, and gets its bed when they arrive
   const sc = state.scene;
   if (!AU.test && sc) cueScene(sc.type === 'ev' ? sc.id : 'dash', sc.snd);
-  return CUE.list.length;
+  // the rest once the music is in (at most 20 s from now); a test loads everything at once
+  Promise.race([
+    AU.test || force ? null : musSettled,
+    new Promise(r => setTimeout(r, AU.test || force ? 0 : 20000)),
+  ]).then(() => {
+    Q.bg = true;
+    pump();
+  });
+  pump();
+  return all;
 }
 
 const live = [];
@@ -188,16 +276,21 @@ function play(c, g, cut) {
   while (live.filter(q => !q.done).length > MAX_VOICES) stop(live.find(q => !q.done));
   return v;
 }
-// a scene's own cues: those of its variant, else any of the scene's, else those of its KIN screens
+// screens whose own cues are too few for a bed also take these screens' cues: Decryption kept only a hum once
+// its horn cue went (owner, 2026-12-11: the klaxon gone, "not the rest"), so the boot log's computer chatter joins it
+const ALSO = { cipher: ['sysboot'] };
+// a scene's own cues: those of its variant, else any of the scene's, else those of its KIN screens (from the whole
+// index, arrived or not)
 function sceneCues(id, snd) {
   const of = (sid, exact) =>
-    CUE.list.filter(c => {
+    ALL.filter(c => {
       const v = c.scenes[sid];
       return v && (!exact || v === '*' || v === snd);
     });
   let own = of(id, true);
   if (!own.length) own = of(id, false);
   if (!own.length && KIN[id]) own = [...new Set(KIN[id].flatMap(k => of(k, false)))];
+  if (ALSO[id]) own = [...new Set([...own, ...ALSO[id].flatMap(k => of(k, false))])];
   return own;
 }
 
@@ -258,27 +351,74 @@ function playBed(bed, g0, g1) {
 
 // a scene comes on: the last scene's sound is cut with the picture, and this scene's bed starts and loops until
 // the next scene comes on
+let sceneTok = null;
+// screens whose sound is their own machine only, with no cut cues and no machinery layer: the Teleprinter is a
+// dot-matrix printer (owner, 2026-12-11: "the sound should be mechanical only")
+const MECH_ONLY = new Set(['teletype']);
+let mechOnly = false;
 export function cueScene(id, snd) {
+  mechOnly = MECH_ONLY.has(id);
   if (CUE.state !== 'ready' || !AU.on || !AU.C) return false;
   stop(sceneVoice);
   sceneVoice = null;
+  machineryStop();
+  if (mechOnly) return false;
   const dash = id === 'dash',
-    pool = dash ? CUE.list.filter(c => c.cat === 'data') : sceneCues(id, snd);
+    pool = dash ? ALL.filter(c => c.cat === 'data') : sceneCues(id, snd);
   if (!pool.length) return false;
   const order = shuffle(pool.slice()).slice(0, dash ? 5 : 6),
-    bed = cueBed(order);
-  if (!bed) return false;
-  sceneVoice = dash ? playBed(bed, DASH_GAIN, DASH_GAIN) : playBed(bed, SCENE_GAIN, BED_GAIN);
-  CUE.bed = { id, cues: order.map(c => c.id), dur: bed.buf.duration, loop: bed.buf.duration - bed.a, bed };
-  return true;
+    tok = (sceneTok = {}),
+    start = () => {
+      if (sceneTok !== tok || sceneVoice || !AU.on) return; // another scene has come on meanwhile
+      const got = order.filter(c => CUE.buf.has(c.id)),
+        bed = cueBed(got);
+      if (!bed) return;
+      sceneVoice = dash ? playBed(bed, DASH_GAIN, DASH_GAIN) : playBed(bed, SCENE_GAIN, BED_GAIN);
+      CUE.bed = { id, cues: got.map(c => c.id), dur: bed.buf.duration, loop: bed.buf.duration - bed.a, bed };
+      // synthesized machinery under it, following its categories (machinery.js)
+      machineryStart(
+        got.map(c => c.cat),
+        dash ? 0.4 : 1
+      );
+    };
+  // cues that haven't arrived yet are fetched first; the bed starts when they're in. True when the bed plays or
+  // waits for its cues.
+  want(order, start);
+  return !!sceneVoice || order.some(c => pending(c.id));
 }
 const bedHas = cat => sceneVoice && !sceneVoice.done && sceneVoice.cues.some(c => c.cat === cat);
+// how often an sfx() name plays its synthesized mechanism instead of a cut cue (2026-12-11, for variety and more
+// mechanical sound): the mechanical names about half the time, the alarms and voices now and then
+const SYNTH = {
+  relay: 0.75,
+  type: 0.7,
+  chatter: 0.6,
+  tick: 0.55,
+  blip: 0.5,
+  lock: 0.5,
+  ok: 0.5,
+  launch: 0.5,
+  field: 0.45,
+  stamp: 0.4,
+  charge: 0.4,
+  down: 0.4,
+  fire: 0.3,
+  ng: 0.25,
+  klaxon: 0.25,
+  alarm: 0.2,
+  alarm3: 0.2,
+  radio: 0.2,
+  stat: 0.15,
+  bell: 0.15,
+  roar: 0.1,
+};
 // sfx(name): true when a cue played instead of the synthesized effect, or when the bed already carries it
 export function cueEvent(name) {
-  if (CUE.state !== 'ready') return false;
+  if (CUE.state !== 'ready' || mechOnly) return false;
   const cat = CAT_OF[name];
   if (!cat) return false;
   if (bedHas(cat)) return true;
+  if (!AU.test && R() < (SYNTH[name] || 0)) return false; // the synthesized mechanism this time
   const pool = CUE.list.filter(c => c.cat === cat);
   if (!pool.length) return false;
   const sh = SHAPE[name] || { g: 0.6 };

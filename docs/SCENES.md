@@ -80,6 +80,33 @@ Every full-screen scene, its file, its mood (which music track it brings up, see
 | `bulkhead` | Bulkhead control | battle | `{tv:1.2,eoe:1.5,rb:1}` | — (original) |
 | `turrets` | Weapon systems | battle | `{tv:1.3,eoe:1.3,rb:1.1}` | — (original) |
 | `lissajous` | Sync oscilloscope | plan | `{tv:1.3,eoe:1.1,rb:1.2}` | — (original) |
+| `cityshift` | City retraction | tension | `{tv:1.3,eoe:1.1,rb:1.2}` | — (original) |
+| `weather` | Atmospheric data | plan | `{tv:1.1,eoe:0.9,rb:1.2}` | — (original) |
+| `comms` | Communications | tension | `{tv:1.2,eoe:1.4,rb:1}` | — (original) |
+| `cardio` | Pilot vital signs | tension | `{tv:1.2,eoe:1.1,rb:1.1}` | — (original) |
+| `horizon` | Flight attitude | plan | `{tv:1.1,eoe:1,rb:1.3}` | — (original) |
+| `bakelite` | Containment injection | plan | `{tv:1.2,eoe:1,rb:1}` | — (original) |
+| `cable` | Umbilical cable | battle | `{tv:1.4,eoe:1.1,rb:1.2}` | — (original) |
+| `cipher` | Decryption | tension | `{tv:1.1,eoe:1.4,rb:1.1}` | — (original) |
+| `freight` | Freight elevators | plan | `{tv:1.2,eoe:1,rb:1.1}` | — (original) |
+| `teletype` | Teleprinter | plan | `{tv:1.3,eoe:1,rb:0.9}` | — (original) |
+| `jamming` | Electronic warfare | tension | `{tv:1.2,eoe:1.1,rb:1.2}` | — (original) |
+| `satlink` | Satellite uplink | plan | `{tv:1.1,eoe:1,rb:1.3}` | — (original) |
+| `traffic` | Traffic control | plan | `{tv:1.2,eoe:1.1,rb:1}` | — (original) |
+| `grid` | Power grid | tension | `{tv:1.3,eoe:1.1,rb:1.1}` | — (original) |
+| `perimeter` | Perimeter sensors | tension | `{tv:1.2,eoe:1.2,rb:1}` | — (original) |
+| `spectrum` | Spectral analysis | plan | `{tv:1.1,eoe:1,rb:1.3}` | — (original) |
+| `chrono` | Clock synchronization | plan | `{tv:1.1,eoe:1.1,rb:1.1}` | — (original) |
+| `airlock` | Airlock cycle | plan | `{tv:1.2,eoe:1,rb:1}` | — (original) |
+| `crane` | Gantry crane | plan | `{tv:1.2,eoe:1,rb:1.1}` | — (original) |
+| `vault` | Vault locks | tension | `{tv:1.2,eoe:1.3,rb:1}` | — (original) |
+| `radiation` | Radiation monitoring | tension | `{tv:1.3,eoe:1.3,rb:1}` | — (original) |
+| `lifesupport` | Life support | plan | `{tv:1.2,eoe:1.1,rb:1.1}` | — (original) |
+| `tapelib` | Tape library | plan | `{tv:1.3,eoe:1,rb:1}` | — (original) |
+| `analyzer` | Logic analyzer | plan | `{tv:1.2,eoe:1,rb:1.2}` | — (original) |
+| `access` | Access control | tension | `{tv:1.2,eoe:1.4,rb:1}` | — (original) |
+| `firesupp` | Fire suppression | battle | `{tv:1.3,eoe:1.3,rb:1}` | — (original) |
+| `selftest` | MAGI self-diagnostic | plan | `{tv:1.2,eoe:1.2,rb:1.2}` | — (original) |
 
 ## Variants, arcs and decisions
 
@@ -195,10 +222,45 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
     - **recon**: an invented posterised ground image zooming ×1 → ×4 → ×16 → ×64 in held steps onto a compound, ENHANCE resolving block by block; ends TARGET ACQUIRED.
     - **thermal** (`?v=over|lock`): a fixed infrared view of invented country in 12 flat bands with an abstract heat source approaching in steps, a hard palette cut; ends OVER RANGE or SOURCE LOCKED.
     - **lissajous** (`?v=circle|line`): an X–Y scope whose figure tangles, catches on 5:2, 2:1, 3:2, then settles to a circle or a line as the phase rings in; ends SYNC LOCKED / 同期完了.
+  - A third set of ten (2026-12-11, "generate 10 more"), each laid out for portrait too:
+    - **cityshift** (`?v=jam|clean`): a block plan of six lettered sectors of nine buildings and an elevation along one row; sector by sector the buildings release, sink into their shafts on twos and are capped by armour plates; in about 45 % one jams part-way and is forced down. Ends ALL STRUCTURES STOWED / 収容完了.
+    - **weather** (`?v=gust|calm`): a precipitation radar over an invented coast (echoes drifting a scan at a time, isobars, stations with wind barbs), six line-of-fire readouts, a ballistic-correction table and an aim reticle the correction steps across; sometimes a gust forces a recalculation. Ends CORRECTION APPLIED / 補正値確定.
+    - **comms** (`?v=secure|lost`): ten external lines with signal bars and SECURE / NOISE / CUT chips, a crossbar patch matrix rerouting cut lines, a signal monitor and an event log; ends with the lines secured or LINE CUT / 回線切断.
+    - **cipher** (`?v=clean|retry`): an intercepted ciphertext grid resolving letter by letter, a frequency analysis, three MAGI key searches racing and a candidate-key list; sometimes a wrong key forces a retry. Ends with the plaintext decoded.
+    - **cardio** (`?v=stable|hold`): ECG and respiration traces, seven-segment heart rate, SpO₂, blood pressure and temperature, a heart-rate trend; the rate climbs into TACHYCARDIA, a sedative is injected, and it settles (or is held under watch).
+    - **horizon** (`?v=release|abort`): a flight display (attitude ball, speed and altitude tapes) for a transport carrying a cargo unit on four hooks, a route to a drop zone; turbulence, then the sling release or an aborted drop.
+    - **bakelite** (`?v=leak|clean`): a cage cross-section of eight sections filled from a nozzle manifold, four stepping pumps, a resin monitor and a cure curve; liquid rises in steps, then hardens section by section; in about 40 % a section leaks, is shut and refilled. Ends SOLIDIFIED / 硬化完了.
+    - **cable** (`?v=cut|purge|reconnect`): a field map with the power cable paying out along its route, the reel, a tension chart and the connector face; the cable snags, tension goes OVER, and it is severed, purged, or severed and reconnected at a spare socket, with an internal-power clock running down.
+    - **freight** (`?v=brake|clean`): seven shafts in elevation with cars stepping between levels, a call queue and dispatch list, group totals; sometimes a car's brake trips and it resumes.
+    - **teletype** (`?v=jam|clean`): a dot-matrix printer printing a MAGI report line by line on twos onto tractor-feed paper, with job, line, column and buffer readouts; sometimes the paper jams and is cleared. Its kana and kanji are drawn at run time from a 16 px gothic face on the viewer's machine (no glyph data in the source). Its sound is the printer alone, mechanical only (owner's request): the scene drives the head, carriage, line feeds, form feed, stall and bell from its print schedule (`docs/AUDIO.md`).
+  - A fourth set of ten (2026-12-11, "your new screens are really good, let's do 10 more new ones"):
+    - **jamming** (`?v=held|lost`): the X-band spectrum and a waterfall under a sweep, then a barrage jammer burying two carriers; ECCM modes engage, the carriers hop with the jammer following, null steering and power boost go in. Ends LINK HELD / 通信確保 or LINK LOST / 回線喪失.
+    - **satlink** (`?v=clean|reacq`): a polar sky plot with two passes; the dish slews in servo steps, locks, tracks the setting satellite and hands over to the next (or loses it and walks a search spiral). Ends LINK ESTABLISHED / 回線確立.
+    - **traffic** (`?v=jam|clean`): the district's road map with signals, flow cells and three evacuation routes given green waves, then every road closed and the exits barred; sometimes an intersection jams and a detour opens. Ends ROADS CLEARED AND CLOSED / 道路閉鎖完了.
+    - **grid** (`?v=stable|blackout`): a single-line diagram of the base's supply: a surge, a line trips, sectors are shed one by one, the generator synchronises and the sectors come back; sometimes the last will not reclose. Ends GRID STABLE / 系統安定 or BLACKOUT / 停電.
+    - **perimeter** (`?v=contained|false`): the fence unrolled with beams, seismic pickups, cameras and shutters; a breach is tracked zone by zone and contained behind a shutter, or turns out a sensor fault. Ends TARGET TRACKED AND CONTAINED / 侵入者捕捉 or FALSE ALARM / 誤報.
+    - **spectrum** (`?v=identified|nomatch`): an emission spectrum averaged scan by scan, lines picked with callouts, a library search with a rival that leads then falls back. Ends IDENTIFIED / 分析完了 or NO MATCH / 該当なし.
+    - **chrono** (`?v=clean|isolate`): station clocks drifting against the master, a sync command, the stations slewing and locking one by one; sometimes one never locks and is cut off. Ends ALL CLOCKS SYNCHRONIZED / 同期完了 or STATION ISOLATED / 回線切離.
+    - **airlock** (`?v=clean|leak`): a chamber between two blast doors: seal, purge, equalise, open; sometimes the inner seal leaks and the cycle repeats. Ends CYCLE COMPLETE — DOOR OPEN / 気圧均一 扉開放.
+    - **crane** (`?v=clean|sway`): an overhead crane hoisting a crate, travelling, traversing and lowering it onto its mark, with a simulated swinging load; sometimes the swing passes the limit and the move holds until it is damped. Ends LOAD SET DOWN / 吊荷着床.
+    - **vault** (`?v=open|denied`): three keyholders' codes, each turning a lock ring into line and drawing four bolts; the seal vents and the door swings. Ends UNLOCKED / 解錠, or ACCESS DENIED / 認証拒否 with the bolts driving home.
+  - Seven more to make 100 (2026-12-11, "let's generate more to make the count an even 100"):
+    - **radiation** (`?v=normal|sealed`): a 2×3 wall: base plan with dose contours, Geiger trace and pulse train, station table, gamma spectrum naming the nuclide, decontamination ladder, anonymous badge doses. A rising count, alert, a sealed sector, decontamination. Ends LEVELS NORMAL / 線量正常 or CONTAMINATION ZONE SEALED / 汚染区域封鎖.
+    - **lifesupport** (`?v=nominal|fan`): the air loop (fans, four scrubbers, O₂ generators, humidifier) between gas readouts and the unit list; a scrubber saturates, CO₂ climbs, the standby comes in and the bed regenerates; sometimes a fan fails. Ends ATMOSPHERE NOMINAL / 環境正常 or REDUCED OCCUPANCY / 区画縮小.
+    - **tapelib** (`?v=complete|fault`): three cartridge racks, the robot accessor's lane, four drives with turning reels and the job queue; an archive restore pipelined over three volumes; sometimes a cartridge fails to load and a copy is fetched. Ends RESTORE COMPLETE / 復元完了.
+    - **analyzer** (`?v=decoded|violation`): a 16-channel timing diagram under a giant title band, protocol decode and trigger panel; armed, triggered, captured, decoded, a glitch found and zoomed. Ends CAPTURE DECODED / 解析完了 or TIMING VIOLATION / タイミング違反.
+    - **access** (`?v=secured|false`): a secure level's floor plan and its access log (badge numbers only); repeated denials, a forced door, every gate locking in a sweep. Ends LEVEL SECURED / 区画封鎖 or FALSE TRIGGER — RELEASED / 誤検知 解除.
+    - **firesupp** (`?v=extinguished|abort`): a giant discharge countdown beside the zone plan, agent banks and sequence; detection, confirmation, dampers, discharge, hold; sometimes a manual hold stops it. Ends FIRE EXTINGUISHED / 消火完了 or DISCHARGE ABORTED / 放出中止.
+    - **selftest** (`?v=nominal|offline`): MAGI self-diagnostic on one tilted plane: POST on the three units, a March C− memory test sweeping 8 banks; one bank's faulty cells are flagged, the march halts, the bank is mapped out and the test re-runs; the units finish their checks, or one fails and is taken off-line. Ends ALL SYSTEMS NOMINAL / 自己診断 完了 or <UNIT> OFFLINE // 2 OF 3 OPERATIONAL.
+  - **Layouts (2026-12-11):** every original screen keeps its information but takes one of twelve arrangements (`DECISIONS.md`, Varied compositions): side spine (turrets, recon, chrono, comms), triptych (selfdestruct, sonar, freight, lifesupport), split (lissajous, grid, cable, access), tile wall (radar, vault, radiation), overlay cards (orbit, airlock, thermal), top ribbon (seismic, jamming, cardio), L-shape (shelters, satlink, horizon, teletype), colour-field frame (plugdepth, bulkhead, crane, bakelite), perspective (catapult, perimeter, cityshift, selftest), hero readout (blast, spectrum, weather, firesupp), columns (restraint, cipher, tapelib), poster (geofront, traffic, analyzer).
   - **selfdestruct**: three MAGI cabinets work through a check-list and vote (sometimes 2–1, the dissent OVERRULED), a hazard-striped 自爆 承認 banner, then a giant countdown; in 55 % an abort code halts it short (CANCELLED), otherwise one white flash and NO SIGNAL.
 - **yashima**: the shot is seen down the scope: a burst on the crosshair that shrinks to a point as the beam leaves, with corkscrew streaks and blast rings, stepped on twos, and a starburst on a hit (owner's request; it used to be a beam from the screen's lower-left corner).
 
 `title`, `seele`, `activate`, `yashima`, `tree` and the hex-wall entries of `alert` follow the series in general: none of the 173 reference stills (`NERV\screenshots`) shows these screens. They were retimed to the anime-frame grid where they flash.
+
+## Portrait
+
+Since 2026-12-11 every scene has its own layout when the screen is taller than wide (a phone held upright), chosen at draw time with `W < H`; landscape draws exactly as before. The common moves: stack side-by-side panels (multinom's two tables, solenoid's two panels, battery's boxes over the counter, reserve, mentox, netmap's funnel), fit giant words to the width on two lines (atproject, mentox, intruder, bloodtype), give a scene a narrower window on its board (deleted, slots, syncbars), turn a plot a quarter-turn (harmonics' strands run down the screen) or a figure onto the diagonal (bodymesh), and give perspective panels their own quad (coolant, levelwall). Scenes with an adaptive design space (the newer boards) already fitted.
 
 ## Brightness
 The CRT glow brightens large flat areas about 1.5–1.8×. Several scenes therefore fill big areas at about 55–70 % of the colour sampled from the footage, so that the rendered result matches. Thin lines and text use the sampled colours.

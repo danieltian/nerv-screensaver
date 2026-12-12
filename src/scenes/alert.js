@@ -21,10 +21,15 @@ const CARD = [0, 0, 0, 0, -1, 1, 1, 1, 1, 1, 1, 1, 1, 0.7, 0.45, 0.25, 0.1, -1];
 function card(lt, word) {
   const red = CEL() ? '#c8100a' : A('r'),
     st = CARD[Math.floor(lt * 24) % 18],
-    bh = H * 0.185;
+    port = W < H,
+    // portrait: lower bands, their stripes sized from the band rather than the width, so they stay as chunky
+    // as landscape's and the V plus a stripe either side fits across
+    bh = port ? Math.min(H * 0.185, W * 0.34) : H * 0.185,
+    P = port ? bh : W * 0.18,
+    sw = port ? bh * 0.42 : W * 0.075;
   FR(0, 0, W, H, red);
-  vBand(0, bh, red, 1, W * 0.18, W * 0.075);
-  vBand(H - bh, bh, red, -1, W * 0.18, W * 0.075);
+  vBand(0, bh, red, 1, P, sw);
+  vBand(H - bh, bh, red, -1, P, sw);
   const rl = Math.max(1.5, H * 0.005);
   FR(0, bh + H * 0.02, W, rl, '#1a0000');
   FR(0, H - bh - H * 0.02 - rl, W, rl, '#1a0000');
@@ -136,8 +141,12 @@ EV('alert', { tv: 3, eoe: 2, rb: 2 }, 'battle', () => {
       FR(0, by + bh - 12, W, 2, A(k, 0.5));
       const ff = FF(v.big, 900),
         m = CJK.test(v.big),
-        sx = m ? 1 : 0.88,
-        fs = fit(v.big, ff, W * 0.86, bh * 0.56, sx);
+        sx = m ? 1 : 0.88;
+      if (W < H) {
+        portraitBand(v, k, by, bh, ff, m, sx, wordOn);
+        return;
+      }
+      const fs = fit(v.big, ff, W * 0.86, bh * 0.56, sx);
       if (wordOn) {
         if (m) TS(v.big, W / 2, by + bh * 0.5, ff(fs), A(k), fs * 0.02, 'center', 'middle', sx);
         else T(v.big, W / 2, by + bh * 0.5, ff(fs), A(k), 'center', 'middle', sx);
@@ -156,3 +165,32 @@ EV('alert', { tv: 3, eoe: 2, rb: 2 }, 'battle', () => {
     },
   };
 });
+
+/* the hex-wall alert's centre band in portrait: a word with a space breaks onto two lines (BLOOD TYPE: / BLUE)
+   and the sub line onto its Japanese and English halves, so neither has to shrink to the narrow width */
+function portraitBand(v, k, by, bh, ff, m, sx, wordOn) {
+  const sp = v.big.indexOf(' ', Math.floor(v.big.length / 2) - 2),
+    lines = m || sp < 0 ? [v.big] : [v.big.slice(0, sp), v.big.slice(sp + 1)],
+    n = lines.length,
+    fs = Math.min(...lines.map(l => fit(l, ff, W * 0.86, bh * (n > 1 ? 0.3 : 0.56), sx)));
+  if (wordOn)
+    lines.forEach((l, i) => {
+      const y = by + bh * 0.5 + (i - (n - 1) / 2) * fs * 0.9;
+      if (m) TS(l, W / 2, y, ff(fs), A(k), fs * 0.02, 'center', 'middle', sx);
+      else T(l, W / 2, y, ff(fs), A(k), 'center', 'middle', sx);
+    });
+  const s2 = Math.min(bh * 0.12, W * 0.055);
+  T(v.jp, W / 2, by + bh * 0.15, FX(v.jp, s2, 700), A(k, 0.95), 'center', 'middle');
+  const sub = v.sub.split(' / ');
+  sub.forEach((l, i) =>
+    T(
+      l,
+      W / 2,
+      by + bh * (sub.length > 1 ? 0.8 : 0.86) + i * s2 * 0.85,
+      FX(l, Math.min(s2 * 0.7, fit(l, FF(l), W * 0.9, 99)), 700),
+      A(k, 0.9),
+      'center',
+      'middle'
+    )
+  );
+}

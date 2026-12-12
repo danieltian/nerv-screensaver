@@ -1,6 +1,6 @@
 # NERV MAGI Screensaver: project context
 
-A full-screen generative screensaver that recreates the command-centre monitors of *Neon Genesis Evangelion* (1995 TV series, *End of Evangelion*, *Rebuild*) as original procedural canvas drawing. It plays one of the owner's soundtrack MP3s (*Spending Time In Preparation*, on a seamless loop) and 1990s machine-room sound effects synthesized in the browser.
+A full-screen generative screensaver that recreates the command-centre monitors of *Neon Genesis Evangelion* (1995 TV series, *End of Evangelion*, *Rebuild*) as original procedural canvas drawing. It plays two of the owner's soundtrack MP3s (*Decisive Battle* and *Spending Time In Preparation*, locked in sync and slowly crossfaded with each scene's mood) and 1990s machine-room sound effects synthesized in the browser.
 
 ## Read these first
 
@@ -24,8 +24,8 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 ## Hard rules
 
 - Draw everything in code. The reference stills and videos live outside the repo, in the `screenshots\` and `videos\` folders of the owner's reference folder; they are reference material only.
-- Public copies are published from the file lists in `tools/publish-set.mjs`. The app is `index.html`, `styles.css`, `assets/nerv-logo.png` and everything in `src/`. Never `shots/`, `docs/` or `tools/`.
-  - **GitHub Pages:** `.github/workflows/pages.yml` runs `tools/build-site.mjs --media` on every push to `main` and deploys `_site/`: the app plus `music/` (the two MP3s) and `sfx/` (owner's decision, 2026-12-10). The build fails if the MP3s or `sfx/index.json` are missing from it.
+- Public copies are published from the file lists in `tools/publish-set.mjs`. The app is `index.html`, `styles.css`, `assets/nerv-logo.png`, the tab icons (`assets/favicon.svg`, drawn in code, and the PNGs `tools/favicon.mjs` renders from it) and everything in `src/`. Never `shots/`, `docs/` or `tools/`.
+  - **GitHub Pages:** `.github/workflows/pages.yml` runs `tools/build-site.mjs --media` on every push to `main` and deploys `_site/`: the app plus `music/` (the two MP3s) and `sfx/` (owner's decision, 2026-12-10). The build fails if the MP3s or `sfx/index.json` are missing from it. Cache busting: the build puts the app's own files under `v/<content hash>/` and points `index.html` there, and an inline script in `index.html` reloads a page the browser kept from before a deploy (`version.txt`); see `tools/build-site.mjs`.
   - **claude.ai artifact:** Private, slug `2def16ae-c78c-4da7-b7b8-cf80c613046d` (https://claude.ai/artifact/6fz1RpPRRC2PY8gVw4MHor), published with `publish_files`.
   - Before republishing the artifact, run `node tools/host-test.mjs` (`--list` prints the file set).
 
@@ -36,20 +36,26 @@ A full-screen generative screensaver that recreates the command-centre monitors 
   - **Two-cel flashing** (hard toggles between two stills, `flip(t,hz)`) rather than fades.
   - Check new screens against the stills and videos in the reference folder outside the repo.
   - Where the footage shows **666** (the PROTECT screens), ours reads **696**.
+  - Original screens keep their information (main display, readouts, sequences, status, bilingual title) but vary how it is arranged from screen to screen: side spines, triptychs, split screens, tile walls, overlay cards, ribbons, L-shapes, colour-field frames, perspective, hero readouts, columns, posters. Not one template of title top-left, clock top-right, main display with satellite panels and a status band at the bottom; and not stripped down to one display either (2026-12-11).
 - **Camera:**
   - Off-angle shots are good, and steep ones are welcome: up to about 52–57° since 2026-12-10.
   - The camera is **stationary** (no pan or zoom during a shot).
   - Framing stays **wide** (most of the panel visible).
 - **CRT:** full glow; visible but not heavy colour fringing; no heavy blur at the corners.
 - **Sound:**
-  - Since 2026-12-10 the effects are the ones in the three sound-design videos (v1–v3, not v4), cut per shot into `sfx/` and played with the scene that draws that shot (`src/audio/cues.js`, `docs/AUDIO.md`).
+  - Since 2026-12-10 the effects are the ones in the three sound-design videos (v1–v3, not v4) and, since 2026-12-11, the owner's "new set" of three clips, cut per shot into `sfx/` and played with the scene that draws that shot (`src/audio/cues.js`, `docs/AUDIO.md`).
+  - Since 2026-12-11 synthesized machinery plays among them for variety and more mechanical sound: a layer under every scene's bed that follows the cut effects' profile, and part of each event (`src/audio/machinery.js`).
   - A scene's sound lasts the **whole scene**: its shots are joined and looped seamlessly until the next scene. The owner rejected sub-second snippets.
   - The synthesized set is the fallback (hosted copy, or before extraction). Its brief still stands: mechanical and 1990s (keyboards, relays, switches, counters, drives, printer, bells, buzzers, freight lift), never tonal "beep boop", modal synthesis.
 - **Launch screen:** no dialog box: the canvas draws the whole launch screen (`src/ui/standby.js`, the "console": a hazard column with the epilepsy warning, the LAUNCH plate on the hex lattice); `#boot` only holds transparent buttons over the drawn plates.
+- **Loading:** show the page as soon as possible and preload the rest behind it (2026-12-11).
+  - `index.html` shows a plain loading screen (system monospace, TV orange) from the first paint until the launch console's own fonts are in (at most 3 s). The web-font stylesheet never blocks.
+  - Effects are fetched as Ogg Opus (`tools/sfx/compress.mjs`, WAV as the fallback). Audio loads the music first (only the part that plays), then the scene on screen's cues, then the rest. See `docs/AUDIO.md`.
 - **Settings and scenes:**
   - The options button (a 設定 / OPTIONS tab on the right screen edge, near the bottom, with a frame-rate counter under it) toggles settings; the panel never auto-hides; an X in its header (since 2026-12-10) and Esc close it.
   - A click anywhere changes the scene.
   - The scene selector defaults to RANDOM; picking a scene locks the show to it.
+  - ← and → step to the previous and next scene in the selector's list, wrapping round (2026-12-11), and a toast at the bottom centre names the scene. With a scene picked, the pick moves with them; on RANDOM the show goes on at random afterwards. SPACE and N still skip to a random scene.
 
 ## Version control
 

@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { chance, hash, lerp, mkOnce, n1, pad, pick, rr, strobe } from '../core/util.js';
 import { A } from '../core/era.js';
-import { FB, FX, MW, T } from '../core/type.js';
+import { FB, FC, FX, MW, T, fit } from '../core/type.js';
 import { FR, L, mbox, ruler } from '../core/draw.js';
 import { cue } from '../audio/music.js';
 import { chatS, sfx } from '../audio/sfx.js';
@@ -82,6 +82,25 @@ function warn(lines, x, y, fs, edge, fill, txt, al = 'left') {
     yy += h + fs * 0.35;
   }
 }
+// the bottom scale, numbered every 10 ticks. Portrait sets the numbers in the condensed face, as large as their
+// spacing allows (in the wide face they had to shrink to a few pixels to stay apart)
+function xRuler(port, x, y, len, n, c, lab, fs, widest) {
+  if (!port) return ruler(x, y, len, false, n, c, lab, fs, 10);
+  ruler(x, y, len, false, n, c, null, fs, 10);
+  const z = Math.min(
+      fs * 1.2,
+      fit(widest, q => FC(q, 700), (len / n) * 10 * 0.8, 99)
+    ),
+    f = FC(z, 700);
+  for (let i = 0; i <= n; i += 10) {
+    const s = lab(i / 10);
+    if (s != null) T(s, x + (i / n) * len, y + z * 0.95, f, c, 'center', 'middle');
+  }
+}
+// the sizes mbox() and warn() will give these lines, for laying the portrait header out before drawing it
+const mbW = (lines, fs) => Math.max(...lines.map(([s, k]) => MW(s, FX(s, fs * k, 700)))) + fs * 1.1,
+  mbH = (lines, fs) => fs * (lines.reduce((a, l) => a + l[1] * 1.18, 0) + 0.55),
+  wnW = (lines, fs) => Math.max(...lines.map(([s, k]) => MW(s, FX(s, fs * k, 800)))) + fs * 1.1;
 
 EV('psycho', { tv: 2.6, eoe: 2, rb: 1 }, 'plan', () => {
   const lang = chance(0.4),
@@ -118,14 +137,20 @@ EV('psycho', { tv: 2.6, eoe: 2, rb: 1 }, 'plan', () => {
     dur: 12,
     draw(lt) {
       FR(0, 0, W, H, '#000');
-      const o = A('a'),
-        fs = Math.min(H * 0.028, W * 0.019),
-        L0 = W * 0.06,
-        R0 = W * 0.97,
-        T0 = H * 0.17,
-        B0 = H * 0.9,
+      /* portrait (W < H): sized from the width, the type came out 5–7 px tall. There it is sized for a phone held
+         upright (fs from 4 % of the width), the header boxes stack when they cannot sit side by side, the graph
+         starts under them and runs nearly to the foot, and the scale numbers shrink only as far as their spacing
+         needs. */
+      const port = W < H,
+        o = A('a'),
+        fs = port ? Math.min(H * 0.022, W * 0.04) : Math.min(H * 0.028, W * 0.019),
+        // the left margin clears the vertical scale's numbers (default branch only)
+        L0 = port ? (lang ? W * 0.04 : Math.max(W * 0.04, MW('+12', FB(fs * 0.8, 800)) + 5 + W * 0.025)) : W * 0.06,
+        R0 = port ? W * 0.95 : W * 0.97,
+        B0 = port ? H * 0.91 : H * 0.9,
         af = Math.floor(lt * 24),
         on = lt > lim;
+      let T0 = H * 0.17;
       once('c', true, () => sfx('chatter'));
       if (on)
         once('x', true, () => {
@@ -135,13 +160,28 @@ EV('psycho', { tv: 2.6, eoe: 2, rb: 1 }, 'plan', () => {
       once('d' + Math.floor(lt / 1.3), lt < lim, () => chatS('chatter'));
       if (lang) {
         // v2-S17 / v4-S40b: S.A.LANGLEY, ten LINK lines converging on ±0, a pale-yellow tangle to the right
-        const [hbw] = mbox([['PSYCHOGRAPHIC DISPLAY', 1.2]], L0, H * 0.035, fs, 'a');
-        T('Phase 4', L0 + hbw + fs, H * 0.052, FB(fs * 1.05, 800), o, 'left', 'middle');
         const who = `${pil[1]} : ${pil[0].replace(' :', '')}`;
-        T(who, L0 + hbw + fs, H * 0.052 + fs * 1.4, FB(fs * 1.3, 900), o, 'left', 'middle');
-        FR(L0, H * 0.13, R0 - L0, Math.max(3, H * 0.005), o);
+        // the orange rule under the header (portrait: Phase 4 and the pilot go under the box, not beside it)
+        let bar = H * 0.13;
+        if (port) {
+          const [, hbh] = mbox([['PSYCHOGRAPHIC DISPLAY', 1.2]], L0, H * 0.02, fs, 'a'),
+            py = H * 0.02 + hbh + fs * 0.9,
+            wf = Math.min(
+              fs * 1.3,
+              fit(who, z => FB(z, 900), R0 - L0, 99)
+            );
+          T('Phase 4', L0, py, FB(fs * 1.05, 800), o, 'left', 'middle');
+          T(who, L0, py + fs * 0.7 + wf * 0.75, FB(wf, 900), o, 'left', 'middle');
+          bar = py + fs * 0.7 + wf * 1.5 + fs * 0.4;
+          T0 = bar + H * 0.04;
+        } else {
+          const [hbw] = mbox([['PSYCHOGRAPHIC DISPLAY', 1.2]], L0, H * 0.035, fs, 'a');
+          T('Phase 4', L0 + hbw + fs, H * 0.052, FB(fs * 1.05, 800), o, 'left', 'middle');
+          T(who, L0 + hbw + fs, H * 0.052 + fs * 1.4, FB(fs * 1.3, 900), o, 'left', 'middle');
+        }
+        FR(L0, bar, R0 - L0, Math.max(3, H * 0.005), o);
         const lab = j => (j === 5 ? null : (j < 5 ? '-' : '+') + Math.abs(j - 5) * 10);
-        ruler(L0, B0, R0 - L0, false, 100, o, lab, fs * 0.75, 10);
+        xRuler(port, L0, B0, R0 - L0, 100, o, lab, fs * 0.75, '-50');
         T('±0', (L0 + R0) / 2, B0 + fs * 1.1, FB(fs * 1.2, 900), o, 'center', 'middle');
         const xa = v => lerp(L0, R0, (v + 50) / 100),
           zx = xa(0),
@@ -178,32 +218,35 @@ EV('psycho', { tv: 2.6, eoe: 2, rb: 1 }, 'plan', () => {
         }
         if (!on && linesOn) {
           const P = SC[di % 6],
+            tt = port ? bar + H * 0.02 : H * 0.15,
             cx = lerp(zx, R0, 0.5),
-            cy = (H * 0.15 + zy) / 2;
+            cy = (tt + zy) / 2;
           X.strokeStyle = '#f4edb1';
           X.lineWidth = Math.max(1.2, H / 560);
-          drawP(P, cx, cy, (R0 - zx) * 0.49, (zy - H * 0.15) * 0.49, [zx, zy]);
+          drawP(P, cx, cy, (R0 - zx) * 0.49, (zy - tt) * 0.49, [zx, zy]);
           // v4-S40b: on some drawings the upper part of the tangle is red
           if (hash(di * 2.3 + sd) < 0.2) {
             X.save();
             X.beginPath();
-            X.rect(zx, 0, W, cy - (zy - H * 0.15) * 0.15);
+            X.rect(zx, 0, W, cy - (zy - tt) * 0.15);
             X.clip();
             X.strokeStyle = '#e01848';
-            drawP(P, cx, cy, (R0 - zx) * 0.49, (zy - H * 0.15) * 0.49);
+            drawP(P, cx, cy, (R0 - zx) * 0.49, (zy - tt) * 0.49);
             X.restore();
           }
         }
         if (boxOn) {
-          const dim = on && af % 2 === 1;
-          X.globalAlpha = dim ? 0.4 : 1;
-          warn(
-            [
+          const dim = on && af % 2 === 1,
+            wl = [
               ['APPROACHING LIMITS', 1.25],
               [on ? 'DANGER' : 'DANGER!', 1.25],
-            ],
-            lerp(zx, R0, 0.12),
-            H * 0.2,
+            ];
+          X.globalAlpha = dim ? 0.4 : 1;
+          warn(
+            wl,
+            // portrait: pulled left as far as it must be to end inside the graph
+            port ? Math.min(lerp(zx, R0, 0.12), R0 - wnW(wl, fs)) : lerp(zx, R0, 0.12),
+            port ? bar + H * 0.07 : H * 0.2,
             fs,
             '#ff3060',
             'rgba(150,20,44,.55)',
@@ -215,10 +258,35 @@ EV('psycho', { tv: 2.6, eoe: 2, rb: 1 }, 'plan', () => {
       }
       // v2-S05–S06 / v4-S53: Phase 4 LINK A+ — green verticals only at +30/+60/+90, "+" crosses every 10 units
       const xv = v => lerp(L0, R0, (v + 10) / 120),
-        g = A('g', 0.8);
+        g = A('g', 0.8),
+        hl = [
+          ['PSYCHOGRAPHIC DISPLAY', 1.2],
+          ['Phase 4   LINK A+', 0.85],
+        ],
+        pl = [
+          [pil[0], 0.9],
+          [pil[1], 1.4],
+          ['DATA ANALYZED BY CASPER', 0.6],
+        ];
+      // the two header boxes; portrait stacks them (the pilot's under the title's, at the right) when the width has
+      // no room for both, and starts the graph under them
+      let hx = L0 + 6,
+        hy = H * 0.035,
+        px = R0 - 4,
+        pby = H * 0.025;
+      if (port) {
+        const hh = mbH(hl, fs),
+          ph = mbH(pl, fs),
+          side = mbW(hl, fs) + mbW(pl, fs) + fs < W * 0.92;
+        hx = W * 0.04;
+        hy = H * 0.02;
+        px = W * 0.96;
+        pby = side ? hy : hy + hh + fs * 0.5;
+        T0 = (side ? hy + Math.max(hh, ph) : pby + ph) + H * 0.03 + fs * 0.6;
+      }
       ruler(L0, T0, B0 - T0, true, 60, o, j => (j < 12 ? '+' + pad(12 - j) : null), fs * 0.8, 5);
       const lab = j => (j === 1 ? '±0' : j === 0 ? '-10' : '+' + (j - 1) * 10);
-      ruler(L0, B0, R0 - L0, false, 120, o, lab, fs * 0.75, 10);
+      xRuler(port, L0, B0, R0 - L0, 120, o, lab, fs * 0.75, '+110');
       FR(L0, B0 - 1, R0 - L0, 2.5, o);
       const rows = 7,
         ry = r => T0 + ((B0 - T0) * (r + 0.5)) / rows;
@@ -246,28 +314,8 @@ EV('psycho', { tv: 2.6, eoe: 2, rb: 1 }, 'plan', () => {
           if (k > 3) L(x - k, y + 3, x + k, y + 3);
         }
       }
-      mbox(
-        [
-          ['PSYCHOGRAPHIC DISPLAY', 1.2],
-          ['Phase 4   LINK A+', 0.85],
-        ],
-        L0 + 6,
-        H * 0.035,
-        fs,
-        'a'
-      );
-      mbox(
-        [
-          [pil[0], 0.9],
-          [pil[1], 1.4],
-          ['DATA ANALYZED BY CASPER', 0.6],
-        ],
-        R0 - 4,
-        H * 0.025,
-        fs,
-        'a',
-        'right'
-      );
+      mbox(hl, hx, hy, fs, 'a');
+      mbox(pl, px, pby, fs, 'a', 'right');
       // after `lim`: the trace still and the blank still with the warning alternate on every anime frame
       if (on && af % 2 === 1) {
         warn(

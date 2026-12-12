@@ -1,7 +1,7 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, sm, strobe } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS } from '../core/type.js';
+import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
 import { FR, L, SR, brackets, flickered, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -11,7 +11,12 @@ import { EV } from './registry.js';
    and the levels below it. A lift car steps down its route (vertical shaft → inclined rail across the cavern →
    vertical shaft) in held steps, stopping at levels whose tags flash two-cel as it reaches them; the depth readout
    counts on the anime-frame grid, and the car ends in a LOCK. Not from a reference shot: original layout in the
-   monitors' plan-screen vocabulary. The static picture is drawn once into a layer keyed to size and era. */
+   monitors' plan-screen vocabulary. The static picture is drawn once into a layer keyed to size and era.
+   Laid out as a poster (2026-12-11 redesign, layout L): the title is a flat colour band across the top third in
+   giant black type, its slim status line set into the band's foot; the band turns red on the emergency stop and
+   green on the lock, in hard two-cel swaps. Below it, in a row: the section, the depth column (seven-segment depth,
+   the car's particulars, a stepped depth gauge) and the stops list. Portrait stacks the row: the section, then
+   depth and stops side by side. */
 
 // the depth scale: section height fraction v ↔ metres. Not to scale: the armour and the cavern get the room.
 const VT = [0.1, 0.19, 0.41, 0.5, 0.83, 0.97],
@@ -79,7 +84,7 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
     ph = rr(0, 9),
     // the skyline: blocks of the city on the surface; a few lowered into the ground (dashed outline)
     city = [];
-  for (let u = 0.035; u < 0.96; ) {
+  for (let u = 0.035; u < 0.96;) {
     const w = rr(0.012, 0.034);
     if (Math.abs(u + w / 2 - 0.25) > 0.032)
       city.push([u, w, rr(0.014, 0.062) * (chance(0.15) ? 1.35 : 1), chance(0.22), chance(0.4)]);
@@ -133,32 +138,44 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
   }
   const moving = tt => legs.some(g => tt >= g.t0 && tt < g.t1);
 
+  /* the poster: the title band (bh tall), then the row below it from y0 to y1: the section (sx, sy, sw, sh), the depth
+     column (dx, dw) and the stops column (tx, tw). Portrait: the section under the band, then depth and stops side by
+     side from y0 to y1 */
   function geo() {
     const land = W / H >= 1.15;
-    if (land)
+    if (land) {
+      const y0 = H * 0.335,
+        y1 = H * 0.975;
       return {
         land,
         s: Math.min(W / 1600, H / 900),
+        bh: H * 0.3,
         sx: W * 0.025,
-        sy: H * 0.105,
-        sw: W * 0.645,
-        sh: H * 0.87,
-        px: W * 0.695,
-        py: H * 0.105,
-        pw: W * 0.28,
-        ph: H * 0.87,
+        sy: y0,
+        sw: W * 0.47,
+        sh: y1 - y0,
+        dx: W * 0.525,
+        dw: W * 0.21,
+        tx: W * 0.765,
+        tw: W * 0.21,
+        y0,
+        y1,
       };
+    }
     return {
       land,
       s: Math.min(W / 900, H / 1400),
+      bh: H * 0.2,
       sx: W * 0.04,
-      sy: H * 0.095,
+      sy: H * 0.218,
       sw: W * 0.92,
-      sh: H * 0.6,
-      px: W * 0.04,
-      py: H * 0.715,
-      pw: W * 0.92,
-      ph: H * 0.27,
+      sh: H * 0.425,
+      dx: W * 0.04,
+      dw: W * 0.43,
+      tx: W * 0.52,
+      tw: W * 0.44,
+      y0: H * 0.665,
+      y1: H * 0.985,
     };
   }
 
@@ -170,7 +187,7 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
       k = Math.hypot(m.a, m.b) || 1,
       mg = Math.max(8, g.s * 8),
       box = [Math.floor(g.sx - mg), Math.floor(g.sy - mg), Math.ceil(g.sw + mg * 2), Math.ceil(g.sh + mg * 2)],
-      key = [W, H, k.toFixed(3), E.id].join('|');
+      key = [W, H, k.toFixed(3), E.id, fontKey()].join('|');
     if (key !== lkey) {
       lkey = key;
       layer = layer || document.createElement('canvas');
@@ -493,7 +510,7 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
   function chip(key, make) {
     const m = X.getTransform(),
       k = Math.hypot(m.a, m.b) || 1,
-      sk = [W, H, k.toFixed(3), E.id].join('|');
+      sk = [W, H, k.toFixed(3), E.id, fontKey()].join('|');
     if (sk !== ckey) {
       chips.clear();
       ckey = sk;
@@ -577,101 +594,319 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
     return ['停止', 'HOLD', 'b', 0];
   }
 
-  function panel(g, lt, d, dq) {
-    const { land, s, px, py, pw, ph } = g,
-      off = A('a', 0.07);
+  // the band's field: red while the emergency stop holds (swapping with the normal field at 2 Hz), green on arrival
+  // and the lock (the lock comes in over five 5-frame cels, then holds)
+  function fieldKey(lt) {
+    // the normal field is orange; in EoE, whose orange is nearly the alarm red, it is amber
+    const n = E.id === 'eoe' ? 'b' : 'a';
+    if (estop && lt >= estop.t0 && lt < estop.t1) return flip(lt - estop.t0, 4) ? 'r' : n;
+    if (lt >= tL) return strobe(lt - tL, 24, [5, 5, 5, 5, 5]) ? 'g' : n;
+    if (lt >= tA) return 'g';
+    return n;
+  }
+  // the next stop the car is bound for (or the last one, once there)
+  const nextStop = lt => {
+    const nx = ST.findIndex((st, k) => k > a && k <= b && arr[k] > lt);
+    return nx < 0 ? b : nx;
+  };
+
+  /* the title band across the top: a flat colour field, the title in giant black type (cached pictures), the car's
+     stamp and a hazard edge at the right; the status line is a black slot along its foot */
+  function band(g, lt, d) {
+    const { land, bh } = g,
+      mx = W * (land ? 0.025 : 0.04),
+      fk = fieldKey(lt),
+      lh = H * (land ? 0.052 : 0.04),
+      ly = bh - lh - H * (land ? 0.02 : 0.012),
+      ink = '#000';
+    FR(0, 0, W, bh, A(fk, 0.86));
+    const tj = '本部 断面図',
+      te = 'HQ CROSS-SECTION',
+      ts = 'SECTION A–A′ // 縦断面';
     if (land) {
-      // depth readout
-      const rh0 = Math.min(100 * s, pw / 3.3);
+      const st = W * 0.14,
+        sx0 = W - mx - W * 0.035 - st,
+        kf = Math.min(ly * 0.78, fit(tj, FM, W * 0.44, 999)),
+        kw = MW(tj, FM(kf)),
+        ex = mx + kw + W * 0.022,
+        ew = sx0 - ex - W * 0.02,
+        ef = Math.min(
+          kf * 0.44,
+          fit(te, z => FB(z, 900), ew, 999, 0.86)
+        ),
+        cy = ly * 0.52;
+      TI(tj, mx, cy, FM(kf), ink, 'left', 'middle', 1, kf * 0.012);
+      TI(te, ex, cy - ef * 0.32, FB(ef, 900), ink, 'left', 'middle', 0.86);
+      TI(
+        ts,
+        ex,
+        cy + ef * 0.62,
+        FC(
+          Math.min(
+            ef * 0.5,
+            fit(ts, z => FC(z, 700), ew, 999)
+          ),
+          700
+        ),
+        ink,
+        'left',
+        'middle'
+      );
+      // the car's stamp: a black block with the band's colour knocked through
+      const sy0 = ly * 0.16,
+        sh0 = ly * 0.72;
+      FR(sx0, sy0, st, sh0, ink);
+      TI('昇降機', sx0 + st / 2, sy0 + sh0 * 0.32, FM(Math.min(sh0 * 0.3, st * 0.26)), A(fk), 'center', 'middle');
+      TI(
+        'CAR ' + pad(car),
+        sx0 + st / 2,
+        sy0 + sh0 * 0.72,
+        FB(Math.min(sh0 * 0.32, st * 0.2), 900),
+        A(fk),
+        'center',
+        'middle',
+        0.9
+      );
+      stripes(W - mx - W * 0.022, sy0, W * 0.022, sh0, ink, Math.max(3, W * 0.006), 0);
+    } else {
+      const kf = Math.min(H * 0.07, fit(tj, FM, W - 2 * mx, 999)),
+        ef = Math.min(
+          H * 0.026,
+          fit(te, z => FB(z, 900), W * 0.6, 999, 0.86)
+        );
+      TI(tj, mx, H * 0.046, FM(kf), ink, 'left', 'middle', 1, kf * 0.012);
+      TI(te, mx, H * 0.1, FB(ef, 900), ink, 'left', 'middle', 0.86);
+      TI(
+        ts,
+        mx,
+        H * 0.127,
+        FC(
+          Math.min(
+            ef * 0.55,
+            fit(ts, z => FC(z, 700), W * 0.6, 999)
+          ),
+          700
+        ),
+        ink,
+        'left',
+        'middle'
+      );
+      const st = W * 0.28,
+        sx0 = W - mx - st;
+      FR(sx0, H * 0.087, st, H * 0.047, ink);
+      TI(
+        'CAR ' + pad(car),
+        sx0 + st / 2,
+        H * 0.111,
+        FB(Math.min(H * 0.026, st * 0.2), 900),
+        A(fk),
+        'center',
+        'middle',
+        0.9
+      );
+    }
+    // the status line: the state tag, what the car is passing, the next stop
+    FR(mx, ly, W - 2 * mx, lh, ink);
+    const [sj, se, sk, sm2] = status(lt),
+      fs = lh * (land ? 0.56 : 0.46),
+      lim = [mx, W - mx];
+    let x = mx + lh * 0.25;
+    if (land) {
       put(
-        chip('dl|' + s.toFixed(3), () => ({
-          w: pw,
-          h: 56 * s,
+        chip('sl|' + lh.toFixed(1), () => ({
+          w: lh * 3.2,
+          h: lh,
           draw() {
-            TS('深度', 0, 34 * s, FM(36 * s), A('a'), 0.6 * s, 'left', 'middle');
-            T('DEPTH', 84 * s, 38 * s, FB(22 * s, 800), A('a'), 'left', 'middle');
+            T('状態', 0, lh * 0.36, FM(lh * 0.3), A('a', 0.85), 'left', 'middle');
+            T('STATUS', 0, lh * 0.74, FB(lh * 0.24, 800), A('a', 0.85), 'left', 'middle');
           },
         })),
-        px,
-        py
+        x,
+        ly
       );
-      const rw = readout(px, py + 62 * s, rh0, dq, A('g'), off);
-      T('m', px + rw + rh0 * 0.12, py + 62 * s + rh0, FB(rh0 * 0.4, 800), A('g'), 'left', 'alphabetic');
-      // status and what the car is passing
-      const [sj, se, sk, sm2] = status(lt);
-      tag(sj, se, px, py + 196 * s, 26 * s, sm2, sk);
-      const pz = passing(d, lt);
-      if (pz) tag(pz[0], pz[1], px, py + 246 * s, 18 * s, 0, 'a');
-      // the stops
-      X.strokeStyle = A('a', 0.6);
-      X.lineWidth = 1;
-      L(px, py + 282 * s, px + pw, py + 282 * s);
-      T('停止階 / STOPS', px, py + 300 * s, FB(15 * s, 800), A('a', 0.8), 'left', 'middle');
-      const rh = Math.min(54 * s, (ph - 470 * s) / 6);
-      ST.forEach((st, i) => {
+      x += lh * 1.9;
+    }
+    const r1 = tag(sj, se, x, ly + lh / 2, fs, sm2, sk, 'left', lim);
+    x = r1[0] + r1[2] + lh * 0.4;
+    const pz = passing(d, lt);
+    // what the car is passing, a size smaller if it would not fit in the rest of the line (its width as tag() makes it)
+    if (pz) {
+      const tw = z => MW(pz[0], FM(z, 900)) + MW(pz[1], FB(z * 0.78, 800)) + z * 0.42 * 3,
+        room = W - mx - lh * 0.25 - x,
+        z = tw(fs * 0.8) <= room ? fs * 0.8 : fs * 0.62;
+      if (tw(z) <= room) tag(pz[0], pz[1], x, ly + lh / 2, z, 0, 'a', 'left', lim);
+    }
+    if (land) {
+      const ns = nextStop(lt),
+        [m, k] = stopState(ns, lt),
+        r2 = tag(ST[ns].j, ST[ns].e, W - mx - lh * 0.25, ly + lh / 2, fs * 0.8, m, k, 'right', lim);
+      put(
+        chip('nx|' + (lt >= tA) + '|' + lh.toFixed(1), () => ({
+          w: lh * 2.6,
+          h: lh,
+          draw: () =>
+            T(
+              lt >= tA ? 'ARRIVED' : 'NEXT ▶',
+              lh * 2.5,
+              lh * 0.52,
+              FB(lh * 0.34, 800),
+              A('a', 0.85),
+              'right',
+              'middle'
+            ),
+        })),
+        r2[0] - lh * 2.7,
+        ly
+      );
+    }
+  }
+
+  // the depth column: 深度 DEPTH, the seven-segment depth, the car's particulars, a stepped gauge of the whole drop
+  function depthCol(g, lt, d, dq) {
+    const { land, dx, dw, y0, y1 } = g,
+      ch = y1 - y0,
+      off = A('a', 0.07),
+      hf = Math.min(ch * (land ? 0.062 : 0.075), dw * 0.12);
+    put(
+      chip('dl|' + hf.toFixed(1) + '|' + dw.toFixed(0), () => ({
+        w: dw,
+        h: hf * 1.6,
+        draw() {
+          TS('深度', 0, hf * 0.72, FM(hf), A('a'), hf * 0.02, 'left', 'middle');
+          T('DEPTH', MW('深度', FM(hf)) + hf * 0.35, hf * 0.78, FB(hf * 0.62, 800), A('a'), 'left', 'middle');
+          T('METRES', dw, hf * 0.78, FB(hf * 0.55, 800), A('a', 0.7), 'right', 'middle');
+          FR(0, hf * 1.5, dw, 1, A('a', 0.6));
+        },
+      })),
+      dx,
+      y0
+    );
+    const rh0 = Math.min(dw / 3.5, ch * (land ? 0.19 : 0.2)),
+      ry = y0 + hf * 1.6 + rh0 * 0.16,
+      rw = readout(dx, ry, rh0, dq, A('g'), off);
+    T('m', dx + rw + rh0 * 0.1, ry + rh0, FB(rh0 * 0.38, 800), A('g'), 'left', 'alphabetic');
+    // the car's particulars
+    const lines = [
+        `CAR ${pad(car)} // ${kind}`,
+        `LOAD ${load.toLocaleString('en-US')} kg`,
+        `ROUTE ${ST[a].e} → ${ST[b].e}`,
+        `GATE-${pad(gate)} // MAGI LINK OK`,
+      ],
+      lf = Math.min(ch * (land ? 0.04 : 0.05), fit(lines[2], FT, dw, 999)),
+      ly0 = ry + rh0 * 1.22;
+    put(
+      chip('cl|' + lf.toFixed(1) + '|' + dw.toFixed(0), () => ({
+        w: dw,
+        h: lf * 1.3 * lines.length,
+        draw: () => lines.forEach((l, i) => T(l, 0, lf * (0.65 + i * 1.3), FT(lf), A('a', 0.9), 'left', 'middle')),
+      })),
+      dx,
+      ly0
+    );
+    // the gauge: 27 blocks of 50 m lit down to the car, the route's stops ticked beside it
+    const gy0 = ly0 + lf * 1.3 * lines.length + ch * 0.04,
+      n = 27,
+      lit = Math.floor((d + 25) / 50),
+      sf = Math.min(ch * 0.035, dw * 0.075);
+    if (land) {
+      const gw = Math.max(5, dw * 0.09),
+        sp = (y1 - gy0) / n,
+        yd = dd => gy0 + (dd / 1350) * (y1 - gy0);
+      for (let i = 0; i < n; i++) FR(dx, gy0 + i * sp + 1, gw, Math.max(1, sp - 2), i < lit ? A('g') : A('a', 0.14));
+      for (let i = a; i <= b; i++) {
         const [m, k] = stopState(i, lt),
-          h = rh * 0.82;
+          y = yd(ST[i].d),
+          c = m === 2 ? A(k, 0.45) : A(k);
+        FR(dx + gw + 2, y - 0.5, gw * 0.7, 1.5, c);
         put(
-          chip(['row', i, m, k, h.toFixed(1), pw.toFixed(0)].join('|'), () => ({
-            w: pw,
-            h,
+          chip(['gl', i, m, k, sf.toFixed(1)].join('|'), () => ({
+            w: sf * 6.4,
+            h: sf * 1.3,
             draw() {
-              const c = m === 2 ? A(k, 0.4) : A(k),
-                tc = m === 1 ? '#000' : c;
-              if (m === 1) FR(0, 0, pw, h, c);
-              else SR(0.5, 0.5, pw - 1, h - 1, c, Math.max(1, s * 1.5));
-              T(pad(i + 1), 10 * s, h / 2, FB(h * 0.5, 900), tc, 'left', 'middle');
-              T(st.d ? '−' + pad(st.d, 4) : '±0000', 52 * s, h / 2, FT(h * 0.42), tc, 'left', 'middle');
-              T(st.j, 132 * s, h / 2, FM(h * 0.46, 900), tc, 'left', 'middle');
-              T(st.e, pw - 10 * s, h / 2, FB(h * 0.36, 800), tc, 'right', 'middle');
+              if (m === 1) FR(0, 0, sf * 6.4, sf * 1.3, c);
+              const tc = m === 1 ? '#000' : c;
+              T(pad(i + 1), sf * 0.3, sf * 0.68, FB(sf, 900), tc, 'left', 'middle');
+              T(ST[i].d ? '−' + pad(ST[i].d, 4) : '±0000', sf * 2.2, sf * 0.68, FT(sf * 0.95), tc, 'left', 'middle');
             },
           })),
-          px,
-          py + 322 * s + i * rh
+          dx + gw * 1.9 + 4,
+          y - sf * 0.65
         );
-      });
-      // the car
-      const cy = py + ph - 104 * s;
-      put(
-        chip('car|' + s.toFixed(3), () => ({
-          w: pw,
-          h: 96 * s,
-          draw() {
-            X.strokeStyle = A('a', 0.6);
-            X.lineWidth = 1;
-            L(0, 0, pw, 0);
-            [
-              `CAR ${pad(car)} // ${kind}`,
-              `LOAD ${load.toLocaleString('en-US')} kg`,
-              `ROUTE ${ST[a].e} → ${ST[b].e}`,
-              `GATE-${pad(gate)} // MAGI LINK OK`,
-            ].forEach((l, i) => T(l, 0, 20 * s + i * 22 * s, FT(17 * s), A('a', 0.9), 'left', 'middle'));
-            stripes(pw - 70 * s, 8 * s, 70 * s, 80 * s, A('b', 0.7), 9 * s, 0);
-          },
-        })),
-        px,
-        cy
-      );
+      }
+      // the car's marker
+      const y = yd(d);
+      X.fillStyle = A('w');
+      X.beginPath();
+      X.moveTo(dx - 3, y);
+      X.lineTo(dx - 3 - gw * 0.8, y - gw * 0.55);
+      X.lineTo(dx - 3 - gw * 0.8, y + gw * 0.55);
+      X.fill();
       return;
     }
-    // portrait: readout on the left, status and stops on the right
-    const u = Math.min(pw / 2, ph * 1.3);
-    TS('深度', px, py + u * 0.1, FM(u * 0.1), A('a'), 0.5, 'left', 'middle');
-    T('DEPTH  m', px + u * 0.23, py + u * 0.11, FB(u * 0.065, 800), A('a'), 'left', 'middle');
-    readout(px, py + u * 0.2, Math.min(u * 0.32, ph * 0.42), dq, A('g'), off);
-    const rx = px + pw * 0.55,
-      [sj, se, sk, sm2] = status(lt);
-    const lim = [px, px + pw];
-    tag(sj, se, rx, py + ph * 0.1, u * 0.075, sm2, sk, 'left', lim);
-    const nx = ST.findIndex((st, k) => k > a && k <= b && arr[k] > lt),
-      cur = nx < 0 ? b : nx;
-    T(nx < 0 ? 'ARRIVED' : 'NEXT', rx, py + ph * 0.3, FB(u * 0.05, 800), A('a', 0.8), 'left', 'middle');
-    const [m, k] = stopState(cur, lt);
-    tag(ST[cur].j, ST[cur].e, rx, py + ph * 0.44, u * 0.06, m, k, 'left', lim);
-    const pz = passing(d, lt);
-    if (pz) tag(pz[0], pz[1], rx, py + ph * 0.62, u * 0.05, 0, 'a', 'left', lim);
-    T(`CAR ${pad(car)} // ${kind}`, rx, py + ph * 0.8, FT(u * 0.05), A('a', 0.9), 'left', 'middle');
-    T(`LOAD ${load} kg`, rx, py + ph * 0.92, FT(u * 0.05), A('a', 0.9), 'left', 'middle');
+    const gh = Math.max(5, Math.min((y1 - gy0) * 0.45, ch * 0.1)),
+      gy = y1 - gh,
+      sp = dw / n,
+      xd = dd => dx + (dd / 1350) * dw;
+    for (let i = 0; i < n; i++) FR(dx + i * sp + 0.5, gy, Math.max(1, sp - 1.5), gh, i < lit ? A('g') : A('a', 0.14));
+    for (let i = a; i <= b; i++) {
+      const [m, k] = stopState(i, lt),
+        x = xd(ST[i].d);
+      FR(x - 0.5, gy - gh * 0.45, 1.5, gh * 0.4, m === 2 ? A(k, 0.45) : A(k));
+    }
+    const x = xd(d);
+    X.fillStyle = A('w');
+    X.beginPath();
+    X.moveTo(x, gy - 2);
+    X.lineTo(x - gh * 0.4, gy - 2 - gh * 0.55);
+    X.lineTo(x + gh * 0.4, gy - 2 - gh * 0.55);
+    X.fill();
+  }
+
+  // the stops: one block a stop, the next one flashing as the car nears it, each lit as the car holds there
+  function stopsCol(g, lt) {
+    const { land, tx, tw, y0, y1 } = g,
+      ch = y1 - y0,
+      hf = Math.min(ch * (land ? 0.05 : 0.065), tw * 0.09);
+    put(
+      chip('sh|' + hf.toFixed(1) + '|' + tw.toFixed(0), () => ({
+        w: tw,
+        h: hf * 1.6,
+        draw() {
+          TS('停止階', 0, hf * 0.72, FM(hf), A('a'), hf * 0.02, 'left', 'middle');
+          T('STOPS', MW('停止階', FM(hf)) + hf * 0.35, hf * 0.78, FB(hf * 0.62, 800), A('a'), 'left', 'middle');
+          T(`ROUTE ${pad(a + 1)} → ${pad(b + 1)}`, tw, hf * 0.78, FB(hf * 0.55, 800), A('a', 0.7), 'right', 'middle');
+          FR(0, hf * 1.5, tw, 1, A('a', 0.6));
+        },
+      })),
+      tx,
+      y0
+    );
+    const top = y0 + hf * 1.9,
+      rh = (y1 - top) / ST.length,
+      h = rh * 0.86;
+    ST.forEach((st, i) => {
+      const [m, k] = stopState(i, lt);
+      put(
+        chip(['row', i, m, k, h.toFixed(1), tw.toFixed(0)].join('|'), () => ({
+          w: tw,
+          h,
+          draw() {
+            const c = m === 2 ? A(k, 0.4) : A(k),
+              tc = m === 1 ? '#000' : c,
+              nf = FB(h * 0.56, 900),
+              x1 = h * 0.16 + MW('00', nf) + h * 0.24;
+            if (m === 1) FR(0, 0, tw, h, c);
+            else SR(0.5, 0.5, tw - 1, h - 1, c, Math.max(1, h * 0.035));
+            T(pad(i + 1), h * 0.16, h * 0.54, nf, tc, 'left', 'middle');
+            T(st.j, x1, h * 0.33, FM(h * 0.31, 900), tc, 'left', 'middle');
+            T(st.d ? '−' + pad(st.d, 4) : '±0000', tw - h * 0.14, h * 0.33, FT(h * 0.28), tc, 'right', 'middle');
+            T(st.e, x1, h * 0.73, FB(h * 0.25, 800), tc, 'left', 'middle');
+          },
+        })),
+        tx,
+        top + i * rh
+      );
+    });
   }
   // seven-segment depth: a minus bar and four digits
   function readout(x, y, h, d, on, off) {
@@ -718,34 +953,8 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
       const rv = Math.min(1, (Math.floor(lt * 12) + 1) / 6);
       if (rv >= 1) X.drawImage(lay, lb[0], lb[1], lb[2], lb[3]);
       else if (lt >= 2 / 24) X.drawImage(lay, 0, 0, lay.width, lay.height * rv, lb[0], lb[1], lb[2], lb[3] * rv);
-      // header
-      if (lt >= 2 / 24) {
-        const hh = sy;
-        put(
-          chip('hdr|' + land, () => {
-            // the title and its two English lines, together no wider than the screen allows
-            const tw = z =>
-                MW('本部 断面図', FM(z)) +
-                z * 0.4 +
-                Math.max(MW('HQ CROSS-SECTION', FB(z * 0.36, 800)), MW('SECTION A–A′ // 縦断面', FC(z * 0.3, 700))),
-              hf = Math.min(hh * 0.55, (100 * W * (land ? 0.5 : 0.9)) / tw(100)),
-              hx = MW('本部 断面図', FM(hf)) + hf * 0.4;
-            return {
-              w: hx + Math.max(MW('HQ CROSS-SECTION', FB(hf * 0.36, 800)), MW('SECTION A–A′ // 縦断面', FC(hf * 0.3, 700))) + 4,
-              h: hh,
-              draw() {
-                TS('本部 断面図', 0, hh * 0.5, FM(hf), A('a'), hf * 0.02, 'left', 'middle');
-                T('HQ CROSS-SECTION', hx, hh * 0.38, FB(hf * 0.36, 800), A('a'), 'left', 'middle');
-                T('SECTION A–A′ // 縦断面', hx, hh * 0.68, FC(hf * 0.3, 700), A('a', 0.8), 'left', 'middle');
-              },
-            };
-          }),
-          sx,
-          0
-        );
-        if (land)
-          tag('昇降機', `CAR ${pad(car)}`, W - W * 0.025, hh * 0.52, Math.min(hh * 0.3, 24 * s), 0, 'a', 'right');
-      }
+      // the title band, with the status line in its foot
+      if (lt >= 2 / 24) band(g, lt, d);
       if (lt < 0.5) return;
       // the route: ahead dashed, behind lit
       const va = ST[a].v,
@@ -808,8 +1017,11 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
       else if (lock)
         tag('', 'LOCK', cx + cw, cy - ch * 1.5, fs * 1.15, strobe(lt - tL, 24, [3, 3, 3, 3, 3]) ? 1 : 0, 'g', 'left');
       else tag('', 'CAR ' + pad(car), tx, ty, fs * 0.9, 0, 'w', ta);
-      // the panel
-      if (lt >= 0.25) panel(g, lt, d, dq);
+      // the depth and stops columns
+      if (lt >= 0.25) {
+        depthCol(g, lt, d, dq);
+        stopsCol(g, lt);
+      }
       // sounds
       once('go', lt >= legs[0].t0, () => sfx('launch'));
       for (let i = a + 1; i < b; i++) once('st' + i, lt >= arr[i], () => sfx('relay'));

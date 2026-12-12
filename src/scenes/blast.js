@@ -1,7 +1,24 @@
 import { H, W, X, retarget } from '../core/canvas.js';
-import { TAU, chance, clamp, fbm, flip, hash, mkOnce, n1, n2, pad, pick, quant, ri, rr, strobe } from '../core/util.js';
-import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS, fit } from '../core/type.js';
+import {
+  TAU,
+  clamp,
+  fbm,
+  flip,
+  hash,
+  lerp,
+  mkOnce,
+  n1,
+  n2,
+  pad,
+  pick,
+  quant,
+  ri,
+  rr,
+  strobe,
+  chance,
+} from '../core/util.js';
+import { A, CEL, E } from '../core/era.js';
+import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
 import { FR, L, SR, flickered, lbox, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -9,14 +26,21 @@ import { EV } from './registry.js';
 /* Blast radius (被害予測). Not in the reference videos: an original screen in the monitors' vocabulary, an estimate
    of what an N² weapon would do to the ground around ground zero. An invented hilly relief map (flat cel height
    bands, contours, a river, roads, settlements, spot heights; not Tokyo-3) under a km grid centred on ground zero.
-   The arc: the ground-zero marker drops in; the yield readout rolls and settles on a first estimate; the damage
-   rings step out one after another on twos (TOTAL, SEVERE, MODERATE, LIGHT, then the dashed thermal radius), each
-   labelled with its radius as it lands, and the evacuation zone's hatching comes in a quadrant at a time; then the
-   yield is revised upward and every ring jumps out to its new radius (two-cel flicker between old and new). After
-   that a shock front sweeps out from ground zero on twos, again and again, with its radius, arrival time and Mach
-   number, and the EVACUATE / 総員退避 plate swaps outlined ↔ filled at 2 a second (on 8 anime frames, off 4),
-   under the photosensitive limit. The countdown to detonation runs the whole time and never reaches zero.
-   The map is drawn once per size into an offscreen canvas; rings, labels and readouts are drawn each frame. */
+   Layout (2026-12-11 redesign, "hero readout"): the estimated yield is the picture, a giant black number on a red
+   field (danger's crimson in the cel eras, the era red in Rebuild) filling the top left; the damage map sits smaller
+   beside it, under the title and the countdown to detonation; the zone table (with a radius bar per zone) runs under
+   the yield, the shock-front readouts under the map, and the status is a rubber-stamp box on the red field.
+   The arc: the ground-zero marker drops in; the yield rolls and settles on a first estimate (PRELIMINARY); the
+   damage rings step out one after another on twos (TOTAL, SEVERE, MODERATE, LIGHT, then the dashed thermal
+   radius), each labelled with its radius as it lands, and the evacuation zone's hatching comes in a quadrant at a
+   time; then the yield is revised upward: one inverse cel of the yield field (2 anime frames), and the number and
+   every ring are pushed out to the new estimate in four hard steps, the first estimate's rings left as thin dashed
+   ghosts. After that a shock front sweeps out from ground zero on twos, again and again, with its radius, arrival
+   time and Mach number, and 総員退避 / EVACUATE takes over the red field, swapping solid ↔ thin outline at 2 a
+   second (solid 8 anime frames, outline 4), under the photosensitive limit; the stamp stamps each new state in with
+   three hard flashes. The countdown to detonation runs the whole time and never reaches zero.
+   The field, map, frames and fixed labels are drawn once per size into an offscreen layer; rings, labels and
+   readouts are drawn each frame, the giant words as cached pictures. */
 const DUR = 13,
   T_GZ = 0.35, // ground zero marker drops in
   T_Y = 0.7, // yield readout starts rolling
@@ -24,10 +48,11 @@ const DUR = 13,
   RING_DT = 0.6, // between rings
   GROW = 0.5, // a ring's growth, on twos
   T_REV = 6.2, // yield revised
+  REV_STEP = 3 / 24, // the revision pushes the rings out in four steps, 3 anime frames apart
   T_SHOCK = 7, // shock-front sweeps start
   SWEEP = 1.9,
   SWEEP_GAP = 0.7,
-  T_EVAC = 7.4; // EVACUATE plate
+  T_EVAC = 7.4; // EVACUATE takes the yield field
 
 // the zones: name, Japanese, overpressure, radius coefficient (km per Mt^⅓), colour key
 const ZONES = [
@@ -42,6 +67,73 @@ const WEAPONS = [
   ['N²弾頭', 'N² WARHEAD'],
   ['N²地雷', 'N² GROUND MINE'],
 ];
+// the stages the stamp shows: Japanese, English, from
+const STAGES = [
+  ['待機', 'STANDBY', 0],
+  ['計算中', 'COMPUTING', T_R0],
+  ['再計算', 'ESTIMATE REVISED', T_REV],
+  ['避難命令', 'EVACUATION ORDER', T_EVAC],
+];
+const INK = '#000';
+// the red of the yield field (filled at ~65 % in the cel eras: the CRT glow brightens big flat areas), and the red
+// type inside black chips on it
+const fieldC = edge => (CEL() ? (edge ? '#76000b' : '#a60016') : A('r', edge ? 0.5 : 0.72)),
+  hot = () => (CEL() ? '#ff2a36' : A('r'));
+
+/* TO: a line of text as a thin outline only (no fill), drawn once into a cached picture and placed on whole device
+   pixels, like TI. Outlined text is never cached by the browser, and the giant words are on screen for seconds. */
+const TOC = new Map();
+function TO(s, x, y, f, c, lw, al = 'left', bl = 'alphabetic', sx = 1) {
+  const m = X.getTransform(),
+    paint = g => {
+      g.font = f;
+      g.textAlign = al;
+      g.textBaseline = bl;
+      g.lineJoin = 'round';
+      g.lineWidth = lw;
+      g.strokeStyle = c;
+      g.strokeText(s, 0, 0);
+    },
+    direct = () => {
+      X.save();
+      X.translate(x, y);
+      X.scale(sx, 1);
+      paint(X);
+      X.restore();
+    };
+  if (m.b || m.c || m.a <= 0 || m.d <= 0 || !s) return direct();
+  const key = [s, f, c, lw, sx, m.a.toFixed(4), m.d.toFixed(4), al, bl, fontKey()].join('|');
+  let e = TOC.get(key);
+  if (!e) {
+    X.font = f;
+    X.textAlign = al;
+    X.textBaseline = bl;
+    const mt = X.measureText(s),
+      p = lw + 2,
+      l = mt.actualBoundingBoxLeft * sx + p,
+      w = l + mt.actualBoundingBoxRight * sx + p,
+      t = mt.actualBoundingBoxAscent + p,
+      h = t + mt.actualBoundingBoxDescent + p,
+      cw = Math.ceil(w * m.a),
+      ch = Math.ceil(h * m.d);
+    if (cw < 1 || ch < 1 || cw > 4096 || ch > 4096) return direct();
+    const cv = document.createElement('canvas');
+    cv.width = cw;
+    cv.height = ch;
+    const g = cv.getContext('2d');
+    g.setTransform(m.a, 0, 0, m.d, 0, 0);
+    g.translate(l, t);
+    g.scale(sx, 1);
+    paint(g);
+    e = { cv, ox: l * m.a, oy: t * m.d };
+    TOC.set(key, e);
+    if (TOC.size > 12) TOC.delete(TOC.keys().next().value);
+  }
+  X.save();
+  X.setTransform(1, 0, 0, 1, 0, 0);
+  X.drawImage(e.cv, Math.round(m.a * x + m.e - e.ox), Math.round(m.d * y + m.f - e.oy));
+  X.restore();
+}
 
 EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
   const once = mkOnce(),
@@ -70,7 +162,10 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
       return p;
     },
     river = { pts: walk(rr(0.15, 0.85), 0.022, rr(-0.35, 0.35)), vert: chance(0.5) },
-    roads = Array.from({ length: ri(2, 3) }, () => ({ pts: walk(rr(0.1, 0.9), 0.012, rr(-0.5, 0.5)), vert: chance(0.5) })),
+    roads = Array.from({ length: ri(2, 3) }, () => ({
+      pts: walk(rr(0.1, 0.9), 0.012, rr(-0.5, 0.5)),
+      vert: chance(0.5),
+    })),
     towns = Array.from({ length: ri(3, 5) }, (_, i) => ({
       x: rr(0.12, 0.88),
       y: rr(0.15, 0.85),
@@ -82,74 +177,77 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
   const rad = (k, Y) => ZONES[k][3] * Math.cbrt(Y),
     thermal = Y => 2.9 * Y ** 0.4,
     evac = Y => rad(3, Y) * 1.3,
-    fireball = Y => 0.62 * Y ** 0.4;
+    fireball = Y => 0.62 * Y ** 0.4,
+    // zone row k's radius (0..3 zones, 4 thermal, 5 evacuation)
+    zr = (k, Y) => (k < 4 ? rad(k, Y) : k === 4 ? thermal(Y) : evac(Y));
 
   /* ---------- layout ---------- */
+  // landscape: the yield field top left with the zone table under it; the title block, the map and the shock front
+  // down the right. Portrait: title, yield, map, zone table and shock front stacked.
   function geo() {
     const land = W >= H * 1.15,
       s = (land ? Math.min(W, H * 1.6) : Math.min(W * 1.45, H)) / 100,
       m = s * 1.6,
-      hh = s * 7.4,
-      top = m + hh,
+      top = m,
       bot = H - m - s * 2.6;
-    let Mp, Cp;
+    let Hr, Tb, Tt, Mp, Sk;
     if (land) {
-      const mw = Math.min((W - m * 3) * 0.64, (bot - top) * 1.25);
-      Mp = { x: m, y: top, w: mw, h: bot - top };
-      Cp = { x: m * 2 + mw, y: top, w: W - mw - m * 3, h: bot - top };
+      const lw = (W - m * 3) * 0.56,
+        rx = m * 2 + lw,
+        rw = W - m - rx,
+        hh = (bot - top) * 0.62,
+        th = s * 10.5,
+        sh = s * 10;
+      Hr = { x: m, y: top, w: lw, h: hh };
+      Tb = { x: m, y: top + hh + m, w: lw, h: bot - top - hh - m };
+      Tt = { x: rx, y: top, w: rw, h: th };
+      Sk = { x: rx, y: bot - sh, w: rw, h: sh };
+      Mp = { x: rx, y: top + th + m, w: rw, h: bot - sh - m - (top + th + m) };
     } else {
-      const av = bot - top - m;
-      Mp = { x: m, y: top, w: W - m * 2, h: av * 0.56 };
-      Cp = { x: m, y: top + av * 0.56 + m, w: W - m * 2, h: av * 0.44 };
+      const w = W - m * 2,
+        th = s * 10.5,
+        av = bot - top - th - m * 4,
+        hh = av * 0.29,
+        mh = av * 0.34,
+        sh = av * 0.135;
+      Tt = { x: m, y: top, w, h: th };
+      Hr = { x: m, y: top + th + m, w, h: hh };
+      Mp = { x: m, y: Hr.y + hh + m, w, h: mh };
+      Tb = { x: m, y: Mp.y + mh + m, w, h: av - hh - mh - sh };
+      Sk = { x: m, y: bot - sh, w, h: sh };
     }
     const bh = s * 2.3,
-      // the map area inside the panel, ground zero, and the scale: the final evacuation radius fills 46 % of it
+      // the map area inside its panel, ground zero, and the scale: the final evacuation radius fills 46 % of it
       mx = Mp.x + 1,
       my = Mp.y + bh,
       mw = Mp.w - 2,
       mh = Mp.h - bh - 1,
       gx = mx + mw * gzx,
       gy = my + mh * gzy,
-      kpx = (Math.min(mw, mh) * 0.46) / evac(Yf); // px per km
-    return { land, s, m, hh, top, bot, Mp, Cp, bh, mx, my, mw, mh, gx, gy, kpx };
+      kpx = (Math.min(mw, mh) * 0.46) / evac(Yf);
+    return { land, s, m, top, bot, Hr, Tb, Tt, Mp, Sk, bh, mx, my, mw, mh, gx, gy, kpx };
   }
-  // the right-hand column's blocks
-  function blocks(g) {
-    const { m, Cp, land } = g;
-    if (land) {
-      const h = Cp.h - m * 3,
-        y1 = Cp.y,
-        h1 = h * 0.24,
-        y2 = y1 + h1 + m,
-        h2 = h * 0.36,
-        y3 = y2 + h2 + m,
-        h3 = h * 0.23,
-        y4 = y3 + h3 + m;
-      return {
-        yld: { x: Cp.x, y: y1, w: Cp.w, h: h1 },
-        tab: { x: Cp.x, y: y2, w: Cp.w, h: h2 },
-        shk: { x: Cp.x, y: y3, w: Cp.w, h: h3 },
-        evc: { x: Cp.x, y: y4, w: Cp.w, h: Cp.y + Cp.h - y4 },
-      };
-    }
-    const cw = (Cp.w - m) / 2,
-      h1 = (Cp.h - m * 2) * 0.36,
-      y2 = Cp.y + h1 + m,
-      h2 = (Cp.h - m * 2) * 0.4,
-      y3 = y2 + h2 + m;
-    return {
-      yld: { x: Cp.x, y: Cp.y, w: cw, h: h1 },
-      shk: { x: Cp.x + cw + m, y: Cp.y, w: cw, h: h1 },
-      tab: { x: Cp.x, y: y2, w: Cp.w, h: h2 },
-      evc: { x: Cp.x, y: y3, w: Cp.w, h: Cp.y + Cp.h - y3 },
-    };
+  // the yield field's parts: caption, the giant number's box, the stamp, the bottom row
+  function hero(g) {
+    const { Hr, s } = g,
+      p = Math.max(s * 0.9, Hr.h * 0.04),
+      cap = Math.min(Hr.h * 0.085, s * 2.4),
+      foot = Math.min(Hr.h * 0.12, s * 3),
+      sw = Math.min(Hr.w * 0.3, Hr.h * 0.56),
+      sh = sw * 0.46,
+      st = { x: Hr.x + Hr.w - p - sw, y: Hr.y + p * 1.2, w: sw, h: sh },
+      // the words' area: between the caption and the bottom row (the stamp sits in its top right corner)
+      nb = { x: Hr.x + p, y: Hr.y + p + cap * 1.4, w: Hr.w - p * 2, h: Hr.h - p * 2 - cap * 1.4 - foot * 1.3 },
+      ny = Math.max(nb.y, st.y + st.h + s * 0.3);
+    // the number's area: under the stamp
+    return { p, cap, foot, st, nb, nn: { x: nb.x, y: ny, w: nb.w, h: nb.y + nb.h - ny } };
   }
 
   /* ---------- the static layer ---------- */
   function layer(g) {
     const c = X.canvas,
       // the web fonts may still be loading on the first frames: build again once they are in
-      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${document.fonts ? document.fonts.status : ''}`;
+      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
     if (cache.k !== key) {
       const o = cache.c || document.createElement('canvas');
       o.width = c.width;
@@ -158,9 +256,11 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
         back = retarget(ctx, W, H);
       try {
         ctx.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-        header(g);
+        heroStatic(g);
+        titleStatic(g);
         mapStatic(g);
-        colStatic(g);
+        tabStatic(g);
+        shkStatic(g);
         const fy = g.bot + g.s * 1.3;
         X.strokeStyle = A('a', 0.55);
         X.lineWidth = 1;
@@ -177,28 +277,111 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
     }
     return cache.c;
   }
-  function header(g) {
-    const { s, m, hh } = g,
-      jf = hh * 0.78;
-    TS('被害予測', m, m + jf * 0.92, FM(jf), A('a'), jf * 0.03, 'left', 'alphabetic', 0.94);
-    const x1 = m + MW('被害予測', FM(jf)) * 0.94 + s * 1.6,
-      room = Math.max(10, W - x1 - m - cdW(g) - s * 1.5),
-      ef = fit('BLAST DAMAGE ESTIMATE', z => FB(z, 900), room, hh * 0.46, 0.9);
-    T('BLAST DAMAGE ESTIMATE', x1, m + hh * 0.46, FB(ef, 900), A('a'), 'left', 'alphabetic', 0.9);
-    FR(x1, m + hh * 0.56, Math.min(room, s * 60), Math.max(1.5, s * 0.22), A('a'));
-    const sub = `${wp[1]}  //  AIRBURST HOB ${fmt(hob, 0)} m  //  TARGET AREA ${sector}  //  ${wp[0]}`;
-    T(sub, x1, m + hh * 0.82, FC(Math.min(s * 1.5, fit(sub, z => FC(z, 700), room, 99)), 700), A('a', 0.85));
+  // the red field, its frame and the fixed captions
+  function heroStatic(g) {
+    const { Hr, s } = g,
+      h = hero(g),
+      gr = X.createRadialGradient(
+        Hr.x + Hr.w / 2,
+        Hr.y + Hr.h / 2,
+        0,
+        Hr.x + Hr.w / 2,
+        Hr.y + Hr.h / 2,
+        Math.hypot(Hr.w, Hr.h) / 2
+      );
+    gr.addColorStop(0, fieldC(false));
+    gr.addColorStop(1, fieldC(true));
+    FR(Hr.x, Hr.y, Hr.w, Hr.h, gr);
+    SR(Hr.x + h.p * 0.45, Hr.y + h.p * 0.45, Hr.w - h.p * 0.9, Hr.h - h.p * 0.9, INK, Math.max(1, s * 0.14));
+    // caption: 推定出力 ESTIMATED YIELD, top left
+    const jf = FM(h.cap * 1.1, 900),
+      jw = MW('推定出力', jf);
+    TS('推定出力', Hr.x + h.p, Hr.y + h.p + h.cap * 0.62, jf, INK, h.cap * 0.03, 'left', 'middle');
+    const room = h.st.x - (Hr.x + h.p + jw + s) - s;
+    if (room > s * 4)
+      T(
+        'ESTIMATED YIELD',
+        Hr.x + h.p + jw + s,
+        Hr.y + h.p + h.cap * 0.66,
+        FB(
+          fit('ESTIMATED YIELD', z => FB(z, 900), room, h.cap * 0.8, 0.9),
+          900
+        ),
+        INK,
+        'left',
+        'middle',
+        0.9
+      );
+    // the bottom row: the weapon, on the right
+    const fy = Hr.y + Hr.h - h.p - h.foot / 2,
+      ef = FB(
+        Math.min(
+          h.foot * 0.62,
+          fit(wp[1], z => FB(z, 900), Hr.w * 0.32, 99, 0.9)
+        ),
+        900
+      ),
+      ew = MW(wp[1], ef) * 0.9;
+    T(wp[1], Hr.x + Hr.w - h.p, fy, ef, INK, 'right', 'middle', 0.9);
+    TS(wp[0], Hr.x + Hr.w - h.p - ew - s * 0.8, fy, FM(h.foot * 0.62), INK, 0.4, 'right', 'middle');
+    X.fillStyle = INK;
+    FR(Hr.x + h.p, Hr.y + Hr.h - h.p - h.foot * 1.15, Hr.w - h.p * 2, Math.max(1, s * 0.14), INK);
   }
-  // the countdown block at the top right: its width and font sizes
-  function cdW(g) {
-    return Math.min(g.s * 24, W * 0.3);
+  // the title block: 被害予測 / BLAST DAMAGE ESTIMATE, the weapon line, the countdown's label
+  function titleStatic(g) {
+    const { Tt, s } = g,
+      jf = Tt.h * 0.38,
+      jx = Tt.x;
+    TS('被害予測', jx, Tt.y + jf * 0.92, FM(jf), A('a'), jf * 0.03, 'left', 'alphabetic', 0.94);
+    const x1 = jx + MW('被害予測', FM(jf)) * 0.94 + s * 1.2,
+      room = Math.max(10, Tt.x + Tt.w - x1),
+      ef = fit('BLAST DAMAGE ESTIMATE', z => FB(z, 900), room, jf * 0.5, 0.9);
+    T('BLAST DAMAGE ESTIMATE', x1, Tt.y + jf * 0.5, FB(ef, 900), A('a'), 'left', 'alphabetic', 0.9);
+    FR(x1, Tt.y + jf * 0.62, room, Math.max(1.5, s * 0.22), A('a'));
+    const sub = `AIRBURST HOB ${fmt(hob, 0)} m  //  TARGET AREA ${sector}  //  ${wp[0]}`;
+    T(
+      sub,
+      x1,
+      Tt.y + jf * 0.95,
+      FC(
+        Math.min(
+          s * 1.4,
+          fit(sub, z => FC(z, 700), room, 99)
+        ),
+        700
+      ),
+      A('a', 0.85)
+    );
+    const cy = Tt.y + jf * 1.25,
+      lf = Math.min(s * 1.3, (Tt.h - jf * 1.25) * 0.3);
+    T('DETONATION', Tt.x, cy + lf * 1.1, FB(lf, 900), A('r'), 'left', 'middle', 0.9);
+    TS('起爆まで', Tt.x, cy + lf * 2.5, FM(lf * 0.95), A('r', 0.85), 0.3, 'left', 'middle');
+  }
+  // the countdown's digits: right of its label, filling the rest of the block's bottom
+  function cdGeo(g) {
+    const { Tt, s } = g,
+      jf = Tt.h * 0.38,
+      cy = Tt.y + jf * 1.25,
+      lf = Math.min(s * 1.3, (Tt.h - jf * 1.25) * 0.3),
+      lw = Math.max(MW('DETONATION', FB(lf, 900)) * 0.9, MW('起爆まで', FM(lf * 0.95))) + s * 1.2,
+      dh = Math.min(Tt.y + Tt.h - cy - s * 0.3, (Tt.w - lw) / 5.1);
+    return { x: Tt.x + Tt.w, y: Tt.y + Tt.h - dh - s * 0.15, dh };
   }
   function bar(r, title, jp, s, k = 'a') {
     const bh = s * 2.3;
     FR(r.x, r.y, r.w, bh, A(k));
     const f = FB(bh * 0.62, 900),
       jw = MW(jp, FM(bh * 0.7));
-    T(title, r.x + s * 0.7, r.y + bh * 0.54, f, '#000', 'left', 'middle', Math.min(0.92, (r.w - jw - s * 2.2) / Math.max(1, MW(title, f))));
+    T(
+      title,
+      r.x + s * 0.7,
+      r.y + bh * 0.54,
+      f,
+      '#000',
+      'left',
+      'middle',
+      Math.min(0.92, (r.w - jw - s * 2.2) / Math.max(1, MW(title, f)))
+    );
     TS(jp, r.x + r.w - s * 0.7, r.y + bh * 0.56, FM(bh * 0.7), '#000', bh * 0.02, 'right', 'middle');
     SR(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, A(k, 0.7), Math.max(1, s * 0.12));
     return bh;
@@ -381,7 +564,15 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
       const x = GX + i * step * kpx,
         y = GY + i * step * kpx;
       if (x > mx + s * 2 && x < mx + mw - s * 2)
-        T(`${i < 0 ? 'W' : 'E'}${Math.abs(i * step)}`, x + s * 0.3, my + mh - s * 0.4, lf, A('w', 0.7), 'left', 'bottom');
+        T(
+          `${i < 0 ? 'W' : 'E'}${Math.abs(i * step)}`,
+          x + s * 0.3,
+          my + mh - s * 0.4,
+          lf,
+          A('w', 0.7),
+          'left',
+          'bottom'
+        );
       if (y > my + s * 2 && y < my + mh - s * 1.5)
         T(`${i < 0 ? 'N' : 'S'}${Math.abs(i * step)}`, mx + s * 0.4, y - s * 0.25, lf, A('w', 0.7), 'left', 'bottom');
     }
@@ -411,53 +602,82 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
     T('N', ax, ay + s * 3.4, FB(s * 1.1, 900), A('w', 0.85), 'center', 'middle');
     X.restore();
   }
-  // the right column's frames and fixed labels
-  function colStatic(g) {
-    const { s } = g,
-      b = blocks(g);
-    let bh = bar(b.yld, 'ESTIMATED YIELD', '推定出力', s);
-    T(wp[1], b.yld.x + s * 0.9, b.yld.y + bh + s * 1.4, FB(s * 1.3, 900), A('a'), 'left', 'middle', 0.9);
-    TS(wp[0], b.yld.x + b.yld.w - s * 0.9, b.yld.y + bh + s * 1.4, FM(s * 1.25), A('a'), 0.3, 'right', 'middle');
-    bh = bar(b.tab, 'DAMAGE ZONES', '被害区分', s);
-    const tr = tabRows(g, b.tab, bh);
-    T('ZONE', tr.cx[0], tr.y0 - tr.rh * 0.55, FC(tr.f * 0.85, 700), A('a', 0.7), 'left', 'middle');
-    T('OVERPRESSURE', tr.cx[1], tr.y0 - tr.rh * 0.55, FC(tr.f * 0.85, 700), A('a', 0.7), 'right', 'middle');
-    T('RADIUS', tr.cx[2], tr.y0 - tr.rh * 0.55, FC(tr.f * 0.85, 700), A('a', 0.7), 'right', 'middle');
-    TAB.forEach((r, i) => {
-      const y = tr.y0 + tr.rh * (i + 0.5);
-      FR(tr.cx[0], y - tr.f * 0.35, tr.f * 0.7, tr.f * 0.7, A(r[3]));
-      T(r[0], tr.cx[0] + tr.f * 1.1, y, FB(tr.f, 800), A('a', 0.95), 'left', 'middle', 0.9);
-      if (tr.jp)
-        TS(r[1], tr.cx[0] + tr.nw, y, FM(tr.f * 0.85), A('a', 0.7), 0.3, 'left', 'middle');
-      X.strokeStyle = A('a', 0.22);
-      X.lineWidth = 1;
-      L(tr.cx[0], y + tr.rh * 0.5, tr.cx[2], y + tr.rh * 0.5);
-    });
-    bh = bar(b.shk, 'SHOCK FRONT', '衝撃波面', s);
-    shkRows(g, b.shk, bh).forEach(r => {
-      T(r.en, r.x, r.y, FB(r.f, 800), A('a', 0.95), 'left', 'middle', 0.9);
-    });
-  }
-  // the zone table: the four rings, the thermal radius and the evacuation line
-  const TAB = [...ZONES.map(z => [z[0], z[1], z[2], z[4]]), ['THERMAL', '熱線', '3RD DEG', 'w'], ['EVAC LINE', '避難', '—', 'b']];
-  function tabRows(g, r, bh) {
-    const { s } = g,
+
+  // the zone table: the four rings, the thermal radius and the evacuation line; wide tables add a radius bar per zone
+  const TAB = [
+    ...ZONES.map(z => [z[0], z[1], z[2], z[4]]),
+    ['THERMAL', '熱線', '3RD DEG', 'w'],
+    ['EVAC LINE', '避難', '—', 'b'],
+  ];
+  function tabRows(g) {
+    const { s, Tb: r, bh } = g,
       y0 = r.y + bh + s * 2,
       rh = (r.h - bh - s * 2.4) / TAB.length,
       f = Math.min(rh * 0.6, s * 1.4, r.w / 20),
       x0 = r.x + s * 0.9,
-      x2 = r.x + r.w - s * 0.9,
-      x1 = x0 + (x2 - x0) * 0.72,
+      wide = r.w > s * 48,
+      x2 = wide ? r.x + r.w * 0.6 : r.x + r.w - s * 0.9,
+      x1 = x0 + (x2 - x0) * (wide ? 0.66 : 0.72),
       nw = Math.max(...TAB.map(r => MW(r[0], FB(f, 800)))) * 0.9 + f * 1.1 + s * 0.5,
-      jp = x1 - x0 - MW('140 kPa', FT(f * 1.05)) - s > nw + f * 2;
-    return { y0, rh, f, cx: [x0, x1, x2], jp, nw };
+      jp = x1 - x0 - MW('140 kPa', FT(f * 1.05)) - s > nw + f * 2,
+      bar = wide ? [x2 + s * 1.6, r.x + r.w - s * 0.9] : null;
+    return { y0, rh, f, cx: [x0, x1, x2], jp, nw, bar };
   }
-  function shkRows(g, r, bh) {
-    const { s } = g,
+  function tabStatic(g) {
+    const { s, Tb } = g;
+    bar(Tb, 'DAMAGE ZONES', '被害区分', s);
+    const tr = tabRows(g);
+    T('ZONE', tr.cx[0], tr.y0 - tr.rh * 0.55, FC(tr.f * 0.85, 700), A('a', 0.7), 'left', 'middle');
+    T('OVERPRESSURE', tr.cx[1], tr.y0 - tr.rh * 0.55, FC(tr.f * 0.85, 700), A('a', 0.7), 'right', 'middle');
+    T('RADIUS', tr.cx[2], tr.y0 - tr.rh * 0.55, FC(tr.f * 0.85, 700), A('a', 0.7), 'right', 'middle');
+    if (tr.bar) {
+      const [b0, b1] = tr.bar;
+      T('0', b0, tr.y0 - tr.rh * 0.55, FT(tr.f * 0.8), A('a', 0.7), 'left', 'middle');
+      T(`${Math.ceil(evac(Yf))} km`, b1, tr.y0 - tr.rh * 0.55, FT(tr.f * 0.8), A('a', 0.7), 'right', 'middle');
+    }
+    TAB.forEach((r, i) => {
+      const y = tr.y0 + tr.rh * (i + 0.5);
+      FR(tr.cx[0], y - tr.f * 0.35, tr.f * 0.7, tr.f * 0.7, A(r[3]));
+      T(r[0], tr.cx[0] + tr.f * 1.1, y, FB(tr.f, 800), A('a', 0.95), 'left', 'middle', 0.9);
+      if (tr.jp) TS(r[1], tr.cx[0] + tr.nw, y, FM(tr.f * 0.85), A('a', 0.7), 0.3, 'left', 'middle');
+      X.strokeStyle = A('a', 0.22);
+      X.lineWidth = 1;
+      L(tr.cx[0], y + tr.rh * 0.5, tr.bar ? tr.bar[1] : tr.cx[2], y + tr.rh * 0.5);
+      if (tr.bar) SR(tr.bar[0] + 0.5, y - tr.rh * 0.26, tr.bar[1] - tr.bar[0] - 1, tr.rh * 0.52, A('a', 0.3), 1);
+    });
+  }
+  // the shock front's three readouts: side by side in a wide panel, stacked in a tall one
+  function shkRows(g) {
+    const { s, Sk: r, bh } = g,
       ls = ['RADIUS', 'ARRIVAL', 'VELOCITY'],
-      rh = (r.h - bh - s * 0.8) / ls.length,
+      ih = r.h - bh - s * 0.8;
+    if (r.w / ih > 3.4) {
+      const cw = (r.w - s * 1.8) / 3,
+        f = Math.min(ih * 0.3, s * 1.3);
+      return ls.map((en, i) => ({
+        en,
+        x: r.x + s * 0.9 + cw * i,
+        y: r.y + bh + s * 0.4 + ih * 0.28,
+        vy: r.y + bh + s * 0.4 + ih * 0.7,
+        w: cw - s * 1.2,
+        f,
+        wide: true,
+      }));
+    }
+    const rh = ih / ls.length,
       f = Math.min(rh * 0.55, s * 1.4, r.w / 12);
-    return ls.map((en, i) => ({ en, x: r.x + s * 0.9, y: r.y + bh + s * 0.4 + rh * (i + 0.5), w: r.w - s * 1.8, f }));
+    return ls.map((en, i) => ({
+      en,
+      x: r.x + s * 0.9,
+      y: r.y + bh + s * 0.4 + rh * (i + 0.5),
+      vy: r.y + bh + s * 0.4 + rh * (i + 0.5),
+      w: r.w - s * 1.8,
+      f,
+    }));
+  }
+  function shkStatic(g) {
+    bar(g.Sk, 'SHOCK FRONT', '衝撃波面', g.s);
+    shkRows(g).forEach(r => T(r.en, r.x, r.y, FB(r.f, 800), A('a', 0.95), 'left', 'middle', 0.9));
   }
 
   // the evacuation hatching as a repeating tile (45° stripes tile seamlessly in a square of one period)
@@ -482,13 +702,45 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
     return cache.hp;
   }
 
+  // the status stamp: a double-ruled box, tilted a little, the stage in spaced kanji over a rule and English beneath
+  function stamp(g, k, solid) {
+    const h = hero(g),
+      r = h.st,
+      [jp, en] = STAGES[k],
+      lw = Math.max(1.2, r.h * 0.035),
+      c = solid ? hot() : INK;
+    X.save();
+    X.translate(r.x + r.w / 2, r.y + r.h / 2);
+    X.rotate(-0.07);
+    if (solid) FR(-r.w / 2, -r.h / 2, r.w, r.h, INK);
+    SR(-r.w / 2, -r.h / 2, r.w, r.h, INK, lw * 1.6);
+    SR(-r.w / 2 + lw * 2.4, -r.h / 2 + lw * 2.4, r.w - lw * 4.8, r.h - lw * 4.8, c, lw * 0.7);
+    const jf = FM(Math.min(r.h * 0.4, (r.w * 0.78) / jp.length), 900);
+    T(jp.split('').join(jp.length < 4 ? ' ' : ''), 0, -r.h * 0.12, jf, c, 'center', 'middle');
+    FR(-r.w * 0.38, r.h * 0.12, r.w * 0.76, lw * 0.8, c);
+    T(
+      en,
+      0,
+      r.h * 0.29,
+      FB(
+        fit(en, z => FB(z, 900), r.w * 0.8, r.h * 0.17, 0.9),
+        900
+      ),
+      c,
+      'center',
+      'middle',
+      0.9
+    );
+    X.restore();
+  }
+
   /* ---------- per frame ---------- */
   return flickered({
     dur: DUR,
     draw(lt) {
       const g = geo(),
-        { s, mx, my, mw, mh, gx, gy, kpx } = g,
-        b = blocks(g);
+        { s, mx, my, mw, mh, gx, gy, kpx, Hr } = g,
+        hg = hero(g);
       X.drawImage(layer(g), 0, 0, W, H);
       once('in', true, () => sfx('stat'));
       once('gz', lt >= T_GZ, () => sfx('lock'));
@@ -498,12 +750,14 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
       for (let k = 0; k < 6; k++) once('r' + k, lt >= T_R0 + k * RING_DT + GROW, () => sfx('blip', 1500 + k * 220));
       if (lt >= T_EVAC + 0.5) once('tk' + Math.floor(lt), true, () => chatS('tick'));
 
-      // the yield as known now: rolling digits, the first estimate, the revision
+      // the yield as known now: rolling digits, the first estimate, then the revision in four hard steps
       const rev = lt >= T_REV,
-        flick = rev && lt < T_REV + 0.5, // new ↔ old ↔ new, two-cel, 4 anime frames each (3 a second at most)
-        showNew = rev && (!flick || flip(lt - T_REV, 6)),
-        Y = showNew ? Yf : Y1,
-        rolling = (lt >= T_Y && lt < T_R0 - 0.1) || (rev && lt < T_REV + 0.3),
+        st = rev ? Math.min(4, Math.floor((lt - T_REV) / REV_STEP) + 1) : 0,
+        at = fn => (rev ? lerp(fn(Y1), fn(Yf), st / 4) : fn(Y1)),
+        Y = at(y => y),
+        stepping = rev && st < 4,
+        inv = rev && lt < T_REV + 2 / 24, // the yield field's inverse cel as the revision lands
+        rolling = lt >= T_Y && lt < T_R0 - 0.1,
         af = Math.floor(lt * 24);
 
       /* --- the map --- */
@@ -517,15 +771,15 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
           if (t < 0) return 0;
           const p = Math.min(1, quant(t, 12) / GROW);
           return R * (1 - (1 - p) ** 2);
-        };
+        },
+        rpx = k => grown(k, at(y => zr(k, y)) * kpx);
       // evacuation zone: hatching between LIGHT and the evacuation line, a quadrant at a time
       const tE = ringT(5);
       if (lt >= tE) {
         const q = Math.min(4, Math.floor((lt - tE) * 12) + 1),
-          r0 = rad(3, Y) * kpx,
-          r1 = evac(Y) * kpx;
-        // one pattern fill of the annulus (or the quadrants of it shown so far): stripes drawn through an annulus
-        // clip cost ~40 ms a frame
+          r0 = at(y => rad(3, y)) * kpx,
+          r1 = at(evac) * kpx;
+        // one pattern fill of the annulus (stripes drawn through an annulus clip cost ~40 ms a frame)
         const q0 = -Math.PI / 2,
           q1 = q0 + (q * Math.PI) / 2;
         X.fillStyle = hatch(g);
@@ -543,12 +797,26 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
         X.lineWidth = Math.max(1.5, s * 0.18);
         X.setLineDash([s * 1.2, s * 0.5]);
         X.beginPath();
-        X.arc(gx, gy, r1, -Math.PI / 2, -Math.PI / 2 + (q * Math.PI) / 2);
+        X.arc(gx, gy, r1, q0, q1);
+        X.stroke();
+        X.setLineDash([]);
+      }
+      // the first estimate's rings, left as thin dashed ghosts once the revision has pushed them out
+      if (rev) {
+        X.strokeStyle = A('w', 0.45);
+        X.lineWidth = 1;
+        X.setLineDash([s * 0.4, s * 0.5]);
+        X.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const r = rad(k, Y1) * kpx;
+          X.moveTo(gx + r, gy);
+          X.arc(gx, gy, r, 0, TAU);
+        }
         X.stroke();
         X.setLineDash([]);
       }
       // thermal radius: dashed
-      const rT = grown(4, thermal(Y) * kpx);
+      const rT = rpx(4);
       if (rT > 0) {
         X.strokeStyle = A('w', 0.85);
         X.lineWidth = Math.max(1.5, s * 0.2);
@@ -560,7 +828,7 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
       }
       // the damage rings, outermost first so TOTAL's fill sits on top
       for (let k = 3; k >= 0; k--) {
-        const r = grown(k, rad(k, Y) * kpx);
+        const r = rpx(k);
         if (r <= 0) continue;
         const col = ZONES[k][4];
         if (k === 0) {
@@ -572,7 +840,7 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
           X.fillStyle = A('r', 0.14);
           X.beginPath();
           X.arc(gx, gy, r, 0, TAU);
-          X.arc(gx, gy, rad(0, Y) * kpx, 0, TAU, true);
+          X.arc(gx, gy, Math.min(r, rpx(0)), 0, TAU, true);
           X.fill();
         }
         X.strokeStyle = A(col);
@@ -626,14 +894,14 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
         }
       }
       // ring labels: each on its ring at its own angle, once the ring has landed
-      const LB = [...ZONES.map((z, k) => [k, z[0], rad(k, Y), z[4]]), [4, 'THERMAL', thermal(Y), 'w'], [5, 'EVAC', evac(Y), 'b']];
-      LB.forEach(([k, nm, km], i) => {
+      const LB = [...ZONES.map((z, k) => [k, z[0], z[4]]), [4, 'THERMAL', 'w'], [5, 'EVAC', 'b']];
+      LB.forEach(([k, nm, col], i) => {
         if (lt < ringT(k) + GROW) return;
         const a = a0 + (i * TAU) / 6,
-          r = km * kpx,
+          r = rpx(k),
+          km = r / kpx,
           px = gx + Math.cos(a) * r,
           py = gy + Math.sin(a) * r,
-          col = LB[i][3],
           fs = s * 1.05,
           lab = `${nm} ${km.toFixed(1)}km`,
           lw = MW(lab, FC(fs, 700)) + fs * 0.9,
@@ -643,7 +911,8 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
           fresh = lt < ringT(k) + GROW + 4 / 24;
         X.fillStyle = A(col);
         X.fillRect(px - s * 0.35, py - s * 0.35, s * 0.7, s * 0.7);
-        if (!fresh || flip(lt, 24)) lbox(lab, bx, by, fs, col, fresh, right ? 'left' : 'right', 'rgba(0,0,0,.75)');
+        if (!fresh || flip(lt, 24))
+          lbox(lab, bx, by, fs, col, fresh || stepping, right ? 'left' : 'right', 'rgba(0,0,0,.75)');
       });
       if (lt >= T_GZ + 0.2) {
         // the ground-zero tag, between the LIGHT and THERMAL labels (the outer rings', so clear of the centre)
@@ -657,91 +926,116 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
       }
       X.restore();
 
-      /* --- the right column --- */
-      // yield: big numerals
-      {
-        const r = b.yld,
-          bh = g.bh,
-          tx = rolling ? (hash(af * 1.37) * 90 + 5).toFixed(1) : Y.toFixed(1),
-          fy = r.y + bh + s * 2.6,
-          avail = r.y + r.h - fy - s * 0.6,
-          f = Math.min(avail * 1.05, fit('88.8', z => FB(z, 900), r.w * 0.5 - s * 2.5, 999, 0.86)),
-          ff = FB(f, 900);
+      /* --- the yield field: the giant number, or 総員退避 / EVACUATE --- */
+      if (inv) FR(Hr.x, Hr.y, Hr.w, Hr.h, INK);
+      const ink = inv ? hot() : INK;
+      if (lt >= T_EVAC) {
+        // the plate: solid black 8 anime frames, thin outline 4 (2 a second)
+        const solid = strobe(lt - T_EVAC, 24, [8, 4], true, true),
+          rows = evacRows(g);
+        for (const [str, x, y, f, sx, z] of rows)
+          if (solid) TI(str, x, y, f, INK, 'center', 'middle', sx);
+          else TO(str, x, y, f, INK, Math.max(1.2, z * 0.016), 'center', 'middle', sx);
+      } else {
+        const nb = hg.nn,
+          tx = lt < T_Y ? '---.-' : rolling ? (hash(af * 1.37) * 90 + 5).toFixed(1) : Y.toFixed(1),
+          f = numSize(g),
+          ff = FB(f, 900),
+          mtf = FB(f * 0.3, 900),
+          mtw = MW('Mt', mtf),
+          xr = nb.x + nb.w / 2 + (MW('88.8', ff) * 0.86) / 2 - mtw * 0.55,
+          yc = nb.y + nb.h * 0.54;
         if (lt >= T_Y) {
-          T(tx, r.x + r.w * 0.5 - s * 1.5, fy + avail * 0.5 + f * 0.04, ff, A(rev && !rolling ? 'r' : 'a'), 'right', 'middle', 0.86);
-          T('Mt', r.x + r.w * 0.5 - s * 0.9, fy + avail * 0.5 + f * 0.3, FB(f * 0.36, 900), A('a'), 'left', 'alphabetic');
-          if (rev && !rolling && (lt > T_REV + 1.2 || flip(lt, 6)))
-            lbox('REVISED', r.x + r.w - s * 0.9, fy + avail * 0.12, s * 1.1, 'r', true, 'right');
-          else if (!rev && !rolling) lbox('PRELIMINARY', r.x + r.w - s * 0.9, fy + avail * 0.12, s * 1.1, 'a', false, 'right');
-          T(`FIREBALL ${fireball(Y).toFixed(2)} km`, r.x + r.w - s * 0.9, fy + avail * 0.78, FT(s * 1.05), A('w', 0.85), 'right', 'middle');
-        } else if (flip(lt, 6)) T('---.-', r.x + r.w * 0.5, fy + avail * 0.5, ff, A('a', 0.5), 'center', 'middle', 0.86);
+          // rolling and stepping digits change every few frames: plain text; a settled number is a cached picture
+          if (rolling || stepping) T(tx, xr, yc, ff, ink, 'right', 'middle', 0.86);
+          else TI(tx, xr, yc, ff, ink, 'right', 'middle', 0.86);
+          T('Mt', xr + f * 0.08, yc + f * 0.34, mtf, ink, 'left', 'alphabetic');
+        } else if (flip(lt, 4)) TI('---.-', nb.x + nb.w / 2, yc, ff, 'rgba(0,0,0,.55)', 'center', 'middle', 0.86);
       }
-      // the zone table's values
+      // the bottom row: PRELIMINARY / REVISED and the fireball; after the plate takes the field, the yield too
       {
-        const tr = tabRows(g, b.tab, g.bh);
+        const fy = Hr.y + Hr.h - hg.p - hg.foot / 2,
+          cf = hg.foot * 0.56,
+          x0 = Hr.x + hg.p;
+        let x = x0;
+        if (lt >= T_Y && !rolling) {
+          const chip = rev ? 'REVISED' : 'PRELIMINARY',
+            on = rev && (lt > T_REV + 1.2 || flip(lt, 6)),
+            w = MW(chip, FB(cf, 900)) + cf * 0.9;
+          FR(x, fy - cf * 0.72, w, cf * 1.44, on ? INK : 'rgba(0,0,0,0)');
+          if (!on) SR(x + 0.5, fy - cf * 0.72 + 0.5, w - 1, cf * 1.44 - 1, ink, Math.max(1, s * 0.13));
+          T(chip, x + w / 2, fy + cf * 0.04, FB(cf, 900), on ? hot() : ink, 'center', 'middle');
+          x += w + cf;
+          if (lt >= T_EVAC) {
+            const ys = `${Y.toFixed(1)} Mt`;
+            T(ys, x, fy, FB(cf * 1.15, 900), INK, 'left', 'middle', 0.9);
+            x += MW(ys, FB(cf * 1.15, 900)) * 0.9 + cf;
+          }
+          T(`FIREBALL ${fireball(Y).toFixed(2)} km`, x, fy, FT(cf * 0.95), ink, 'left', 'middle');
+        }
+      }
+      // the status stamp: each new state stamps in with three hard flashes (4 anime frames a state, 3 a second)
+      {
+        const k = lt >= T_EVAC ? 3 : rev ? 2 : lt >= T_R0 ? 1 : 0,
+          t = lt - STAGES[k][2],
+          solid = k === 3 ? strobe(t, 24, [4, 4, 4, 4, 4], true) : k > 0 && strobe(t, 24, [4, 4, 4, 4, 4], false);
+        stamp(g, k, solid);
+      }
+
+      /* --- the zone table's values and radius bars --- */
+      {
+        const tr = tabRows(g);
         TAB.forEach((row, i) => {
           const y = tr.y0 + tr.rh * (i + 0.5),
-            k = i,
-            landed = lt >= ringT(k) + GROW,
-            km = i < 4 ? rad(i, Y) : i === 4 ? thermal(Y) : evac(Y),
+            landed = lt >= ringT(i) + GROW,
+            km = at(yy => zr(i, yy)),
             f = FT(tr.f * 1.05),
-            hot = landed && lt < ringT(k) + GROW + 4 / 24 && flip(lt, 24),
-            v = landed ? `${km.toFixed(1)} km` : lt >= ringT(k) ? '計算中' : '---.-';
+            hot2 = landed && lt < ringT(i) + GROW + 4 / 24 && flip(lt, 24),
+            v = landed ? `${km.toFixed(1)} km` : lt >= ringT(i) ? '計算中' : '---.-';
           T(landed ? row[2] : '', tr.cx[1], y, f, A('w', 0.75), 'right', 'middle');
-          if (hot) FR(tr.cx[2] - MW(v, f) - s * 0.4, y - tr.f * 0.65, MW(v, f) + s * 0.5, tr.f * 1.3, A(row[3]));
-          T(v, tr.cx[2], y, landed ? f : FM(tr.f * 0.85), hot ? '#000' : A(flick && landed ? 'r' : 'w'), 'right', 'middle');
+          if (hot2) FR(tr.cx[2] - MW(v, f) - s * 0.4, y - tr.f * 0.65, MW(v, f) + s * 0.5, tr.f * 1.3, A(row[3]));
+          T(
+            v,
+            tr.cx[2],
+            y,
+            landed ? f : FM(tr.f * 0.85),
+            hot2 ? '#000' : A(stepping && landed ? 'r' : 'w'),
+            'right',
+            'middle'
+          );
+          if (tr.bar) {
+            const r = rpx(i) / kpx,
+              bw = ((tr.bar[1] - tr.bar[0] - 4) * Math.min(1, r / evac(Yf))) | 0;
+            if (bw > 0) FR(tr.bar[0] + 2, y - tr.rh * 0.26 + 2, bw, tr.rh * 0.52 - 4, A(row[3], landed ? 0.9 : 0.5));
+          }
         });
       }
       // shock front readouts
       {
-        const rows = shkRows(g, b.shk, g.bh),
-          tt = front == null ? null : arrival(front),
+        const tt = front == null ? null : arrival(front),
           v = [
             front == null ? '---.-' : `${front.toFixed(2)} km`,
             front == null ? '---.-' : `T+${tt.toFixed(1)} s`,
             front == null ? '---.-' : `MACH ${(1 + 5.5 / (front + 0.9)).toFixed(2)}`,
           ];
-        rows.forEach((r, i) => T(v[i], r.x + r.w, r.y, FT(r.f * 1.05), A(front == null ? 'a' : 'w', front == null ? 0.5 : 1), 'right', 'middle'));
+        shkRows(g).forEach((r, i) =>
+          T(
+            v[i],
+            r.wide ? r.x : r.x + r.w,
+            r.vy,
+            FT(r.wide ? r.f * 1.35 : r.f * 1.05),
+            A(front == null ? 'a' : 'w', front == null ? 0.5 : 1),
+            r.wide ? 'left' : 'right',
+            'middle'
+          )
+        );
       }
-      // EVACUATE: a hard two-cel swap, outlined ↔ filled, 2 a second (on 8 anime frames, off 4)
+      // the countdown to detonation
       {
-        const r = b.evc,
-          on = lt >= T_EVAC && strobe(lt - T_EVAC, 24, [8, 4], true, true),
-          col = lt >= T_EVAC ? 'r' : 'a';
-        FR(r.x, r.y, r.w, r.h, on ? A('r') : '#000');
-        SR(r.x + 1, r.y + 1, r.w - 2, r.h - 2, A(col, lt >= T_EVAC ? 1 : 0.6), Math.max(2, s * 0.25));
-        const sh = Math.min(r.h * 0.16, s * 1.2);
-        stripes(r.x + 2, r.y + 2, r.w - 4, sh, on ? '#000' : A(col, lt >= T_EVAC ? 0.9 : 0.35), sh * 0.7);
-        stripes(r.x + 2, r.y + r.h - 2 - sh, r.w - 4, sh, on ? '#000' : A(col, lt >= T_EVAC ? 0.9 : 0.35), sh * 0.7);
-        const ih = r.h - sh * 2 - 4,
-          iy = r.y + 2 + sh,
-          tc = on ? '#000' : A(col);
-        if (lt >= T_EVAC) {
-          const jf = Math.min(ih * 0.62, (r.w * 0.36) / 4),
-            ef = fit('EVACUATE', z => FB(z, 900), r.w * 0.58 - s * 1.4, ih * 0.78, 0.86);
-          TS('総員退避', r.x + s * 1, iy + ih / 2 + jf * 0.36, FM(jf), tc, jf * 0.03, 'left', 'alphabetic');
-          T('EVACUATE', r.x + r.w - s * 1, iy + ih / 2 + ef * 0.05, FB(ef, 900), tc, 'right', 'middle', 0.86);
-        } else {
-          const f = Math.min(ih * 0.4, s * 1.8);
-          T('DAMAGE ESTIMATE IN PROGRESS', r.x + r.w / 2, iy + ih / 2, FB(Math.min(f, fit('DAMAGE ESTIMATE IN PROGRESS', z => FB(z, 900), r.w * 0.9, 99, 0.9)), 900), A('a', flip(lt, 2) ? 0.9 : 0.5), 'center', 'middle', 0.9);
-        }
-      }
-      // header: status chip and the countdown to detonation
-      {
-        const st = lt >= T_EVAC ? 'EVACUATION ORDER' : rev ? 'ESTIMATE REVISED' : lt >= T_R0 ? 'COMPUTING' : 'STANDBY',
+        const cd = cdGeo(g),
           rem = Math.max(0, T0 - quant(lt, 24)),
-          str = `${pad(Math.floor(rem / 60))}:${pad(Math.floor(rem % 60))}:${pad(Math.floor((rem % 1) * 100))}`,
-          tw = cdW(g),
-          x0 = W - g.m - tw,
-          lf = s * 1.15,
-          // DETONATION / 起爆まで on the left of the block, the digits filling the rest
-          lw = Math.max(MW('DETONATION', FB(lf, 900)) * 0.9, MW('起爆まで', FM(lf * 0.9))) + s * 0.8,
-          dy = g.m + g.hh * 0.4,
-          dh = Math.min(g.hh * 0.52, ((tw - lw) / 8.2) * 1.7);
-        lbox(st, W - g.m, g.m, s * 1.3, lt >= T_EVAC ? 'r' : 'a', lt >= T_EVAC, 'right');
-        T('DETONATION', x0, dy + dh * 0.32, FB(lf, 900), A('r'), 'left', 'middle', 0.9);
-        TS('起爆まで', x0, dy + dh * 0.32 + lf * 1.25, FM(lf * 0.9), A('r', 0.85), 0.3, 'left', 'middle');
-        seven(str, W - g.m, dy, dh, A('r'), A('r', 0.08), 'right');
+          str = `${pad(Math.floor(rem / 60))}:${pad(Math.floor(rem % 60))}:${pad(Math.floor((rem % 1) * 100))}`;
+        seven(str, cd.x, cd.y, cd.dh, A('r'), A('r', 0.08), 'right');
       }
       // footer
       T(
@@ -755,6 +1049,39 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
       );
     },
   });
+
+  // the giant number's font size: '88.8' plus its 'Mt' fill the number box
+  function numSize(g) {
+    const nb = hero(g).nn,
+      k = `${nb.w}|${nb.h}|${fontKey()}`;
+    if (cache.nk !== k) {
+      cache.nk = k;
+      cache.ns = Math.min(
+        nb.h * 1.15,
+        fit('88.8', z => FB(z, 900), nb.w * 0.78, 9999, 0.86)
+      );
+    }
+    return cache.ns;
+  }
+  // 総員退避 beside the stamp and EVACUATE under both, filling the words' box
+  function evacRows(g) {
+    const h = hero(g),
+      nb = h.nb,
+      s = g.s,
+      k = `${nb.w}|${nb.h}|${h.st.x}|${fontKey()}`;
+    if (cache.ek !== k) {
+      const jw = h.st.x - s - nb.x,
+        jz = fit('総員退避', z => FM(z, 900), jw * 0.96, nb.h * 0.44),
+        y2 = nb.y + Math.max(jz * 0.98, h.st.y + h.st.h - nb.y) + s * 0.4,
+        ez = fit('EVACUATE', z => FB(z, 900), nb.w * 0.96, (nb.y + nb.h - y2) * 1.25, 0.86);
+      cache.ek = k;
+      cache.er = [
+        ['総員退避', nb.x + jw / 2, nb.y + jz * 0.5, FM(jz, 900), 1, jz],
+        ['EVACUATE', nb.x + nb.w / 2, (y2 + nb.y + nb.h) / 2, FB(ez, 900), 0.86, ez],
+      ];
+    }
+    return cache.er;
+  }
 });
 
 // seconds for the shock to reach r km: fast at first, slowing to the speed of sound

@@ -57,12 +57,18 @@ export function TS(s, x, y, f, c, lw, al = 'left', bl = 'alphabetic', sx = 1) {
    transforms, and pictures over 4096 px, fall back to drawing the text. */
 const TIC = new Map();
 let tiBytes = 0;
+// the font state for cache keys: document.fonts.status reads "loaded" for a moment before a web font starts
+// downloading, so a picture cached then would keep the fallback face; every finished load bumps the generation
+let fontGen = 0;
+if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener('loadingdone', () => fontGen++);
+export const fontKey = () => (typeof document !== 'undefined' && document.fonts ? document.fonts.status : '') + fontGen;
 export function TI(s, x, y, f, c, al = 'left', bl = 'alphabetic', sx = 1, lw = 0) {
   const m = X.getTransform();
-  if (m.b || m.c || m.a <= 0 || m.d <= 0 || !s) return lw ? TS(s, x, y, f, c, lw, al, bl, sx) : T(s, x, y, f, c, al, bl, sx);
+  if (m.b || m.c || m.a <= 0 || m.d <= 0 || !s)
+    return lw ? TS(s, x, y, f, c, lw, al, bl, sx) : T(s, x, y, f, c, al, bl, sx);
   const k = m.a,
     ky = m.d,
-    key = [s, f, c, sx, lw, k.toFixed(4), ky.toFixed(4), al, bl, document.fonts ? document.fonts.status : ''].join('|');
+    key = [s, f, c, sx, lw, k.toFixed(4), ky.toFixed(4), al, bl, fontKey()].join('|');
   let e = TIC.get(key);
   if (e) {
     TIC.delete(key);

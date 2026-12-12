@@ -1,13 +1,29 @@
 import { H, W, X } from '../core/canvas.js';
 import { TAU, chance, clamp, mkOnce, quant, rr } from '../core/util.js';
 import { A } from '../core/era.js';
-import { FB, FM, FT, FX, T, TS } from '../core/type.js';
+import { FB, FM, FT, FX, MW, T, TS } from '../core/type.js';
 import { FR, L, banner, blink, brackets } from '../core/draw.js';
 import { REGIONS } from '../core/vocab.js';
 import { cue } from '../audio/music.js';
 import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
+// Portrait (a phone held upright): the narrow stack (title, region table, scope) laid out for the height, with the
+// scope's corrections under it in two columns (the narrow landscape drops them) and type sized to the width. The scope
+// takes the height it needs first (with its CHARGE bar and the corrections), the table the rest. null in landscape.
+function por() {
+  if (W >= H) return null;
+  const hf = Math.min(W * 0.085, H * 0.045),
+    ty = H * 0.03,
+    px = W * 0.04,
+    py = ty + hf * 2.1,
+    cf = Math.min(W * 0.04, H * 0.02),
+    R0 = Math.min(W * 0.36, H * 0.155),
+    cy = H * 0.975 - cf * 4.1 - R0 * 1.22,
+    tf = hf * 0.45,
+    tb = cy - R0 * 1.25 - cf * 0.6 - H * 0.02 - tf * 1.4;
+  return { hf, ty, px, pw: W - 2 * px, py, ph: (tb - py) / REGIONS.length, tf, cf, R0, cx: W / 2, cy };
+}
 EV('yashima', { tv: 1, eoe: 0, rb: 3 }, 'plan', () => {
   const rg = REGIONS.map(r => ({ r, s: rr(0.11, 0.2) })),
     hit = chance(0.72),
@@ -25,28 +41,27 @@ EV('yashima', { tv: 1, eoe: 0, rb: 3 }, 'plan', () => {
     dur: 13.5,
     draw(lt) {
       once('ch', true, () => sfx('charge', fT));
-      const nar = W < H * 1.1,
-        hf = Math.min(H * 0.06, W * 0.06),
-        k = clamp(lt / fT, 0, 1);
-      TS('ヤシマ作戦', W * 0.03, H * 0.04 + hf, FM(hf), A('a'), hf * 0.02, 'left', 'alphabetic', 0.9);
-      T(
-        'OPERATION YASHIMA // POSITRON SNIPER RIFLE',
-        W * 0.03,
-        H * 0.04 + hf * 1.5,
-        FB(hf * 0.32, 800),
-        A('a', 0.85),
-        'left',
-        'middle'
-      );
-      const px = W * 0.03,
-        pw = nar ? W * 0.94 : W * 0.32,
-        py = H * 0.04 + hf * 2.1,
-        ph = (nar ? H * 0.32 : H * 0.6) / rg.length;
+      const Q = por(),
+        nar = W < H * 1.1,
+        hf = Q ? Q.hf : Math.min(H * 0.06, W * 0.06),
+        k = clamp(lt / fT, 0, 1),
+        hx = Q ? Q.px : W * 0.03,
+        hy = Q ? Q.ty : H * 0.04,
+        sub = 'OPERATION YASHIMA // POSITRON SNIPER RIFLE';
+      TS('ヤシマ作戦', hx, hy + hf, FM(hf), A('a'), hf * 0.02, 'left', 'alphabetic', 0.9);
+      if (Q) {
+        const f = FB(hf * 0.36, 800);
+        T(sub, hx, hy + hf * 1.5, f, A('a', 0.85), 'left', 'middle', Math.min(1, Q.pw / MW(sub, f)));
+      } else T(sub, W * 0.03, H * 0.04 + hf * 1.5, FB(hf * 0.32, 800), A('a', 0.85), 'left', 'middle');
+      const px = Q ? Q.px : W * 0.03,
+        pw = Q ? Q.pw : nar ? W * 0.94 : W * 0.32,
+        py = Q ? Q.py : H * 0.04 + hf * 2.1,
+        ph = Q ? Q.ph : (nar ? H * 0.32 : H * 0.6) / rg.length;
       let tot = 0;
       rg.forEach((o, i) => {
         const v = clamp(lt * o.s, 0, 1),
           yy = py + i * ph,
-          fs = Math.min(15, ph * 0.5);
+          fs = Q ? Math.min(W * 0.042, ph * 0.55) : Math.min(15, ph * 0.5);
         tot += v;
         if (v >= 1) once('r' + i, true, () => sfx('blip', 2000));
         T(o.r[0], px, yy + ph / 2, FM(fs, 700), A('a'), 'left', 'middle');
@@ -76,14 +91,14 @@ EV('yashima', { tv: 1, eoe: 0, rb: 3 }, 'plan', () => {
         `TOTAL ${Math.round((tot / rg.length) * 180e6).toLocaleString('en-US')} kW`,
         px + pw,
         py + rg.length * ph + 4,
-        FT(Math.min(19, hf * 0.4)),
+        FT(Q ? Q.tf : Math.min(19, hf * 0.4)),
         A('w'),
         'right',
         'top'
       );
-      const cx = nar ? W / 2 : W * 0.68,
-        cy = nar ? H * 0.76 : H * 0.45,
-        R0 = nar ? Math.min(W * 0.34, H * 0.15) : Math.min(W * 0.22, H * 0.3);
+      const cx = Q ? Q.cx : nar ? W / 2 : W * 0.68,
+        cy = Q ? Q.cy : nar ? H * 0.76 : H * 0.45,
+        R0 = Q ? Q.R0 : nar ? Math.min(W * 0.34, H * 0.15) : Math.min(W * 0.22, H * 0.3);
       X.lineWidth = 2.5;
       X.strokeStyle = A('a', 0.8);
       X.beginPath();
@@ -122,7 +137,7 @@ EV('yashima', { tv: 1, eoe: 0, rb: 3 }, 'plan', () => {
         X.restore();
       }
       brackets(cx - R0 * 0.18, cy - R0 * 0.18, R0 * 0.36, R0 * 0.36, R0 * 0.06, A(k >= 1 ? 'r' : 'g'), 3);
-      const cf = Math.min(15, W * 0.026),
+      const cf = Q ? Q.cf : Math.min(15, W * 0.026),
         chg = clamp(lt / (fT - 0.4), 0, 1),
         cbx = cx - R0 + cf * 4.8,
         cbw = R0 * 2 - cf * 4.8;
@@ -135,7 +150,22 @@ EV('yashima', { tv: 1, eoe: 0, rb: 3 }, 'plan', () => {
           cf * 0.8,
           i / 20 < chg ? A(chg >= 1 ? 'r' : 'b', 0.92) : A('a', 0.12)
         );
-      if (!nar)
+      if (Q)
+        // portrait: the corrections in two columns across the width under the scope, labels squeezed to fit
+        cr.forEach((o, i) => {
+          const v = o.v * (1 - k) * (1 - k),
+            cw = pw / 2 - cf * 0.5,
+            xx = px + (i % 2) * (cw + cf),
+            yy = cy + R0 * 1.22 + Math.floor(i / 2) * cf * 1.55,
+            s = `${o.c[0]} ${o.c[1]}`,
+            f = FX(o.c[0], cf * 0.85, 700),
+            val = k >= 1 ? 'OK' : (v >= 0 ? '+' : '') + v.toFixed(4),
+            vf = FT(cf * 0.9),
+            room = cw - MW('+0.0000', vf) - cf * 0.5;
+          T(s, xx, yy, f, A('a', 0.8), 'left', 'top', Math.min(1, room / MW(s, f)));
+          T(val, xx + cw, yy, vf, A(k >= 1 ? 'g' : 'w'), 'right', 'top');
+        });
+      else if (!nar)
         cr.forEach((o, i) => {
           const v = o.v * (1 - k) * (1 - k),
             col = i % 2,

@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { R, chance, hash, mkOnce, pick, ri, rr } from '../core/util.js';
 import { E } from '../core/era.js';
-import { FC, MW } from '../core/type.js';
+import { FC, MW, fontKey } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -45,7 +45,7 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
      127 fps). */
   let mark = null;
   const markPic = s => {
-    const key = s.toFixed(2) + E.id + (document.fonts ? document.fonts.status : '');
+    const key = s.toFixed(2) + E.id + fontKey();
     if (mark && mark.key === key) return mark.c;
     const c = document.createElement('canvas'),
       g = c.getContext('2d');
@@ -129,7 +129,8 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
         if (rp < 4 || rp > H * 1.6) continue;
         if (p0[0] < -rp || p0[0] > W + rp || p0[1] < -rp || p0[1] > H + rp) continue;
         const hx = [];
-        for (let k = 0; k < 6; k++) hx.push(P(u + 0.92 * Math.cos((k * Math.PI) / 3), v + 0.92 * Math.sin((k * Math.PI) / 3)));
+        for (let k = 0; k < 6; k++)
+          hx.push(P(u + 0.92 * Math.cos((k * Math.PI) / 3), v + 0.92 * Math.sin((k * Math.PI) / 3)));
         out.push({ x: p0[0], y: p0[1], m: [a, b, c, d], rp, u, v, hx });
       }
     return out;
@@ -198,7 +199,10 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
       // the finest scale a cell of this framing shows the mark at, in device pixels per unit (at most 8)
       if (a.ms === undefined || a.bs !== bs) {
         a.bs = bs;
-        a.ms = Math.min(8, bs * Math.max(...a.cells.map(({ m }) => Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])))));
+        a.ms = Math.min(
+          8,
+          bs * Math.max(...a.cells.map(({ m }) => Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]))))
+        );
       }
       const mk = markPic(a.ms);
       let mode = 0,

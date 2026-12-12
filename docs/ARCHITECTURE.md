@@ -11,13 +11,16 @@ Plain JavaScript ES modules, a 2D canvas, a WebGL post-pass and the Web Audio AP
 ## Layout
 
 ```
-index.html            markup: canvases, start dialog, settings panel; loads styles.css and src/main.js
+index.html            markup: the loading screen, canvases, launch controls, settings panel; loads styles.css,
+                      the web fonts (without blocking) and src/main.js
 styles.css            settings panel, start dialog, fallback CSS scanlines
 server.js             zero-dependency static server (npm start)
-assets/               nerv-logo.png (trimmed, transparent; nerv-logo-original.png is the source)
+assets/               nerv-logo.png (trimmed, transparent; nerv-logo-original.png is the source); favicon.svg,
+                      the tab icon, and its PNG copies (node tools/favicon.mjs renders them)
 music/                the two MP3s
 src/
-  main.js             boot: font loading, first scene, the requestAnimationFrame loop
+  main.js             boot: font loading (the launch console's faces first), the loading screen, first scene,
+                      the requestAnimationFrame loop
   app.js              scene manager: go(), startDash(), startEvent(), advance(), transitions, frame()
   dev.js              test and capture mode (URL parameters, see Testing)
   core/
@@ -52,7 +55,7 @@ src/
     camera.js         off-angle camera: camSet(kind), homography
   ui/
     dom.js            element lookups ($, hud, …)
-    scene-picker.js   SCENES list, the scene listbox, ◀ ▶ arrows, scene lock
+    scene-picker.js   SCENES list, the scene listbox, ◀ ▶ arrows, scene lock, ← → keys (stepScene)
     previews.js       the listbox's square preview icons, each drawn by its scene's own code
     fps.js            the frame-rate counter under the options tab
     standby.js        the launch screen, drawn on the canvas until LAUNCH (by the frame loop while `state.standby`)
@@ -129,6 +132,7 @@ docs/                 these notes
   - Make random choices in the factory (once per showing), not in `draw`.
   - Blinking is a hard toggle: `flip(lt, hz)` or `Math.floor(lt * hz) % 2`, never an alpha fade. See `docs/VIDEO-ANALYSIS.md` for the measured rates.
 - **Colour:** use `A(key)` era colours (`a b g r w c`), so the scene works in all three eras.
+- **Portrait (a phone held upright):** check `W < H` at draw time and lay the scene out for it, rather than letting a 16:9 layout shrink to a strip or run off the sides. The usual way is a portrait design space about 900 wide whose height follows the window, with side-by-side parts stacked. Keep the landscape path exactly as it was, and check it pixel by pixel against shots taken before the change. Every scene has a portrait layout since 2026-12-11 (DECISIONS.md).
 
 ## Adding a monitor-wall widget
 
@@ -167,7 +171,7 @@ All tools start the static server on a free port and drive headless Edge or Chro
 | `node tools/stress.mjs --only id1,id2 --nosmoke` | just these scenes/widgets (add `--import scenes/new.js` for an unregistered scene) |
 | `node tools/audio-test.mjs` | renders all 21 synthesized effects offline (peak, RMS, NaN check), and, when `sfx/` exists, one cue per category plus five scene beds (still sounding at 4–5 s, no click at the loop point) |
 | `node tools/sfx/extract.mjs --ref <folder>` | cuts the sound-design videos' effects into `sfx/` (see `docs/AUDIO.md`, Cues) |
-| `npm run site:media` / `npm run site` | builds `_site/` with `tools/build-site.mjs`: the app with `music/` and `sfx/`, exactly what GitHub Pages deploys, or the app files only (the claude.ai file set). The file lists live in `tools/publish-set.mjs`. `npm run serve-site` serves it at http://localhost:8081 |
+| `npm run site:media` / `npm run site` | builds `_site/` with `tools/build-site.mjs`: the app with `music/` and `sfx/`, exactly what GitHub Pages deploys (the app's files under `v/<content hash>/` for cache busting), or the app files only (the claude.ai file set). The file lists live in `tools/publish-set.mjs`. `npm run serve-site` serves it at http://localhost:8081 |
 | `node tools/host-test.mjs` | before republishing the artifact: serves only the published files (no `music/`) and checks the show starts and hand-loaded MP3s play and survive a reload (`--list` prints the file set) |
 | `node tools/perf.mjs --size 1920x1080` | per-scene setup and draw cost (worst case: each draw is forced to finish) |
 | `node tools/fps.mjs [--size 3840x2160] [--only id,id]` | live frame cost of the launch screen and every scene over its whole run on the real GPU path (drawing, raster, CRT shader), with the 1% low as fps; the 120 fps check |
@@ -181,6 +185,8 @@ http://localhost:8080/?scene=psycho&era=tv&t=4.4&freeze=1&hud=0&cam=none&seed=7
 ```
 
 The parameters are listed at the top of `src/dev.js`.
+
+Frozen captures can hide a layer bug: the full redraw that follows the fonts' arrival lands on the captured frame, so a board that clears its layer every anime frame and redraws only part of it still looks right. Check a scene that keeps a board layer with one live, unfrozen capture too (the scene running for a few seconds, then a screenshot); all 43 original screens were checked this way on 2026-12-11.
 
 ## Code style
 

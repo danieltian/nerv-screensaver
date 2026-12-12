@@ -95,6 +95,17 @@ export function camSet(kind, dur, opt = {}) {
       fy: rr(0.35, 0.65),
     });
   if (opt.yaw > 0) p.yaw = opt.yaw * sg;
+  // on a portrait screen (a phone held upright) the panel is narrow, so a close-up crops far more of it: the zoom
+  // beyond 1× is cut to a third and the framing kept near the centre, so the screen's edges stay in shot
+  if (W < H) {
+    // a roll swings a tall screen's corners far out sideways, so it is cut to 40 % too, and a rolled shot
+    // stands back a little so the corners stay in frame
+    p.roll *= 0.4;
+    p.zoom = Math.min(1 + (p.zoom - 1) * 0.35, 1 - Math.abs(p.roll) * 0.5);
+    p.fx = 0.5 + (p.fx - 0.5) * 0.4;
+    p.fy = 0.5 + (p.fy - 0.5) * 0.6;
+    p.oy = (p.oy || 0) * 0.6;
+  }
   // the camera holds still for the whole shot: angle and framing are set once, never panned or pushed
   Object.assign(K, { on: 1, a: p, b: p, t0: state.now, dur: Math.max(2, dur || 12), kind });
 }

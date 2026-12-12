@@ -4,12 +4,16 @@
 // The designers cut their sound on the picture cut, but each video's audio trails its picture by a steady 35–65 ms.
 // So the tool first measures that lag (the median distance from each catalogue cut to the biggest change in the
 // sound near it), then places every cut at catalogue time + lag and snaps it to the sharpest edge within ±45 ms.
-// Cuts are then faded and levelled (RMS −18 dBFS, peak ≤ −1 dBFS, at most +12 dB of gain) and written as WAV.
+// Cuts are then faded and levelled (RMS −18 dBFS, peak ≤ −1 dBFS, at most +12 dB of gain) and written as WAV, and
+// each is encoded as Ogg Opus beside it (tools/sfx/compress.mjs), which is what the app fetches. Last, the
+// library is profiled for the synthesized machinery (tools/sfx/profile.mjs → src/audio/profile.js).
 // sfx/index.json lists what was written; the app reads it (src/audio/cues.js) and falls back to synthesis without it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { compress } from './compress.mjs';
+import { profile } from './profile.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2),
@@ -184,7 +188,12 @@ const keep = new Map(index.cues.map(c => [c.id, c]));
 let wrote = 0;
 console.log('cue        catalogue        cut at            len    gain');
 for (const [v, yt] of Object.entries(videos)) {
-  const file = files.find(f => f.includes(yt) && f.endsWith('.mp4'));
+  // a video named by a path inside videos/ (the new set: 'new set/1.mp4'), or by the YouTube id in its file name
+  const file = /\.mp4$/i.test(yt)
+    ? fs.existsSync(path.join(REF, 'videos', yt))
+      ? yt
+      : null
+    : files.find(f => f.includes(yt) && f.endsWith('.mp4'));
   const todo = cues.filter(c => c.v === v && (!ONLY || ONLY.has(c.id)));
   if (!todo.length) continue;
   if (!file) {
@@ -194,7 +203,10 @@ for (const [v, yt] of Object.entries(videos)) {
   const st = decode(path.join(REF, 'videos', file)),
     dur = st.length / 2 / SR,
     L = bands(st),
-    inner = cues.filter(c => c.v === v).flatMap(c => c.t).filter(t => t > 0.001 && t < dur - 0.05),
+    inner = cues
+      .filter(c => c.v === v)
+      .flatMap(c => c.t)
+      .filter(t => t > 0.001 && t < dur - 0.05),
     offs = inner.map(t => change(L, t, 0.15) - t).sort((x, y) => x - y),
     lag = offs[Math.floor(offs.length / 2)];
   console.log(`${v}: audio trails the picture by ${(lag * 1000).toFixed(0)} ms (median of ${offs.length} cuts)`);
@@ -237,7 +249,9 @@ for (const [v, yt] of Object.entries(videos)) {
     console.log(
       `${c.id.padEnd(9)}  ${c.t[0].toFixed(2).padStart(6)}–${c.t[1].toFixed(2).padEnd(6)}  ${a
         .toFixed(3)
-        .padStart(7)}–${b.toFixed(3).padEnd(7)}  ${(n / SR).toFixed(2)} s  ${(20 * Math.log10(g)).toFixed(1).padStart(5)} dB`
+        .padStart(
+          7
+        )}–${b.toFixed(3).padEnd(7)}  ${(n / SR).toFixed(2)} s  ${(20 * Math.log10(g)).toFixed(1).padStart(5)} dB`
     );
   }
 }
@@ -246,3 +260,5 @@ index.cues = [...keep.values()].filter(c => order.has(c.id)).sort((x, y) => orde
 index.made = new Date().toISOString();
 fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index, null, 1));
 console.log(`${wrote} cues written to ${OUT}; index lists ${index.cues.length}`);
+compress();
+profile();

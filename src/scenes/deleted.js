@@ -1,6 +1,6 @@
 import { H, W, X } from '../core/canvas.js';
 import { E } from '../core/era.js';
-import { R, TAU, chance, hash, mkOnce, pad, ri, rr, shuffle } from '../core/util.js';
+import { R, TAU, chance, clamp, hash, lerp, mkOnce, pad, ri, rr, shuffle } from '../core/util.js';
 import { FB, MW, sz } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
@@ -51,14 +51,17 @@ function records(once) {
       });
       return out;
     };
+  // portrait (W < H): the screen ends inside the right edge, the lines are sized from the width so the narrow columns
+  // still hold dense prose, and the DELETED cells come 2 to a column row instead of 4, in more rows
   const geo = () => {
-    const x0 = W * 0.075,
-      x1 = W * 1.02,
+    const por = W < H,
+      x0 = W * 0.075,
+      x1 = W * (por ? 0.995 : 1.02),
       y0 = -H * 0.02,
       y1 = H * 0.84,
       mid = (x0 + x1) / 2,
-      lh = (y1 - y0) / 31;
-    return { x0, x1, y0, y1, mid, lh, f: `700 ${sz(lh * 0.92)}px "Courier New",Courier,monospace` };
+      lh = por ? Math.min((y1 - y0) / 31, W * 0.034) : (y1 - y0) / 31;
+    return { por, x0, x1, y0, y1, mid, lh, f: `700 ${sz(lh * 0.92)}px "Courier New",Courier,monospace` };
   };
   const g0 = geo(),
     colL = wrap((g0.mid - g0.x0) * 0.94, g0.f),
@@ -70,7 +73,7 @@ function records(once) {
     dur: 10,
     cam: 'tilt',
     draw(lt) {
-      const { x0, x1, y0, y1, mid, lh, f } = geo(),
+      const { por, x0, x1, y0, y1, mid, lh, f } = geo(),
         af = Math.floor(lt * 24),
         cyc = Math.floor(af / 18),
         a = af % 18,
@@ -104,16 +107,18 @@ function records(once) {
             X.fillText(t, x, y);
           }
       }
-      // DELETED cells: 4 per row in each column, the right column one row behind
-      const rh = (y1 - y0) / rows,
+      // DELETED cells: 4 per row in each column (portrait 2), the right column one row behind
+      const per = por ? 2 : 4,
+        nrow = por ? Math.max(rows, Math.round((y1 - y0) / (W * 0.07))) : rows,
+        rh = (y1 - y0) / nrow,
         cf = FB(rh * 0.5, 900);
       [
-        [x0 + W * 0.006, mid - W * 0.006, Math.round(step * (rows / 8))],
-        [mid + W * 0.006, x1, Math.max(0, Math.round(step * (rows / 8)) - 1 + (step === 8))],
+        [x0 + W * 0.006, mid - W * 0.006, Math.round(step * (nrow / 8))],
+        [mid + W * 0.006, x1, Math.max(0, Math.round(step * (nrow / 8)) - 1 + (step === 8))],
       ].forEach(([cx0, cx1, nr]) => {
-        const cw = (cx1 - cx0) / 4;
+        const cw = (cx1 - cx0) / per;
         for (let r = 0; r < nr; r++)
-          for (let c = 0; c < 4; c++) {
+          for (let c = 0; c < per; c++) {
             const x = cx0 + c * cw,
               y = y0 + r * rh;
             FR(x + 1, y + 1, cw - 2, rh - 2, '#e8403a');
@@ -142,12 +147,13 @@ function records(once) {
         X.arc(W * sx, H * sy, Math.min(W, H) * 0.012, 0, TAU);
         X.fill();
       }
+      // (portrait: larger, on the bezel under the screen, clear of the narrow left column)
       const d = new Date(),
         hh = d.getHours(),
         tm = `${pad(hh % 12 || 12)}:${pad(d.getMinutes())}`,
-        bf = Math.min(H * 0.05, W * 0.03),
-        bx = W * 0.012,
-        by = H * 0.7,
+        bf = Math.min(H * 0.05, W * (por ? 0.06 : 0.03)),
+        bx = por ? x0 : W * 0.012,
+        by = por ? H * 0.855 : H * 0.7,
         bw = bf * 3.6,
         bhh = bf * 1.3;
       X.fillStyle = '#0a4048';
@@ -209,15 +215,49 @@ function board(once) {
     gap = Math.max(0.06, gap * 0.86);
   });
   const per = t + 3; // after the last break, hold, then the board comes back whole (long CYCLE settings)
+  /* portrait (W < H): filling the screen with the 16:9 board would show a sliver of it, cut through the labels at both
+     edges. Instead a window at most 700 units wide and 1200 tall (widening to the landscape framing as the screen
+     squares up) over the lower half of the 45° block and the staircase, with more wiring above and below the slots
+     (fixed by hash, so the landscape board's random draws are unchanged); a label the screen edge would cut is left
+     out. */
+  const ext = [...Array(30).keys()].map(j => (j < 14 ? j - 14 : j + 20)),
+    moreWires = ext.map(i => {
+      const y = -60 + i * 31,
+        xb = 500 + 800 * hash(i * 7.31 + 0.4);
+      return [
+        [1700, y],
+        [xb, y],
+        [xb - 900, y + 900 * Math.tan(ang)],
+      ];
+    }),
+    moreVias = Array.from({ length: 40 }, (_, j) => [
+      hash(j * 3.17 + 0.21) * 1600,
+      j < 20 ? -440 * hash(j * 5.3 + 0.7) : 900 + 480 * hash(j * 5.3 + 0.7),
+    ]);
   return {
     dur: 10,
     draw(lt) {
       FR(0, 0, W, H, '#b04a0c');
-      const s = Math.max(W / 1600, H / 900), // fill the frame; the board is cropped like the reference
-        ox = (W - 1600 * s) / 2,
+      // landscape fills the frame (the board is cropped like the reference); portrait frames the window above
+      const por = W < H,
+        sq = clamp((W / H - 0.6) / 0.4, 0, 1),
+        s = por ? Math.max(W / lerp(700, 900, sq), H / 1200) : Math.max(W / 1600, H / 900),
+        ox = por ? W / 2 - lerp(700, 800, sq) * s : (W - 1600 * s) / 2,
         oy = (H - 900 * s) / 2,
         af = Math.floor(lt * 24),
-        lap = Math.floor(lt / per);
+        lap = Math.floor(lt / per),
+        // is this slot's label (local x from x0, 22 units tall) wholly on screen?
+        whole = (q, x0, w) => {
+          const c = Math.cos(q.a),
+            sn = Math.sin(q.a);
+          for (const lx of [x0, x0 + w])
+            for (const ly of [-11, 12]) {
+              const px = ox + s * (q.x + c * lx - sn * ly),
+                py = oy + s * (q.y + sn * lx + c * ly);
+              if (px < 0 || py < 0 || px > W || py > H) return false;
+            }
+          return true;
+        };
       lt -= lap * per;
       once('c' + lap, true, () => sfx('chatter'));
       X.save();
@@ -226,13 +266,13 @@ function board(once) {
       X.strokeStyle = '#3a1000';
       X.lineWidth = 2.2;
       X.lineJoin = 'round';
-      wires.forEach(P => {
+      (por ? wires.concat(moreWires) : wires).forEach(P => {
         X.beginPath();
         P.forEach(([x, y], k) => (k ? X.lineTo(x, y) : X.moveTo(x, y)));
         X.stroke();
       });
       X.fillStyle = '#2a0800';
-      vias.forEach(([x, y]) => X.fillRect(x - 5, y - 4, 10, 8));
+      (por ? vias.concat(moreVias) : vias).forEach(([x, y]) => X.fillRect(x - 5, y - 4, 10, 8));
       for (const q of S) {
         const gone = q.tb !== undefined && lt >= q.tb;
         if (gone) once('b' + lap + q.x + q.y, true, () => chatS('relay'));
@@ -243,7 +283,7 @@ function board(once) {
           th = 36;
         if (!gone) {
           FR(-hl, -th / 2, q.l, th, '#050100');
-          if (q.n) {
+          if (q.n && (!por || whole(q, -hl + 14, MW(pad(q.n, 5), FB(22, 800))))) {
             const hiNow = q.hi && q.tb - lt < 2 / 24 && q.tb > lt;
             X.font = FB(22, 800);
             X.textAlign = 'left';

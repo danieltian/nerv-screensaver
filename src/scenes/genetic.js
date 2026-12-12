@@ -1,5 +1,5 @@
 import { H, W, X } from '../core/canvas.js';
-import { hash, mkOnce, rr } from '../core/util.js';
+import { clamp, hash, mkOnce, rr } from '../core/util.js';
 import { A } from '../core/era.js';
 import { FB, T } from '../core/type.js';
 import { DS, flickered, FR, L, mbox } from '../core/draw.js';
@@ -19,6 +19,17 @@ const ZY = 450,
     [-13, 8, '#38b030', '#78c838'],
     [-30, 8, '#28c0c8', '#2848c0'],
   ];
+/* portrait (a phone held upright): a design space 900 units wide whose height follows the window (1200 … 1800), so
+   the scale and the bands stretch down the tall frame instead of shrinking to a 16:9 strip. Returns the height;
+   X.restore() after. */
+function pspace() {
+  const dh = clamp((900 * H) / W, 1200, 1800),
+    s = Math.min(W / 900, H / dh);
+  X.save();
+  X.translate((W - 900 * s) / 2, (H - dh * s) / 2);
+  X.scale(s, s);
+  return dh;
+}
 
 EV('genetic', { tv: 1.6, eoe: 1.2, rb: 1.5 }, 'plan', () => {
   const once = mkOnce(),
@@ -51,10 +62,87 @@ EV('genetic', { tv: 1.6, eoe: 1.2, rb: 1.5 }, 'plan', () => {
       }
     }
   };
+  const label = v => (v === 0 ? '±00' : (v > 0 ? '+' : '') + v);
+  /* the portrait layout: the title box on top, the blood-type box at the bottom, and between them the scale stretched
+     to the height, so each band is taller (more rows of cells), its cells 1.3× the landscape size; the bands run off
+     the right edge as they do in landscape */
+  function portrait(af, done, o) {
+    const dh = pspace(),
+      y0 = 200, // +40
+      y1 = dh - 200, // -40
+      sc = (y1 - y0) / 80,
+      zy = (y0 + y1) / 2,
+      m = 1.3,
+      bx = 150,
+      bw = 900 - bx;
+    X.strokeStyle = o;
+    X.fillStyle = o;
+    X.lineWidth = 4;
+    L(124, y0 - 14, 124, y1 + 14);
+    for (let v = -40; v <= 40; v += 2) {
+      const y = zy - v * sc;
+      L(124, y, v % 10 ? 140 : 158, y);
+      if (v % 10 === 0) T(label(v), 114, y, FB(30, 800), o, 'right', 'middle');
+    }
+    for (let x = bx + 80; x < 900; x += 92 * m) FR(x, y1 + 26, 4, 18, o);
+    BANDS.forEach(([c, hh, ct, cb], k) => {
+      const yt = zy - (c + hh) * sc,
+        bh = (hh * 2 * sc) / m,
+        off = k === alt ? (af % 2) * 997 : af;
+      X.save();
+      X.beginPath();
+      X.rect(bx, yt - 4, bw, hh * 2 * sc + 8);
+      X.clip();
+      X.translate(bx + 10, yt);
+      X.scale(m, m);
+      const g = X.createLinearGradient(0, 0, 0, bh);
+      g.addColorStop(0, ct);
+      g.addColorStop(1, cb);
+      X.beginPath();
+      for (let i = 0; i * P < bw / m + P; i++) block(i + off, k, i * P, 0, bh);
+      X.globalAlpha = 0.72;
+      X.fillStyle = g;
+      X.fill();
+      X.restore();
+    });
+    X.globalAlpha = 1;
+    FR(bx, zy - 2, bw, 4, o);
+    mbox(
+      [
+        ['GENETIC PATTERN:', 1.4],
+        ['COMPARED with KNOWN DATA', 0.75],
+      ],
+      880,
+      28,
+      52,
+      'a',
+      'right'
+    );
+    if (done || af % 2 === 0)
+      mbox(
+        [
+          ['BLOOD TYPE : ANALYZING', 1],
+          ['GL-1·2·3  SEQ.' + String(1000 + (af % 9000)).slice(-4), 0.6],
+        ],
+        880,
+        dh - 146,
+        48,
+        'a',
+        'right',
+        true
+      );
+    X.restore();
+  }
   return flickered({
     dur: 11,
     draw(lt) {
       FR(0, 0, W, H, '#000');
+      if (W < H) {
+        once('c', true, () => sfx('chatter'));
+        const done = lt > scan;
+        if (done) once('m', true, () => sfx('ok'));
+        return portrait(Math.floor(Math.min(lt, scan) * 24), done, A('a'));
+      }
       DS();
       once('c', true, () => sfx('chatter'));
       const done = lt > scan,

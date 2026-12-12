@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { R, clamp, mkOnce, pad, ri, rr } from '../core/util.js';
 import { A, CEL } from '../core/era.js';
-import { FB, FT, T } from '../core/type.js';
+import { FB, FT, T, fit } from '../core/type.js';
 import { FR, stripes } from '../core/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -33,7 +33,8 @@ const GL = {
     ],
   ],
 };
-const GAP = 0.16,
+const fb8 = z => FB(z, 800),
+  GAP = 0.16,
   SLANT = 0.22,
   WORD = 'WARNING';
 // draw the logo with its left edge at x, cap top at y, cap height h, stretched sx wide
@@ -88,6 +89,22 @@ EV('warnbig', { tv: 1.8, eoe: 2.2, rb: 0.8 }, 'battle', () => {
     tab = Array.from({ length: 24 }, () =>
       Array.from({ length: ri(14, 20) }, () => (R() < 0.3 ? 'ERR' + pad(ri(0, 99)) : pad(ri(0, 99999), 5))).join(' ')
     );
+  /* Portrait: fit the plate (the logo's left end to the plate's right end, as the roll turns them) to the width, with
+     the logo a fifth of the way down; the rest of the frame is the table. Returns the table's bottom (design units)
+     that reaches past the screen's lower corners. */
+  function frameP() {
+    const c = Math.cos(roll),
+      n = Math.sin(roll),
+      uL = -660 * c - 145 * n - 20,
+      uR = 760 * c - 120 * n + 8,
+      sp = (W * 0.93) / (uR - uL),
+      tx = W * 0.04 - sp * uL,
+      ty = H * 0.2 + 205 * sp;
+    X.translate(tx, ty);
+    X.rotate(-roll);
+    X.scale(sp, sp);
+    return ((W - tx) / sp) * n + ((H - ty) / sp) * c + 60;
+  }
   return {
     dur: 8,
     // framing is drawn into the scene, so no random camera on top of it
@@ -123,25 +140,60 @@ EV('warnbig', { tv: 1.8, eoe: 2.2, rb: 0.8 }, 'battle', () => {
       }
       const rc = CEL() ? '#d01838' : A('r'),
         dk = CEL() ? '#5a0a16' : A('r', 0.4),
-        s = Math.max(W / 1600, H / 900);
+        port = W < H;
       X.save();
-      X.translate(W / 2, H / 2);
-      X.rotate(-roll);
-      X.scale(s, s);
+      // portrait (a phone held upright) frames the plate, not the screen's middle: see frameP; it returns how far
+      // down the table has to run to fill the tall frame
+      let yb = 0;
+      if (port) yb = frameP();
+      else {
+        const s = Math.max(W / 1600, H / 900);
+        X.translate(W / 2, H / 2);
+        X.rotate(-roll);
+        X.scale(s, s);
+      }
+      const lk = port ? 1.8 : 1; // portrait draws the plate smaller, so its outlines are thickened to match
       // the plate: black backing (static never covers it) with a red outline, running off the left edge
       FR(-1200, -300, 1960, 180, '#080002');
       X.globalAlpha = lvl;
       X.strokeStyle = rc;
-      X.lineWidth = 5;
+      X.lineWidth = 5 * lk;
       X.strokeRect(-1200, -300, 1960, 180);
       X.beginPath();
       X.arc(722, -210, 13, 0, Math.PI * 2);
       X.stroke();
       if (word) logo(-660, -275, 130, 1.1, rc);
-      FR(-1200, -96, 1960, 6, rc);
-      T('DAMAGE CONTROL', -40, -56, FB(34, 800), rc, 'left', 'middle');
-      T('CAUTION', 430, -56, FB(30, 800), rc, 'left', 'middle');
+      FR(-1200, -96, 1960, 6 * lk, rc);
+      if (port) {
+        // larger type, moved left so both words fit under the plate
+        const d = 'DAMAGE CONTROL',
+          c = 'CAUTION';
+        T(d, -330, -56, FB(fit(d, fb8, 560, 58), 800), rc, 'left', 'middle');
+        T(c, 330, -56, FB(fit(c, fb8, 230, 52), 800), rc, 'left', 'middle');
+      } else {
+        T('DAMAGE CONTROL', -40, -56, FB(34, 800), rc, 'left', 'middle');
+        T('CAUTION', 430, -56, FB(30, 800), rc, 'left', 'middle');
+      }
       X.globalAlpha = 1;
+      if (port) {
+        // the table runs down past the bottom of the tall frame and far off its left edge, rows repeating
+        FR(-1700, -20, 2360, yb + 20, '#050001');
+        X.globalAlpha = lvl;
+        X.strokeStyle = rc;
+        X.lineWidth = 3 * lk;
+        X.strokeRect(-1700, -20, 2270, yb + 20);
+        X.save();
+        X.beginPath();
+        X.rect(-1700, -20, 2275, yb + 20);
+        X.clip();
+        for (let i = 0; 20 + i * 50 < yb; i++)
+          T(tab[i % tab.length], -1650, 20 + i * 50, FT(36), i % 5 === 2 ? rc : dk, 'left', 'middle');
+        X.restore();
+        stripes(580, -20, 80, yb + 20, rc, 22, 0);
+        X.globalAlpha = 1;
+        X.restore();
+        return;
+      }
       // table panel: black backing, dim rows of tiny text, a static red/black hazard column on its right edge
       FR(-1000, -20, 1660, 760, '#050001');
       X.globalAlpha = lvl;

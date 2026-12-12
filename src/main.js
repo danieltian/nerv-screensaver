@@ -16,6 +16,23 @@ import { cycUI, eraLabel, volFill } from './ui/controls.js';
 import './ui/fps.js';
 
 /* ---------- boot ---------- */
+// The web fonts' stylesheet comes with media="print" (index.html), so it never holds up the first paint or the
+// scripts. Switch it on once it has arrived (a print sheet that has loaded has a .sheet), and only then ask for
+// the faces: before that the browser knows no "Noto Serif JP" to load.
+function fontCss() {
+  const l = document.getElementById('gf');
+  return new Promise(res => {
+    if (!l || l.media !== 'print') return res();
+    const on = () => {
+      l.media = 'all';
+      res();
+    };
+    if (l.sheet) return on();
+    l.addEventListener('load', on, { once: true });
+    l.addEventListener('error', on, { once: true });
+    setTimeout(on, 8000);
+  });
+}
 // The Japanese web font is split into subsets. Load the ones covering every kanji and kana the scenes draw
 // (canvas text does not trigger font loading by itself).
 async function usedGlyphs() {
@@ -49,8 +66,29 @@ async function usedGlyphs() {
   nx.putImageData(id, 0, 0);
   $('noise').style.backgroundImage = `url(${nc.toDataURL()})`;
 }
+// The launch console's own faces and kanji come first, and the loading screen waits for these alone; then every
+// face and every kanji the scenes draw. The console's kanji are read from its own source, so they can't drift.
+const consoleFonts = !document.fonts
+  ? Promise.resolve()
+  : fontCss()
+      .then(() =>
+        fetch(new URL('./ui/standby.js', import.meta.url), { cache: 'force-cache' })
+          .then(r => r.text())
+          .catch(() => '')
+      )
+      .then(t =>
+        Promise.all([
+          document.fonts.load('900 40px "Noto Serif JP"', [...new Set(t.match(/[　-ヿ㐀-鿿＀-￯]/g) || [])].join('')),
+          document.fonts.load('900 20px "Archivo"'),
+          document.fonts.load('800 20px "Archivo"'),
+          document.fonts.load('700 20px "Archivo Narrow"'),
+          document.fonts.load('600 20px "Archivo Narrow"'),
+        ])
+      )
+      .catch(() => {});
 if (document.fonts)
-  usedGlyphs()
+  consoleFonts
+    .then(usedGlyphs)
     .then(jp =>
       Promise.all([
         document.fonts.load('900 40px "Noto Serif JP"', jp + 'EPISODE:0123456789NERVWILLE'),
@@ -82,6 +120,25 @@ state.scene.t0 = 0;
 // until LAUNCH the frame loop draws the launch screen (ui/standby.js), not a scene; test and capture URLs (any
 // query beyond ?era= and ?seed=) draw scenes from the start as before
 state.standby = [...new URLSearchParams(location.search).keys()].every(k => k === 'era' || k === 'seed');
+// the loading screen (index.html): the program is running; it comes off once the web fonts are in, so the launch
+// console appears in its own type, or after 3 s with whatever has arrived. Test and capture URLs skip it.
+{
+  const ld = $('load'),
+    ok = id => {
+      const b = $(id);
+      if (b) {
+        b.textContent = 'OK';
+        b.className = 'ok';
+      }
+    },
+    off = () => ld && ld.isConnected && requestAnimationFrame(() => requestAnimationFrame(() => ld.remove()));
+  ok('ldP');
+  if (!state.standby) ld && ld.remove();
+  else {
+    consoleFonts.then(() => (ok('ldF'), off()));
+    setTimeout(off, 3000);
+  }
+}
 applyDur(state.scene);
 state.dashN = 1;
 setMood(DASH_MOOD[state.scene.alert]);
@@ -94,9 +151,11 @@ IDB.open()
       if (v && v.ab) AU.user[k] = { name: String(v.name || 'file'), ab: v.ab, buf: null };
     }
   });
-try {
-  $('bGo').focus({ preventScroll: true });
-} catch (e) {}
+// keyboard focus on LAUNCH, so Enter starts; a touchscreen has no keyboard and would only show the focus ring
+if (!(window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches))
+  try {
+    $('bGo').focus({ preventScroll: true });
+  } catch (e) {}
 // test and capture mode: ?scene=psycho&era=tv&t=4.4&freeze=1&hud=0 (see docs/ARCHITECTURE.md, Testing)
 // A failure here must not stop the show from starting.
 if (location.search.length > 1)

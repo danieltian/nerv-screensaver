@@ -1,22 +1,29 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { TAU, clamp, flip, hash, mkOnce, n1, pad, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS, fit } from '../core/type.js';
-import { FR, L, SR, flickered, lbox, mbox, seven } from '../core/draw.js';
+import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
+import { FR, L, SR, flickered, mbox, seven } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
-/* Seismic array (地震観測網). Not in the reference videos: an original screen in the monitors' vocabulary.
-   Left, the record of 8–12 stations, running 8× real time and stepping left on twos: quiet microseism until an
-   event arrives, then the P and S waves reach the stations in turn by distance, each arrival picked with a blue P
-   or red S mark, a flat band under the shaking and the row's status cells lit. Right, the epicentre map: the
-   stations round HQ, a range circle at each station once its S−P time is known, closing in held steps on the
-   source, and an estimate that tightens as more circles close. Three events, each nearer and stronger (the source
-   is moving on HQ): the epicentres are joined into a track with its projection, and the third ends in EPICENTRE
-   LOCKED. Readouts: ORIGIN TIME (seven-segment), a giant MAGNITUDE, DEPTH, EPICENTRE, PICKS, SOURCE.
-   The static layer is drawn once per size; the record (bands, traces, picks, time axis) is drawn in one-second
-   chunks, each once, and copied into place; only the status cells, the map's circles and the readouts are drawn
-   every frame. */
+/* Seismic array (地震観測網). Not in the reference videos: an original screen in the monitors' vocabulary, laid out
+   as a top ribbon over a full-width record:
+   - the ribbon: the title cell, then the hypocentre solution as a row of cells: EVENT, ORIGIN TIME (seven-segment),
+     a giant MAGNITUDE, DEPTH, EPICENTRE, PICKS, SOURCE;
+   - below it, the record of 8–12 stations across the width, running 8× real time and stepping left on twos: quiet
+     microseism until an event arrives, then the P and S waves reach the stations in turn by distance, each arrival
+     picked with a blue P or red S mark, a flat band under the shaking and the row's status cells lit;
+   - the epicentre map as a card inside the record's older (left) end: the stations round HQ, a range circle at each
+     station once its S−P time is known, closing in held steps on the source, and an estimate that tightens as more
+     circles close;
+   - the event sequence as a ladder down the right side, which is also the status: MONITORING, then for each event
+     DETECTED, LOCATING, SOLVED; SOURCE MOVING after the second; EPICENTRE LOCKED at the end. The step reached is
+     solid (flashing as the old status chip did), the ones passed are ticked.
+   Three events, each nearer and stronger (the source is moving on HQ): the epicentres are joined into a track with
+   its projection, and the third ends in EPICENTRE LOCKED.
+   The static parts are drawn once per size into a layer (the map card into its own, as the record runs under it);
+   the record (bands, traces, picks, time axis) is drawn in one-second chunks, each once, and copied into place; only
+   the status cells, the map's circles, the ladder and the readouts are drawn every frame. */
 const DUR = 12.5,
   RHZ = 12, // record steps a second (on twos)
   SPN = 8, // samples a step
@@ -30,15 +37,33 @@ const DUR = 12.5,
   CLOSE = 0.5, // s for a range circle to close on its true radius
   CL = 1.2, // the trace clips at the rails here, just past its row (units of 0.45 row heights)
   NCACHE = 7200; // samples kept per station (75 s of scene)
-const CODES = ['KMR', 'ASG', 'TNZ', 'OWK', 'SNG', 'HKB', 'MYN', 'KGR', 'NBT', 'YMS', 'TKO', 'OHR', 'SKM', 'IZK', 'GTB', 'KZN'];
-const ROWS = [
-  ['EVENT', '事象', 0.9],
-  ['ORIGIN TIME', '発震時刻', 1.25],
-  ['MAGNITUDE', '規模', 1.7],
-  ['DEPTH', '深さ', 0.9],
-  ['EPICENTRE', '震央', 0.9],
-  ['PICKS', '検測', 0.9],
-  ['SOURCE', '震源移動', 0.9],
+const CODES = [
+  'KMR',
+  'ASG',
+  'TNZ',
+  'OWK',
+  'SNG',
+  'HKB',
+  'MYN',
+  'KGR',
+  'NBT',
+  'YMS',
+  'TKO',
+  'OHR',
+  'SKM',
+  'IZK',
+  'GTB',
+  'KZN',
+];
+// the ribbon's readout cells: English, Japanese, share of the width
+const CELLS = [
+  ['EVENT', '事象', 1.05],
+  ['ORIGIN TIME', '発震時刻', 1.6],
+  ['MAGNITUDE', '規模', 1.05],
+  ['DEPTH', '深さ', 0.85],
+  ['EPICENTRE', '震央', 1.05],
+  ['PICKS', '検測', 0.95],
+  ['SOURCE', '震源移動', 1.25],
 ];
 
 EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
@@ -105,6 +130,17 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
     lake = { x: rr(-22, 22), y: rr(-22, 22), r: rr(5, 8), ph: [rr(0, TAU), rr(0, TAU), rr(0, TAU)] },
     cache = {},
     smp = sta.map(() => new Float32Array(NCACHE + 720).fill(NaN)); // from sample −720
+  // the event sequence down the ladder: [Japanese, English, when it is reached (scene s), colour, event number]
+  const steps = [['監視中', 'MONITORING', 0, 'a', 0]];
+  evs.forEach((e, k) => {
+    steps.push(
+      ['震動検知', 'DETECTED', e.p1, 'r', k + 1],
+      ['震源推定', 'LOCATING', e.p1 + 0.6, 'b', k + 1],
+      ['震源決定', 'SOLVED', e.tSol, k === 2 ? 'r' : 'w', k + 1]
+    );
+    if (k === 1) steps.push(['震源移動', 'SOURCE MOVING', Math.min(e.tSol + 0.5, evs[2].p1 - 0.1), 'r', 0]);
+  });
+  steps.push(['震源確定', 'EPICENTRE LOCKED', tLock, 'r', 0]);
 
   /* ---------- the record ---------- */
   // the ground motion at station i, sample n (n = 0 at the start of the showing)
@@ -132,7 +168,10 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
   };
   const clock = sec => {
     const t = (((b0 + sec) % 86400) + 86400) % 86400;
-    return [`${pad(Math.floor(t / 3600))}:${pad(Math.floor(t / 60) % 60)}:${pad(Math.floor(t) % 60)}`, pad(Math.floor((t % 1) * 100))];
+    return [
+      `${pad(Math.floor(t / 3600))}:${pad(Math.floor(t / 60) % 60)}:${pad(Math.floor(t) % 60)}`,
+      pad(Math.floor((t % 1) * 100)),
+    ];
   };
   // the latest event whose first arrival has been picked
   const cur = qt => {
@@ -150,55 +189,51 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
     const land = W >= H * 1.1,
       s = (land ? Math.min(W, H * 1.7) : Math.min(W * 1.5, H)) / 100,
       m = s * 1.5,
-      hh = s * 7,
-      top = m + hh + s * 0.6,
-      bot = H - m - s * 2.2;
-    let Tp, Mp, Rp;
+      bh = s * 2.3, // a bar's height
+      rh = land ? s * 10 : s * 18, // the ribbon: one row of cells, or two on a tall screen
+      rib = { x: m, y: m, w: W - m * 2, h: rh },
+      top = m + rh + m,
+      bot = H - m - s * 2.2,
+      lw = land ? Math.min(W * 0.19, s * 30) : W * 0.3,
+      Lp = { x: W - m - lw, y: top, w: lw, h: bot - top },
+      Tp = { x: m, y: top, w: W - m * 3 - lw, h: bot - top },
+      lab = Math.min(Tp.w * 0.22, s * 8.5); // the station tags' column
+    let Rp, Mp;
     if (land) {
-      const tw = (W - m * 3) * 0.6,
-        rx = m * 2 + tw,
-        rw = W - rx - m,
-        mh = Math.min(rw * 0.82 + s * 2.3, (bot - top) * 0.56);
-      Tp = { x: m, y: top, w: tw, h: bot - top };
-      Mp = { x: rx, y: top, w: rw, h: mh };
-      Rp = { x: rx, y: top + mh + m, w: rw, h: bot - top - mh - m };
+      // the record fills the panel; the map is a card over its older end, at the lower left
+      Rp = Tp;
+      const ax = s * 2.3,
+        ch = Math.min((Tp.h - bh - ax) * 0.6, (Tp.w - lab) * 0.42),
+        cw = Math.min(ch * 1.1, (Tp.w - lab) * 0.42);
+      Mp = { x: Tp.x + lab + s * 0.6, y: Tp.y + Tp.h - ax - ch - s * 0.6, w: cw, h: ch };
     } else {
-      const av = bot - top - m,
-        th = av * 0.52,
-        y2 = top + th + m,
-        h2 = bot - y2;
-      Tp = { x: m, y: top, w: W - m * 2, h: th };
-      if ((W - m * 3) / 2 >= h2 * 0.6) {
-        const hw = (W - m * 3) / 2;
-        Mp = { x: m, y: y2, w: hw, h: h2 };
-        Rp = { x: m * 2 + hw, y: y2, w: hw, h: h2 };
-      } else {
-        Mp = { x: m, y: y2, w: W - m * 2, h: h2 * 0.58 };
-        Rp = { x: m, y: y2 + h2 * 0.58 + m, w: W - m * 2, h: h2 * 0.42 - m };
-      }
+      // a tall screen: the record over the upper part of the panel, the map card under it
+      const ch = Math.min(Tp.w * 0.95, Tp.h * 0.4);
+      Rp = { x: Tp.x, y: Tp.y, w: Tp.w, h: Tp.h - ch - m };
+      Mp = { x: Tp.x, y: Tp.y + Tp.h - ch, w: Tp.w, h: ch };
     }
-    return { land, s, m, hh, top, bot, Tp, Mp, Rp };
+    return { land, s, m, bh, bot, rib, Tp, Rp, Mp, Lp };
   }
-  /* the trace panel's parts. A sample is m/8 device pixels wide, so a record step (8 samples) and a chunk (CH
-     samples, cw px) are whole pixels; the window holds as many whole steps as fit (about NWIN samples, 40 s) and
-     is right-aligned on a device pixel: every copy of the record is pixel for pixel. */
+  /* the record's parts. A sample is m/8 device pixels wide, so a record step (8 samples) and a chunk (CH samples,
+     cw px) are whole pixels; the window holds as many whole steps as fit (about NWIN samples, 40 s) and is
+     right-aligned on a device pixel: every copy of the record is pixel for pixel. */
   const tg = g => {
-    const { Tp, s } = g,
+    const { Rp, s } = g,
       k = X.canvas.width / W,
       bh = s * 2.3,
       ax = s * 2.3,
-      lw = Math.min(Tp.w * 0.22, s * 8.5),
-      sw = Tp.w > s * 48 ? s * 8.5 : 0,
-      xr = Tp.x + Tp.w - sw,
-      wd = Math.max(8, (xr - Tp.x - lw) * k), // device px available
+      lw = Math.min(Rp.w * 0.22, s * 8.5),
+      sw = Rp.w > s * 48 ? s * 8.5 : 0,
+      xr = Rp.x + Rp.w - sw,
+      wd = Math.max(8, (xr - Rp.x - lw) * k), // device px available
       mm = Math.max(1, Math.round((wd / NWIN) * 8)),
       pd = mm / 8,
       nw = clamp(Math.floor(wd / pd / SPN) * SPN, SPN * 4, NWIN + 160),
       cw = CH * pd,
       x1 = Math.floor(xr * k) / k,
       x0 = x1 - (nw * pd) / k,
-      y0 = Math.round((Tp.y + bh) * k) / k,
-      y1 = Math.round((Tp.y + Tp.h - ax) * k) / k;
+      y0 = Math.round((Rp.y + bh) * k) / k,
+      y1 = Math.round((Rp.y + Rp.h - ax) * k) / k;
     return { k, bh, ax, lw, sw, cw, pd, nw, px: pd / k, x0, x1, y0, y1, rh: (y1 - y0) / nS };
   };
   // the map's drawing area and scale
@@ -211,72 +246,107 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
       h = Mp.h - bh - 1;
     return { x, y, w, h, cx: x + w / 2, cy: y + h / 2, ppk: Math.min(w, h) / (2 * SPAN) };
   };
-  // the readout rows
-  const rows = g => {
-    const { Rp, s } = g,
+  // the ribbon's cells: the title, then the readouts
+  const cells = g => {
+    const { rib, s, land } = g,
+      gap = s * 0.5,
+      tot = CELLS.reduce((a, c) => a + c[2], 0);
+    if (land) {
+      const tw = rib.w * 0.2,
+        u = (rib.w - tw - gap * CELLS.length) / tot;
+      let x = rib.x + tw + gap;
+      return {
+        title: { x: rib.x, y: rib.y, w: tw, h: rib.h },
+        r: CELLS.map(c => {
+          const o = { x, y: rib.y, w: u * c[2], h: rib.h };
+          x += u * c[2] + gap;
+          return o;
+        }),
+      };
+    }
+    // two rows: the title and three readouts, then four readouts
+    const h = (rib.h - gap) / 2,
+      row = (list, y, x0, w) => {
+        const t = list.reduce((a, i) => a + CELLS[i][2], 0),
+          u = (w - gap * (list.length - 1)) / t;
+        let x = x0;
+        return list.map(i => {
+          const o = { x, y, w: u * CELLS[i][2], h };
+          x += u * CELLS[i][2] + gap;
+          return o;
+        });
+      },
+      tw = rib.w * 0.34,
+      a = row([0, 1, 2], rib.y, rib.x + tw + gap, rib.w - tw - gap),
+      b = row([3, 4, 5, 6], rib.y + h + gap, rib.x, rib.w);
+    return { title: { x: rib.x, y: rib.y, w: tw, h }, r: [...a, ...b] };
+  };
+  // the ladder's rungs
+  const rungs = g => {
+    const { Lp, s } = g,
       bh = s * 2.3,
-      tot = ROWS.reduce((a, r) => a + r[2], 0),
-      u = (Rp.h - bh - s * 0.6) / tot;
-    let y = Rp.y + bh + s * 0.3;
-    return ROWS.map(r => {
-      const o = { x: Rp.x + s * 0.8, y, w: Rp.w - s * 1.6, h: u * r[2], f: Math.min(u * 0.52, s * 1.35) };
-      y += u * r[2];
+      n = steps.length + 1, // the last rung is double height
+      gp = s * 0.35,
+      u = (Lp.h - bh - s * 0.6 - gp * (steps.length - 1)) / n;
+    let y = Lp.y + bh + s * 0.6;
+    return steps.map((_, i) => {
+      const h = i === steps.length - 1 ? u * 2 : u,
+        o = { x: Lp.x + s * 2.2, y, w: Lp.w - s * 2.2, h };
+      y += h + gp;
       return o;
     });
   };
 
-  /* ---------- the static layer ---------- */
-  function layer(g) {
+  /* ---------- the static layers ---------- */
+  function layer(name, r, draw) {
     const c = X.canvas,
-      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${document.fonts ? document.fonts.status : ''}`;
-    if (cache.k !== key) {
-      const o = cache.c || document.createElement('canvas');
-      o.width = c.width;
-      o.height = c.height;
+      k = c.width / W,
+      rx = Math.round(r.x * k) / k, // on whole device pixels, so the copy is pixel for pixel
+      ry = Math.round(r.y * k) / k,
+      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}/${rx},${ry},${r.w},${r.h}`,
+      e = cache[name] || (cache[name] = {});
+    if (e.k !== key) {
+      const o = e.c || document.createElement('canvas');
+      o.width = Math.max(1, Math.ceil(r.w * k));
+      o.height = Math.max(1, Math.ceil(r.h * k));
       const ctx = o.getContext('2d'),
         back = retarget(ctx, W, H);
       try {
-        ctx.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-        drawStatic(g);
+        ctx.setTransform(k, 0, 0, k, -rx * k, -ry * k);
+        draw();
       } finally {
         back();
       }
-      cache.c = o;
-      cache.k = key;
+      e.c = o;
+      e.k = key;
     }
-    return cache.c;
+    X.drawImage(e.c, rx, ry, e.c.width / k, e.c.height / k);
   }
   function bar(r, title, jp, g) {
     const { s } = g,
       bh = s * 2.3;
     FR(r.x, r.y, r.w, bh, A('a'));
     const jw = MW(jp, FM(bh * 0.7)),
-      f = FB(Math.min(bh * 0.62, fit(title, z => FB(z, 900), Math.max(4, r.w - jw - s * 2.4), 99, 0.92)), 900);
+      f = FB(
+        Math.min(
+          bh * 0.62,
+          fit(title, z => FB(z, 900), Math.max(4, r.w - jw - s * 2.4), 99, 0.92)
+        ),
+        900
+      );
     T(title, r.x + s * 0.7, r.y + bh * 0.54, f, '#000', 'left', 'middle', 0.92);
     TS(jp, r.x + r.w - s * 0.7, r.y + bh * 0.56, FM(bh * 0.7), '#000', bh * 0.02, 'right', 'middle');
     SR(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, A('a', 0.7), Math.max(1, s * 0.12));
     return bh;
   }
   function drawStatic(g) {
-    const { s, m, hh } = g;
-    // header: the giant Mincho title, the English beside it
-    const jf = hh * 0.8,
-      jt = '地震観測網';
-    TS(jt, m, m + jf * 0.92, FM(jf), A('a'), jf * 0.03, 'left', 'alphabetic', 0.94);
-    const x1 = m + MW(jt, FM(jf)) * 0.94 + s * 1.6,
-      room = W - x1 - m - s * 19;
-    if (room > s * 6) {
-      const ef = fit('SEISMIC ARRAY', z => FB(z, 900), room, hh * 0.5, 0.88);
-      T('SEISMIC ARRAY', x1, m + hh * 0.5, FB(ef, 900), A('a'), 'left', 'alphabetic', 0.88);
-      FR(x1, m + hh * 0.6, Math.min(room, s * 52), Math.max(1.5, s * 0.22), A('a'));
-      const sub = `MAGI GEOPHYSICAL MONITOR  //  ${pad(nS)} STATIONS  //  観測点 ${pad(nS)}  //  RECORD ×${KD}`;
-      T(sub, x1, m + hh * 0.86, FC(Math.min(s * 1.5, fit(sub, z => FC(z, 700), room, 99)), 700), A('a', 0.85));
-    }
+    const { s } = g;
+    ribbonStatic(g);
     traceStatic(g);
-    mapStatic(g);
-    readStatic(g);
+    ladderStatic(g);
     // footer rule with ticks
-    const fy = g.bot + s * 1.2;
+    const fy = g.bot + s * 1.2,
+      m = g.m;
     X.strokeStyle = A('a', 0.55);
     X.lineWidth = 1;
     X.beginPath();
@@ -289,10 +359,69 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
     }
     X.stroke();
   }
+  // the ribbon: the title cell on the field colour, then each readout's label tab
+  function ribbonStatic(g) {
+    const { s } = g,
+      C = cells(g),
+      t = C.title,
+      jt = '地震観測網',
+      jf = Math.min(
+        t.h * (g.land ? 0.5 : 0.56),
+        fit(jt, z => FM(z), t.w * 0.9, 999)
+      );
+    FR(t.x, t.y, t.w, t.h, A('a'));
+    TS(jt, t.x + s * 0.6, t.y + jf * 0.95, FM(jf), '#000', jf * 0.03, 'left', 'alphabetic');
+    const ef = Math.min(
+      t.h * 0.22,
+      fit('SEISMIC ARRAY', z => FB(z, 900), t.w * 0.9, 99, 0.88)
+    );
+    T('SEISMIC ARRAY', t.x + s * 0.6, t.y + jf * 1.1 + ef * 0.85, FB(ef, 900), '#000', 'left', 'alphabetic', 0.88);
+    if (g.land) {
+      const sub = `MAGI GEOPHYSICAL MONITOR // ${pad(nS)} STATIONS // 観測点 ${pad(nS)} // RECORD ×${KD}`;
+      T(
+        sub,
+        t.x + s * 0.6,
+        t.y + t.h - s * 0.6,
+        FC(
+          Math.min(
+            s * 1.2,
+            fit(sub, z => FC(z, 700), t.w - s * 1.2, 99)
+          ),
+          700
+        ),
+        '#000'
+      );
+    }
+    C.r.forEach((r, i) => {
+      const th = Math.min(r.h * 0.3, s * 2.3),
+        [en, jp] = CELLS[i];
+      FR(r.x, r.y, r.w, th, A('a'));
+      const jf2 = th * 0.66,
+        jw = MW(jp, FM(jf2));
+      T(
+        en,
+        r.x + s * 0.4,
+        r.y + th * 0.56,
+        FB(
+          Math.min(
+            th * 0.6,
+            fit(en, z => FB(z, 900), r.w - jw - s * 1.4, 99, 0.9)
+          ),
+          900
+        ),
+        '#000',
+        'left',
+        'middle',
+        0.9
+      );
+      if (r.w - jw > s * 5) T(jp, r.x + r.w - s * 0.4, r.y + th * 0.56, FM(jf2, 700), '#000', 'right', 'middle');
+      SR(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, A('a', 0.7), Math.max(1, s * 0.12));
+    });
+  }
   function traceStatic(g) {
-    const { s, Tp } = g,
+    const { s, Rp } = g,
       t = tg(g);
-    bar(Tp, `WAVEFORM RECORD  //  ${Math.round(t.nw * DTS)} s  //  Z-COMP`, '地震波形', g);
+    bar(Rp, `WAVEFORM RECORD  //  ${Math.round(t.nw * DTS)} s  //  Z-COMP`, '地震波形', g);
     X.lineWidth = 1;
     for (let i = 0; i < nS; i++) {
       const y = t.y0 + i * t.rh,
@@ -301,21 +430,25 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
         two = t.rh > s * 3.4;
       if (i) {
         X.strokeStyle = A('a', 0.28);
-        L(Tp.x, Math.round(y) + 0.5, Tp.x + Tp.w, Math.round(y) + 0.5);
+        L(Rp.x, Math.round(y) + 0.5, Rp.x + Rp.w, Math.round(y) + 0.5);
       }
       X.strokeStyle = A('g', 0.2);
       L(t.x0, Math.round(cy) + 0.5, t.x1, Math.round(cy) + 0.5);
       // the station's number on a solid tab, its code beside, 観測点 under it when there is room
-      const bx = Tp.x + s * 0.5,
+      const bx = Rp.x + s * 0.5,
         bw = nb * 1.4;
       FR(bx, cy - nb / 2, bw, nb, A('a'));
       T(pad(i + 1), bx + bw / 2, cy + nb * 0.05, FB(nb * 0.72, 900), '#000', 'center', 'middle', 0.9);
       const cx = bx + bw + s * 0.45,
         cw = t.x0 - cx - s * 0.3;
       if (cw > s * 1.5) {
-        const cf = Math.min(nb * (two ? 0.62 : 0.72), fit(sta[i].code, z => FB(z, 800), cw, 99, 0.9));
+        const cf = Math.min(
+          nb * (two ? 0.62 : 0.72),
+          fit(sta[i].code, z => FB(z, 800), cw, 99, 0.9)
+        );
         T(sta[i].code, cx, two ? cy - t.rh * 0.08 : cy + cf * 0.05, FB(cf, 800), A('a'), 'left', 'middle', 0.9);
-        if (two) T('観測点', cx, cy + t.rh * 0.22, FM(Math.min(cf * 0.7, cw / 3.2), 700), A('a', 0.75), 'left', 'middle');
+        if (two)
+          T('観測点', cx, cy + t.rh * 0.22, FM(Math.min(cf * 0.7, cw / 3.2), 700), A('a', 0.75), 'left', 'middle');
       }
     }
     X.strokeStyle = A('a', 0.6);
@@ -327,11 +460,30 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
         y = t.y1 + t.ax * 0.5;
       T('P', t.x1 + s * 0.5 + cw / 2, y, f, A('c'), 'center', 'middle');
       T('S', t.x1 + s * 0.8 + cw * 1.5, y, f, A('r'), 'center', 'middle');
-      T('Δkm', Tp.x + Tp.w - s * 0.5, y, f, A('a', 0.8), 'right', 'middle');
+      T('Δkm', Rp.x + Rp.w - s * 0.5, y, f, A('a', 0.8), 'right', 'middle');
     }
     X.strokeStyle = A('a', 0.6);
-    L(Tp.x, t.y1 + 0.5, Tp.x + Tp.w, t.y1 + 0.5);
-    T('UTC+9', Tp.x + s * 0.5, t.y1 + t.ax * 0.55, FB(Math.min(s * 1.05, t.ax * 0.45), 800), A('a', 0.8), 'left', 'middle');
+    L(Rp.x, t.y1 + 0.5, Rp.x + Rp.w, t.y1 + 0.5);
+    T(
+      'UTC+9',
+      Rp.x + s * 0.5,
+      t.y1 + t.ax * 0.55,
+      FB(Math.min(s * 1.05, t.ax * 0.45), 800),
+      A('a', 0.8),
+      'left',
+      'middle'
+    );
+  }
+  // the ladder's bar and spine (the rungs themselves change, so they are drawn live)
+  function ladderStatic(g) {
+    const { s, Lp } = g;
+    bar(Lp, 'EVENT SEQUENCE', '観測経過', g);
+    const R = rungs(g),
+      sx = Lp.x + s * 1.1;
+    X.strokeStyle = A('a', 0.45);
+    X.lineWidth = Math.max(1, s * 0.15);
+    L(sx, R[0].y + R[0].h / 2, sx, R[R.length - 1].y + R[R.length - 1].h / 2);
+    R.forEach(r => L(sx, r.y + r.h / 2, r.x, r.y + r.h / 2));
   }
   const blob = (cx, cy, r, ph) => {
     X.beginPath();
@@ -346,7 +498,9 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
     const { s, Mp } = g,
       M = mg(g),
       P = (x, y) => [M.cx + x * M.ppk, M.cy - y * M.ppk];
+    FR(Mp.x, Mp.y, Mp.w, Mp.h, '#000');
     bar(Mp, `EPICENTRE MAP  //  ${SPAN * 2} km`, '震央分布', g);
+    SR(Mp.x + 0.5, Mp.y + 0.5, Mp.w - 1, Mp.h - 1, A('a'), Math.max(1.5, s * 0.22));
     X.save();
     X.beginPath();
     X.rect(M.x, M.y, M.w, M.h);
@@ -357,7 +511,12 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
       for (let l = 0; l < 4; l++) {
         const [x, y] = P(h.x, h.y);
         X.strokeStyle = A('a', l === 0 ? 0.26 : 0.15);
-        blob(x, y, h.r * M.ppk * (1 - l * 0.22), h.ph.map(p => p + l * 0.35));
+        blob(
+          x,
+          y,
+          h.r * M.ppk * (1 - l * 0.22),
+          h.ph.map(p => p + l * 0.35)
+        );
         X.stroke();
       }
     }
@@ -393,7 +552,8 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
     }
     X.setLineDash([]);
     const lf = FT(Math.max(6, s * 0.9));
-    for (let r = 10; r <= 40; r += 10) T(`${r}km`, M.cx + r * M.ppk * 0.707 + 3, M.cy - r * M.ppk * 0.707 - 2, lf, A('a', 0.6));
+    for (let r = 10; r <= 40; r += 10)
+      T(`${r}km`, M.cx + r * M.ppk * 0.707 + 3, M.cy - r * M.ppk * 0.707 - 2, lf, A('a', 0.6));
     // HQ: a square in a square
     const q = Math.max(3, s * 0.7);
     X.strokeStyle = A('w');
@@ -439,21 +599,6 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
     X.lineTo(x - r * 0.87, y + r * 0.5);
     X.closePath();
   };
-  function readStatic(g) {
-    const { s, Rp } = g;
-    bar(Rp, 'HYPOCENTRE SOLUTION', '震源推定', g);
-    rows(g).forEach((r, i) => {
-      const f = FB(r.f, 800),
-        lw = MW(ROWS[i][0], f) * 0.9;
-      T(ROWS[i][0], r.x, r.y + r.h * 0.5, f, A('a'), 'left', 'middle', 0.9);
-      T(ROWS[i][1], r.x + lw + s * 0.5, r.y + r.h * 0.5, FM(r.f * 0.8, 700), A('a', 0.75), 'left', 'middle');
-      if (i < ROWS.length - 1) {
-        X.strokeStyle = A('a', 0.22);
-        X.lineWidth = 1;
-        L(r.x, Math.round(r.y + r.h) + 0.5, r.x + r.w, Math.round(r.y + r.h) + 0.5);
-      }
-    });
-  }
 
   /* ---------- the record ---------- */
   /* Restroking every trace once a record step cost ~8 ms a step at 1080p, so the record is drawn in one-second
@@ -462,7 +607,7 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
      start, but it shows only when the record reaches it, which is when it is picked. */
   const rec = { key: '', map: new Map(), pool: [] };
   function chunk(g, t, c) {
-    const key = `${X.canvas.width}x${X.canvas.height}/${W}x${H}/${E.id}/${document.fonts ? document.fonts.status : ''}`;
+    const key = `${X.canvas.width}x${X.canvas.height}/${W}x${H}/${E.id}/${fontKey()}`;
     if (rec.key !== key) {
       for (const v of rec.map.values()) rec.pool.push(v);
       rec.map.clear();
@@ -505,7 +650,8 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
         const q = e.st[i],
           xa = xn(q.tP / DTS),
           xb = xn((q.tS + 14) / DTS);
-        if (xb > 0 && xa < cwc) FR(xa, t.y0 + i * t.rh + 1, xb - xa, t.rh - 1, A(e.k === 2 ? 'r' : 'a', e.k === 2 ? 0.14 : 0.11));
+        if (xb > 0 && xa < cwc)
+          FR(xa, t.y0 + i * t.rh + 1, xb - xa, t.rh - 1, A(e.k === 2 ? 'r' : 'a', e.k === 2 ? 0.14 : 0.11));
       }
     // the traces, a sample or two past each edge so the chunks join, clipping at the rails
     const dn = t.px < 1.2 ? 2 : 1;
@@ -592,7 +738,7 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
     const qt = step / RHZ,
       cc = cur(qt);
     if (!t.sw || cc < 0) return;
-    const { s, Tp } = g,
+    const { s, Rp } = g,
       e = evs[cc],
       cw = s * 2.1,
       ch = Math.min(t.rh * 0.6, s * 1.6),
@@ -607,11 +753,11 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
         hs = qt >= q.pS;
       if (hp) FR(xP, cy - ch / 2, cw, ch, A('c'));
       else SR(xP + 0.5, cy - ch / 2 + 0.5, cw - 1, ch - 1, A('c', 0.4), 1);
-      T('P', xP + cw / 2, cy + ch * 0.04, f, hp ? '#000' : A('c', 0.4), 'center', 'middle');
+      TI('P', xP + cw / 2, cy + ch * 0.04, f, hp ? '#000' : A('c', 0.4), 'center', 'middle');
       if (hs) FR(xS, cy - ch / 2, cw, ch, A('r'));
       else SR(xS + 0.5, cy - ch / 2 + 0.5, cw - 1, ch - 1, A('r', 0.4), 1);
-      T('S', xS + cw / 2, cy + ch * 0.04, f, hs ? '#000' : A('r', 0.4), 'center', 'middle');
-      T(hs ? q.de.toFixed(1) : '--.-', Tp.x + Tp.w - s * 0.5, cy, df, hs ? A('w') : A('a', 0.45), 'right', 'middle');
+      TI('S', xS + cw / 2, cy + ch * 0.04, f, hs ? '#000' : A('r', 0.4), 'center', 'middle');
+      T(hs ? q.de.toFixed(1) : '--.-', Rp.x + Rp.w - s * 0.5, cy, df, hs ? A('w') : A('a', 0.45), 'right', 'middle');
     }
   }
 
@@ -666,7 +812,8 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
         X.arc(x, y, Math.max(er, cr * 1.3), 0, TAU);
         X.stroke();
         X.setLineDash([]);
-        if (qt < e.tSol) T(`EST ${pad(nc)}`, x + cr * 1.4, y - cr * 1.2, FB(Math.max(6, s * 0.95), 800), A('r'), 'left', 'bottom');
+        if (qt < e.tSol)
+          T(`EST ${pad(nc)}`, x + cr * 1.4, y - cr * 1.2, FB(Math.max(6, s * 0.95), 800), A('r'), 'left', 'bottom');
       }
     }
     // the solved epicentres: numbered rings joined into a track, projected on towards HQ
@@ -728,32 +875,47 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
       X.beginPath();
       X.arc(x, y, r, 0, TAU);
       X.stroke();
-      if (lt - tLock > 8 / 24 || flip(lt, 24)) {
-        const right = x < M.cx,
-          bx = right ? x + r * 1.8 : x - r * 1.8,
-          fs = Math.max(6, Math.min(s * 1.3, M.w / 16)),
-          by = clamp(y - fs * 6.5, M.y + s * 0.5, M.y + M.h - fs * 6);
-        mbox(
-          [
-            ['震源確定', 1.25],
-            ['EPICENTRE LOCKED', 1],
-            [`HQ ${Math.hypot(e.x, e.y).toFixed(1)} km  BRG ${brg(e.x, e.y)}°`, 0.72],
-          ],
-          bx,
-          by,
-          fs,
-          'r',
-          right ? 'left' : 'right'
-        );
-      }
     }
     X.restore();
+    // the callout, kept inside the card
+    if (qt >= tLock && (lt - tLock > 8 / 24 || flip(lt, 24))) {
+      const e = evs[2],
+        [x, y] = P(e.x, e.y),
+        r = s * 1.9,
+        right = x < M.cx,
+        fs = Math.max(6, Math.min(s * 1.3, M.w / 16)),
+        l3 = `HQ ${Math.hypot(e.x, e.y).toFixed(1)} km  BRG ${brg(e.x, e.y)}°`,
+        bw =
+          Math.max(
+            MW('震源確定', FM(fs * 1.25, 900)),
+            MW('EPICENTRE LOCKED', FC(fs, 700)),
+            MW(l3, FC(fs * 0.72, 700))
+          ) +
+          fs * 1.1,
+        bx = right ? Math.min(x + r * 1.8, M.x + M.w - bw - s * 0.3) : Math.max(x - r * 1.8, M.x + bw + s * 0.3),
+        by = clamp(y - fs * 6.5, M.y + s * 0.5, M.y + M.h - fs * 6);
+      mbox(
+        [
+          ['震源確定', 1.25],
+          ['EPICENTRE LOCKED', 1],
+          [l3, 0.72],
+        ],
+        bx,
+        by,
+        fs,
+        'r',
+        right ? 'left' : 'right'
+      );
+    }
   }
 
-  /* ---------- the readouts, live ---------- */
+  /* ---------- the ribbon's readouts, live ---------- */
   function readDyn(g, lt, qt) {
     const { s } = g,
-      R = rows(g),
+      R = cells(g).r.map(r => {
+        const th = Math.min(r.h * 0.3, s * 2.3);
+        return { x: r.x + s * 0.5, y: r.y + th, w: r.w - s * 1, h: r.h - th };
+      }),
       c = cur(qt),
       e = c >= 0 ? evs[c] : null,
       nc = e ? nClosed(e, qt) : 0,
@@ -761,104 +923,213 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
       f = e ? errF(e, qt, nc) : 1,
       sol = e && qt >= e.tSol,
       hot = e && !sol && flip(lt, 4),
-      vx = r => r.x + r.w;
+      vx = r => r.x + r.w,
+      // a value fitted to its cell; two lines when given two
+      put = (r, v, col, big = 0.42) => {
+        const ls = Array.isArray(v) ? v : [v],
+          n = ls.length,
+          fz = Math.min(...ls.map(l => Math.min((r.h * big * 1.6) / (n + 0.3), fit(l, FT, r.w * 0.96, 99))));
+        ls.forEach((l, i) =>
+          T(
+            l,
+            vx(r),
+            r.y + r.h * ((i + 0.5) / n) * (n > 1 ? 0.92 : 1) + (n > 1 ? r.h * 0.06 : 0),
+            FT(fz),
+            col,
+            'right',
+            'middle'
+          )
+        );
+      };
     // EVENT
-    const r0 = R[0],
-      ef = FB(r0.f * 1.1, 800);
-    T(e ? `EV-${pad(c + 1)}  ${sol ? 'SOLVED' : 'LOCATING'}` : 'NO EVENT', vx(r0), r0.y + r0.h * 0.52, ef, A(e && !sol ? 'b' : 'w'), 'right', 'middle', 0.9);
+    put(R[0], e ? [`EV-${pad(c + 1)}`, sol ? 'SOLVED' : 'LOCATING'] : 'NO EVENT', A(e && !sol ? 'b' : 'w'));
     // ORIGIN TIME: seven segments, hundredths beside
     const r1 = R[1],
       [hm, cs] = ok ? clock(e.o + (sol ? 0 : (hash(nc * 3.1 + c) - 0.5) * 3 * f)) : ['--:--:--', '--'],
-      sh = Math.min(r1.h * 0.7, s * 2.6),
-      cw = MW('.00', FT(sh * 0.55)),
-      sw = [...hm].reduce((a, ch) => a + (ch === ':' ? sh * 0.3 : sh * 0.52) + sh * 0.14, -sh * 0.14), // seven()'s width
-      sk = Math.min(1, (r1.w * 0.62 - cw) / Math.max(1, sw));
-    seven(hm, vx(r1) - cw - s * 0.3, r1.y + (r1.h - sh * sk) / 2, sh * sk, A(ok ? (sol ? 'w' : 'b') : 'a'), A('a', 0.08), 'right');
-    T('.' + cs, vx(r1), r1.y + (r1.h + sh * sk) / 2, FT(sh * 0.55 * Math.max(0.6, sk)), A(ok ? 'w' : 'a', ok ? 1 : 0.5), 'right', 'bottom');
+      cw = MW('.00', FT(r1.h * 0.3)),
+      sw0 = [...hm].reduce((a, ch) => a + (ch === ':' ? 0.3 : 0.52) + 0.14, -0.14), // seven()'s width per unit height
+      sh = Math.min(r1.h * 0.62, (r1.w - cw - s * 0.6) / sw0);
+    seven(
+      hm,
+      vx(r1) - cw - s * 0.3,
+      r1.y + (r1.h - sh) / 2,
+      sh,
+      A(ok ? (sol ? 'w' : 'b') : 'a'),
+      A('a', 0.08),
+      'right'
+    );
+    T(
+      '.' + cs,
+      vx(r1),
+      r1.y + (r1.h + sh) / 2,
+      FT(Math.min(r1.h * 0.3, sh * 0.55)),
+      A(ok ? 'w' : 'a', ok ? 1 : 0.5),
+      'right',
+      'bottom'
+    );
     // MAGNITUDE: the giant number
     const r2 = R[2],
       mv = ok ? (e.M + (hash(nc * 1.7 + c) - 0.5) * 0.9 * f).toFixed(1) : '-.-',
-      mf = Math.min(r2.h * 0.95, s * 4.6),
+      mf = Math.min(
+        r2.h * 0.95,
+        fit('0.0', z => FB(z, 900), r2.w * 0.66, 999, 0.86)
+      ),
       mcol = A(!ok ? 'a' : c === 2 && sol ? 'r' : sol ? 'w' : 'b', ok ? 1 : 0.5);
     T(mv, vx(r2), r2.y + r2.h * 0.56, FB(mf, 900), mcol, 'right', 'middle', 0.86);
-    T('M', vx(r2) - MW(mv, FB(mf, 900)) * 0.86 - s * 0.5, r2.y + r2.h * 0.56 + mf * 0.28, FB(mf * 0.5, 900), mcol, 'right', 'alphabetic');
+    T(
+      'M',
+      vx(r2) - MW(mv, FB(mf, 900)) * 0.86 - s * 0.4,
+      r2.y + r2.h * 0.56 + mf * 0.28,
+      FB(mf * 0.45, 900),
+      mcol,
+      'right',
+      'alphabetic'
+    );
     // DEPTH, EPICENTRE, PICKS, SOURCE
-    const vf = r => FT(r.f * 1.08),
-      put = (r, v, col) => T(v, vx(r), r.y + r.h * 0.52, vf(r), col, 'right', 'middle'),
-      ex = e ? e.x + e.ex * f : 0,
+    const ex = e ? e.x + e.ex * f : 0,
       ey = e ? e.y + e.ey * f : 0;
-    put(R[3], ok ? `${Math.max(0.1, e.z + (hash(nc * 2.9 + c) - 0.5) * 6 * f).toFixed(1)} km` : '--.- km', A(ok ? 'w' : 'a', ok ? 1 : 0.5));
-    put(R[4], ok ? `BRG ${brg(ex, ey)}°  ${Math.hypot(ex, ey).toFixed(1)} km` : 'BRG ---°  --.- km', A(ok ? (hot ? 'b' : 'w') : 'a', ok ? 1 : 0.5));
+    put(
+      R[3],
+      ok ? `${Math.max(0.1, e.z + (hash(nc * 2.9 + c) - 0.5) * 6 * f).toFixed(1)} km` : '--.- km',
+      A(ok ? 'w' : 'a', ok ? 1 : 0.5)
+    );
+    put(
+      R[4],
+      ok ? [`BRG ${brg(ex, ey)}°`, `${Math.hypot(ex, ey).toFixed(1)} km`] : ['BRG ---°', '--.- km'],
+      A(ok ? (hot ? 'b' : 'w') : 'a', ok ? 1 : 0.5)
+    );
     const np = e ? e.st.filter(q => qt >= q.pP).length : 0,
       ns = e ? e.st.filter(q => qt >= q.pS).length : 0;
-    put(R[5], `P ${pad(np)}/${pad(nS)}   S ${pad(ns)}/${pad(nS)}`, A(e ? 'w' : 'a', e ? 1 : 0.5));
+    put(R[5], [`P ${pad(np)}/${pad(nS)}`, `S ${pad(ns)}/${pad(nS)}`], A(e ? 'w' : 'a', e ? 1 : 0.5));
     const solved = evs.filter(q => qt >= q.tSol);
-    let src = 'NONE',
+    let src = ['NONE'],
       scol = A('a', 0.5);
     if (solved.length >= 2) {
       const a = solved[solved.length - 2],
         b = solved[solved.length - 1],
-        v = Math.hypot(b.x - a.x, b.y - a.y) / ((b.o - a.o) || 1);
-      src = qt >= tLock ? `CLOSING ON HQ  ${v.toFixed(2)} km/s` : `MOVING ${brg(b.x - a.x, b.y - a.y)}°  ${v.toFixed(2)} km/s`;
+        v = Math.hypot(b.x - a.x, b.y - a.y) / (b.o - a.o || 1);
+      src =
+        qt >= tLock
+          ? ['CLOSING ON HQ', `${v.toFixed(2)} km/s`]
+          : [`MOVING ${brg(b.x - a.x, b.y - a.y)}°`, `${v.toFixed(2)} km/s`];
       scol = A('r');
     } else if (solved.length) {
-      src = 'SINGLE EVENT';
+      src = ['SINGLE EVENT'];
       scol = A('w');
     }
     if (!(qt >= tLock && !flip(lt, 4))) put(R[6], src, scol);
   }
 
-  /* ---------- the header chip and the event callout ---------- */
-  function chip(g, lt, qt) {
-    const { s, m, hh } = g,
-      c = cur(qt),
-      cf = s * 1.5;
-    let st = 'MONITORING',
-      k = 'a',
-      fill = false,
-      show = true;
-    if (qt >= tLock) {
-      st = 'EPICENTRE LOCKED';
-      k = 'r';
-      fill = true;
-      show = lt - tLock > 8 / 24 || flip(lt, 24);
-    } else if (c >= 0) {
-      const e = evs[c];
-      if (qt - e.p1 < 0.6) {
-        st = 'EVENT DETECTED';
-        k = 'r';
-        fill = flip(lt, 12);
-      } else if (qt < e.tSol) st = 'LOCATING';
-      else st = evs.filter(q => qt >= q.tSol).length >= 2 ? 'SOURCE MOVING' : 'SOLVED';
-      if (st === 'SOURCE MOVING') {
-        k = 'r';
-        fill = flip(lt, 2);
+  /* ---------- the ladder: the event sequence, which is the status ---------- */
+  function ladder(g, lt, qt) {
+    const { s, Lp } = g,
+      R = rungs(g),
+      sx = Lp.x + s * 1.1;
+    let at = 0;
+    steps.forEach((st, i) => qt >= st[2] && (at = i));
+    steps.forEach(([jp, en, t0, k, ev], i) => {
+      const r = R[i],
+        done = i < at,
+        now = i === at,
+        last = i === steps.length - 1,
+        my = r.y + r.h / 2,
+        nr = Math.max(2.5, Math.min(r.h * 0.22, s * 0.7));
+      // the node on the spine
+      X.beginPath();
+      X.arc(sx, my, nr, 0, TAU);
+      X.fillStyle = done || now ? A(now ? k : 'a', done ? 0.7 : 1) : '#000';
+      X.fill();
+      X.strokeStyle = A('a', 0.6);
+      X.lineWidth = 1;
+      X.stroke();
+      // the rung: solid while it is the current step (flashing as it comes in), ticked once passed
+      let solid = now,
+        show = true;
+      if (now && en === 'DETECTED') solid = qt - t0 >= 0.6 || flip(lt, 12);
+      if (now && en === 'SOURCE MOVING') solid = flip(lt, 2);
+      if (now && last) show = lt - tLock > 8 / 24 || flip(lt, 24);
+      if (!show) return;
+      const col = now ? A(k) : done ? A('a', 0.75) : A('a', 0.28);
+      if (solid) FR(r.x, r.y, r.w, r.h, col);
+      else SR(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, col, now ? Math.max(1.5, s * 0.2) : 1);
+      const tc = solid ? '#000' : col,
+        two = r.h > s * 3.2,
+        tk = done ? Math.min(r.h, s * 2.2) : 0; // room for the tick
+      if (two) {
+        const e2 = ev ? `EV-${pad(ev)} ${en}` : en,
+          jf = Math.min(
+            r.h * (last ? 0.34 : 0.4),
+            fit(jp, z => FM(z), r.w * 0.62, 999)
+          ),
+          ef = Math.min(
+            r.h * 0.26,
+            fit(e2, z => FB(z, 900), r.w * 0.86, 99, 0.9)
+          );
+        TI(jp, r.x + s * 0.5, r.y + r.h * 0.34, FM(jf), tc, 'left', 'middle', 1, now ? jf * 0.02 : 0);
+        TI(e2, r.x + s * 0.5, r.y + r.h * 0.74, FB(ef, 900), tc, 'left', 'middle', 0.9);
+      } else {
+        // the event's number on a tab, the Japanese, the English to the right
+        let x0 = r.x + s * 0.35;
+        if (ev) {
+          const tw = r.h * 1.05,
+            th = r.h * 0.64;
+          if (solid) FR(x0, my - th / 2, tw, th, '#000');
+          else FR(x0, my - th / 2, tw, th, col);
+          TI(pad(ev), x0 + tw / 2, my + th * 0.04, FB(th * 0.72, 900), solid ? col : '#000', 'center', 'middle', 0.9);
+          x0 += tw + s * 0.4;
+        }
+        const jf = Math.min(
+          r.h * 0.46,
+          fit(jp, z => FM(z), r.w * 0.3, 999)
+        );
+        TI(jp, x0, my, FM(jf), tc, 'left', 'middle', 1, now ? jf * 0.02 : 0);
+        const ex = x0 + MW(jp, FM(jf)) + s * 0.5,
+          er = r.x + r.w - tk - s * 0.4,
+          ef = Math.min(
+            r.h * 0.42,
+            fit(en, z => FB(z, 900), Math.max(4, er - ex), 99, 0.9)
+          );
+        TI(en, er, my, FB(ef, 900), tc, 'right', 'middle', 0.9);
       }
-    }
-    if (show) lbox(st, W - m, m + hh * 0.12, cf, k, fill, 'right');
-    // each event's first pick: a callout over the record for a second
-    if (c >= 0 && qt - evs[c].p1 < 1.1 && (qt - evs[c].p1 > 6 / 24 || flip(lt, 24))) {
-      const t = tg(g),
-        fs = Math.max(6, Math.min(s * 1.6, (t.x1 - t.x0) / 14));
-      mbox(
-        [
-          ['震動検知', 1.25],
-          [`EVENT ${pad(c + 1)}  //  ${c === 2 ? 'NEAR FIELD' : c ? 'REGIONAL' : 'DISTANT'}`, 1],
-        ],
-        t.x1 - s * 1,
-        t.y0 + s * 0.8,
-        fs,
-        c === 2 ? 'r' : 'b',
-        'right'
-      );
-    }
+      // the step's tick once passed, and its time beside the current one
+      if (done) {
+        const cz = Math.min(r.h * 0.5, s * 1.2);
+        X.strokeStyle = A('g', 0.85);
+        X.lineWidth = Math.max(1.5, cz * 0.16);
+        X.beginPath();
+        X.moveTo(r.x + r.w - cz * 1.6, my);
+        X.lineTo(r.x + r.w - cz * 1.15, my + cz * 0.4);
+        X.lineTo(r.x + r.w - cz * 0.4, my - cz * 0.45);
+        X.stroke();
+      }
+    });
+  }
+
+  // each event's first pick: a callout over the record for a second
+  function callout(g, lt, qt) {
+    const c = cur(qt);
+    if (!(c >= 0 && qt - evs[c].p1 < 1.1 && (qt - evs[c].p1 > 6 / 24 || flip(lt, 24)))) return;
+    const { s } = g,
+      t = tg(g),
+      fs = Math.max(6, Math.min(s * 1.6, (t.x1 - t.x0) / 14));
+    mbox(
+      [
+        ['震動検知', 1.25],
+        [`EVENT ${pad(c + 1)}  //  ${c === 2 ? 'NEAR FIELD' : c ? 'REGIONAL' : 'DISTANT'}`, 1],
+      ],
+      t.x1 - s * 1,
+      t.y0 + s * 0.8,
+      fs,
+      c === 2 ? 'r' : 'b',
+      'right'
+    );
   }
 
   // the row tabs flash as their station picks
   function rowFlash(g, lt, qt) {
     const c = cur(qt);
     if (c < 0 || !flip(lt, 24)) return;
-    const { s, Tp } = g,
+    const { s, Rp } = g,
       t = tg(g);
     evs[c].st.forEach((q, i) => {
       const a = qt - q.pP,
@@ -866,7 +1137,7 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
       if (!((a >= 0 && a < 6 / 24) || (b >= 0 && b < 6 / 24))) return;
       const cy = t.y0 + (i + 0.5) * t.rh,
         nb = Math.min(t.rh * 0.6, s * 2.1),
-        bx = Tp.x + s * 0.5,
+        bx = Rp.x + s * 0.5,
         bw = nb * 1.4;
       FR(bx, cy - nb / 2, bw, nb, A('w'));
       T(pad(i + 1), bx + bw / 2, cy + nb * 0.05, FB(nb * 0.72, 900), '#000', 'center', 'middle', 0.9);
@@ -881,7 +1152,7 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
         qt = step / RHZ,
         c = cur(qt);
       FR(0, 0, W, H, '#000');
-      X.drawImage(layer(g), 0, 0, W, H);
+      layer('base', { x: 0, y: 0, w: W, h: H }, () => drawStatic(g));
       drawRecord(g, step);
       once('in', true, () => sfx('stat'));
       once('ch' + Math.floor(lt / 1.6), lt > 0.4, () => chatS('chatter'));
@@ -892,16 +1163,29 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
       });
       once('lock', qt >= tLock, () => sfx('lock'));
       rowFlash(g, lt, qt);
+      // the map card over the record's older end
+      layer('map', g.Mp, () => mapStatic(g));
       mapDyn(g, lt, qt);
       readDyn(g, lt, qt);
-      chip(g, lt, qt);
+      ladder(g, lt, qt);
+      callout(g, lt, qt);
       // the footer: the picker's numbers
       const { s, m } = g;
       T(
         `MAGI SEISMIC NET // AUTO-PICK STA/LTA 3.0 // VP ${VP} VS ${VS} km/s // EVENTS ${pad(Math.max(0, c + 1))}/03 // FRAME ${pad(step, 4)}`,
         m,
         g.bot + s * 0.85,
-        FT(Math.min(s * 0.95, fit('MAGI SEISMIC NET // AUTO-PICK STA/LTA 3.0 // VP 5.9 VS 3.4 km/s // EVENTS 00/03 // FRAME 0000', FT, W - m * 2, 99))),
+        FT(
+          Math.min(
+            s * 0.95,
+            fit(
+              'MAGI SEISMIC NET // AUTO-PICK STA/LTA 3.0 // VP 5.9 VS 3.4 km/s // EVENTS 00/03 // FRAME 0000',
+              FT,
+              W - m * 2,
+              99
+            )
+          )
+        ),
         A('a', 0.75),
         'left',
         'bottom'

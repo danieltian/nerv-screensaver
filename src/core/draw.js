@@ -1,7 +1,7 @@
 import { H, W, X } from './canvas.js';
-import { clamp, fbm, hash, n1 } from './util.js';
+import { clamp, fbm, hash, n1, quant } from './util.js';
 import { A, CC } from './era.js';
-import { CJK, FB, FF, FX, MW, T, TS, fit } from './type.js';
+import { CJK, FB, FF, FX, MW, T, TI, TS, fit } from './type.js';
 
 /* ---------- drawing primitives ---------- */
 export function L(x1, y1, x2, y2) {
@@ -261,15 +261,17 @@ export function drawBlob(x, y, w, h, t, sd, cs) {
 export function banner(lt, word, sub, k, t0) {
   const bh = Math.min(H * 0.3, W * 0.22),
     by = H / 2 - bh / 2,
-    pop = clamp((lt - t0) * 6, 0, 1);
+    // the word lands in two steps on twos (three sizes in all): a size per frame made every frame of the entrance
+    // rasterise its giant glyphs afresh (up to 15 ms a frame on a phone)
+    pop = clamp(quant(lt - t0, 12) * 6, 0, 1);
   FR(0, by, W, bh, 'rgba(0,0,0,.92)');
   FR(0, by, W, 4, A(k));
   FR(0, by + bh - 4, W, 4, A(k));
   const ff = FF(word, 900),
     fs = fit(word, ff, W * 0.8, bh * 0.6, 0.9) * (1.25 - 0.25 * pop);
-  if (CJK.test(word)) TS(word, W / 2, by + bh * 0.45, ff(fs), A(k), fs * 0.02, 'center', 'middle', 0.9);
-  else T(word, W / 2, by + bh * 0.45, ff(fs), A(k), 'center', 'middle', 0.9);
-  T(
+  if (CJK.test(word)) TI(word, W / 2, by + bh * 0.45, ff(fs), A(k), 'center', 'middle', 0.9, fs * 0.02);
+  else TI(word, W / 2, by + bh * 0.45, ff(fs), A(k), 'center', 'middle', 0.9);
+  TI(
     sub,
     W / 2,
     by + bh * 0.85,

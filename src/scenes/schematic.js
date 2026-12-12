@@ -1,6 +1,6 @@
 import { DPR, H, W, X } from '../core/canvas.js';
 import { E } from '../core/era.js';
-import { TAU, mkOnce, pad, pick, shuffle } from '../core/util.js';
+import { TAU, clamp, mkOnce, pad, pick, shuffle } from '../core/util.js';
 import { FB, FC } from '../core/type.js';
 import { FR, crtFlicker } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
@@ -34,7 +34,13 @@ const HEAD_T = 0.42,
   PB = 825,
   ROW0 = 91, // the POSITION header's centre; R-01 … R-21 follow at PITCH
   PITCH = 37.6,
-  SEG = 10; // line segments per curve when a path is flattened
+  SEG = 10, // line segments per curve when a path is flattened
+  // portrait: the print-out block under the plate. In its own canvases' units: the rows from RT (the header's glow)
+  // to the foot, the ACCORDANCE column RX to the right of the POSITION column, the text from x 57 to CW + 57
+  PG = 34,
+  RT = 64,
+  RX = 320,
+  CW = 623;
 
 // ---- the unit: an original armoured giant. Shapes are SVG-style paths (absolute M L Q C Z) in units of its height
 // (crest y = 0, soles y = 1), flattened to points once. Kinds:
@@ -210,9 +216,10 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
   joints.push(...[1, -1].map(sx => [FIGS[1][0] + sx * CORE[1] * 600, FIGS[1][1] + CORE[0] * 600]));
   const order = shuffle(joints).slice(0, 21);
   // ---- the plate and the two print-out columns, rendered for the current size (W, H and DPR are read when drawing:
-  // the scene previews retarget them, and a resize rebuilds) ----
+  // the scene previews retarget them, and a resize rebuilds). qc: the columns' resolution, and port: their portrait
+  // set, in which ACCORDANCE is whole ----
   let cache = { key: '' };
-  const build = q => {
+  const build = (q, qc = q, port = false) => {
     const pc = document.createElement('canvas');
     pc.width = Math.max(2, Math.ceil((PR - PL) * q));
     pc.height = Math.max(2, Math.ceil((PB - PT) * q));
@@ -532,7 +539,8 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
     // the two print-out columns, with their heavy mint halo; the font is stretched so a row spans the width it does in
     // v1 (R-01 L-01 ≈ 218 design px)
     const txt = (w, lines, x, clipR) => {
-      const c = document.createElement('canvas');
+      const q = qc,
+        c = document.createElement('canvas');
       c.width = Math.max(2, Math.ceil(w * q));
       c.height = Math.max(2, Math.ceil(900 * q));
       const g = c.getContext('2d');
@@ -563,8 +571,8 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
     const rows = Array.from({ length: 21 }, (_, i) => `R-${pad(i + 1)} L-${pad(i + 1)}`);
     return {
       pc,
-      left: txt(300, ['POSITION', ...rows], 57),
-      right: txt(260, ['', ...rows.map(() => 'ACCORDANCE')], 16),
+      left: txt(port ? 330 : 300, ['POSITION', ...rows], 57),
+      right: txt(port ? 400 : 260, ['', ...rows.map(() => 'ACCORDANCE')], 16),
     };
   };
   // rows printed at time t (fractional while a burst's last row is half drawn)
@@ -597,12 +605,30 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
   return {
     dur: 11,
     draw(lt) {
-      const s = Math.min(W / 1600, H / 900),
+      const port = W < H;
+      // the plate's design space: s, and the screen point of the design origin
+      let s = Math.min(W / 1600, H / 900),
         ox = (W - 1600 * s) / 2,
         oy = (H - 900 * s) / 2,
-        q = s * DPR, // offscreen px per design unit
+        // portrait: the print-out's scale (ks × s) and the screen point of its POSITION column's origin
+        ks = 1,
+        cx = 0,
+        cy = 0;
+      if (port) {
+        // portrait (W < H): the 16:9 frame left the plate a narrow band. The plate goes across the top, as wide as
+        // the screen allows, and the two columns under it, side by side and enlarged to fill the height left
+        const ph = PB - PT + PG;
+        s = Math.min((W * 0.94) / (PR - PL), (H * 0.94) / (ph + 900 - RT));
+        ks = clamp(Math.min((W * 0.9) / (s * CW), ((H * 0.94) / s - ph) / (900 - RT)), 1, 2.2);
+        const top = (H - (ph + (900 - RT) * ks) * s) / 2;
+        ox = (W - (PR - PL) * s) / 2 - PL * s;
+        oy = top - PT * s;
+        cx = W / 2 - (CW / 2 + 57) * s * ks;
+        cy = top + ph * s - RT * s * ks;
+      }
+      const q = s * DPR, // offscreen px per design unit
         key = W + 'x' + H + '@' + DPR;
-      if (cache.key !== key) cache = { key, ...build(q) };
+      if (cache.key !== key) cache = { key, ...(port ? build(q, q * ks, true) : build(q)) };
       FR(0, 0, W, H, '#000');
       const k = Math.floor(lt / CYC),
         t = lt - k * CYC;
@@ -612,8 +638,14 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
         nr = shown(t - 1 / 48); // the right column starts one video frame later
       if (t >= HEAD_T) once('h' + k, true, () => sfx('relay'));
       if (n > 0) once('b' + k + '-' + Math.ceil(n), true, () => chatS('blip', 2000 + n * 40));
-      col(cache.left, 0, t, t >= HEAD_T ? n : -1, s, ox, oy, q);
-      if (nr > 0) col(cache.right, 1392, t, nr, s, ox, oy, q);
+      if (port) {
+        const sk = s * ks;
+        col(cache.left, 0, t, t >= HEAD_T ? n : -1, sk, cx, cy, q * ks);
+        if (nr > 0) col(cache.right, 0, t, nr, sk, cx + RX * sk, cy, q * ks);
+      } else {
+        col(cache.left, 0, t, t >= HEAD_T ? n : -1, s, ox, oy, q);
+        if (nr > 0) col(cache.right, 1392, t, nr, s, ox, oy, q);
+      }
       // joint markers switch on with the rows and stay on: v1 #1790's amber lamps, a dark rim round a yellow face
       // with a dark pin, in a faint glow
       const m = n > 0 ? Math.min(order.length, Math.ceil(n * 0.95) + 2) : 0;

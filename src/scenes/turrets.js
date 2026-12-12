@@ -1,8 +1,8 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { TAU, chance, clamp, fbm, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS, fit } from '../core/type.js';
-import { FR, L, SR, flickered, lbox, seven, stripes } from '../core/draw.js';
+import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
+import { FR, L, SR, flickered, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
@@ -16,17 +16,28 @@ import { EV } from './registry.js';
    twos, and every shot's interception track running out to it on twos, ending in a burst (or a miss beside it).
    Totals: ROUNDS FIRED and HITS in seven segments, the lamp counts and a damage estimate that never moves off 0.0 %
    in half the showings. Ends ALL BATTERIES // CEASE FIRE (撃ち方止め) or EFFECT: NONE (目標に効果なし); ?v=cease|none
-   pins it. Static parts are drawn once per size into a layer; the rest moves on twos and is drawn into a second
-   layer 12 times a second.
+   pins it. Laid out as a side spine: the title (兵装ビル stacked, WEAPON SYSTEMS turned to run down beside it, the
+   sub-title on a rail at the screen edge), the mission clock, the VOLLEY count and the fire-control state (the order
+   as a big block, its Japanese stacked) run down a strip at the left edge; the grid fills the middle, the map and
+   the totals stand beside it. Static parts are drawn once per size into a layer; the rest moves on twos and is drawn
+   into a second layer 12 times a second.
    Everything moves on twos, so the timeline counts twos (q, 1/12 s) from the start of the scene. */
 const QS = 12, // twos a second
   Q_CMD = 11; // the fire order (0.92 s)
 // a two-cel swap on twos, each state held 3 twos (2 swaps a second)
 const hold = d => Math.floor(d / 3) % 2 === 0;
 const KN = ['一', '二', '三', '四', '五', '六'];
-const fB = (s, maxW, maxS, w = 900, sx = 1) => FB(fit(s, z => FB(z, w), maxW, maxS, sx), w),
+const fB = (s, maxW, maxS, w = 900, sx = 1) =>
+    FB(
+      fit(s, z => FB(z, w), maxW, maxS, sx),
+      w
+    ),
   fM = (s, maxW, maxS) => FM(fit(s, z => FM(z), maxW, maxS)),
-  fC = (s, maxW, maxS) => FC(fit(s, z => FC(z, 700), maxW, maxS), 700);
+  fC = (s, maxW, maxS) =>
+    FC(
+      fit(s, z => FC(z, 700), maxW, maxS),
+      700
+    );
 
 // per type: rounds a shot, shots a volley, twos between shots, reload (twos), flight (twos), stock in shots
 const TYPES = {
@@ -126,7 +137,16 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
         const ts = t0 + s * b.tp.si;
         b.left -= b.tp.per;
         const hit = chance(0.84),
-          sh = { b, t: ts, first: s === 0, left: b.left, hit, tImp: ts + Math.round(b.tp.fly * rr(0.9, 1.15)), cv: rr(-0.25, 0.25), mo: [rr(-1, 1), rr(-1, 1)] };
+          sh = {
+            b,
+            t: ts,
+            first: s === 0,
+            left: b.left,
+            hit,
+            tImp: ts + Math.round(b.tp.fly * rr(0.9, 1.15)),
+            cv: rr(-0.25, 0.25),
+            mo: [rr(-1, 1), rr(-1, 1)],
+          };
         e.shots.push(sh);
         b.shots.push(sh);
         shots.push(sh);
@@ -160,31 +180,33 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
     return r;
   };
 
-  /* ---------- layout ---------- */
+  /* ---------- layout ----------
+     The spine down the left edge, then the grid; the map and the totals in a column at the right (landscape), or
+     the map above the grid and the totals below it (portrait). */
   function layout({ dw, dh, stack }) {
     const M = 28,
       G = 16,
-      th = 104,
-      bh = 96,
-      top = M + th + G,
-      bot = dh - M - bh - G;
-    const ti = [M, M, dw - 2 * M, th],
-      bd = [M, dh - M - bh, dw - 2 * M, bh];
+      sw = stack ? clamp(dw * 0.17, 136, 170) : clamp(dw * 0.11, 150, 200),
+      sp = [M, M, sw, dh - 2 * M],
+      x0 = M + sw + G,
+      w0 = dw - M - x0,
+      top = M,
+      bot = dh - M;
     let gr, mp, to;
     if (!stack) {
-      const gw = (dw - 2 * M - G) * 0.62,
-        rx = M + gw + G,
-        rw = dw - M - rx,
-        mh = (bot - top) * 0.6;
-      gr = [M, top, gw, bot - top];
+      const gw = (w0 - G) * 0.64,
+        rx = x0 + gw + G,
+        rw = x0 + w0 - rx,
+        mh = (bot - top) * 0.58;
+      gr = [x0, top, gw, bot - top];
       mp = [rx, top, rw, mh];
       to = [rx, top + mh + G, rw, bot - top - mh - G];
     } else {
-      const mh = Math.min((dw - 2 * M) * 0.56, dh * 0.3),
-        tH = 160;
-      mp = [M, top, dw - 2 * M, mh];
-      to = [M, bot - tH, dw - 2 * M, tH];
-      gr = [M, top + mh + G, dw - 2 * M, bot - tH - G - (top + mh + G)];
+      const mh = Math.min(w0 * 0.62, dh * 0.28),
+        tH = 170;
+      mp = [x0, top, w0, mh];
+      to = [x0, bot - tH, w0, tH];
+      gr = [x0, top + mh + G, w0, bot - tH - G - (top + mh + G)];
     }
     // the grid: the column count that brings the cells nearest a 1.8 : 1 shape
     const [gx, gy, gw, gh] = gr;
@@ -199,7 +221,7 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
     const cells = [];
     for (let i = 0; i < best.c * best.rows; i++)
       cells.push([gx + (i % best.c) * best.cw, gy + Math.floor(i / best.c) * best.ch, best.cw, best.ch]);
-    return { ti, bd, gr, mp, to, cells };
+    return { sp, gr, mp, to, cells, stack };
   }
 
   /* ---------- layers ---------- */
@@ -255,8 +277,25 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
     const nw = MW(b.no, nf) * 0.9 + p * 1.2,
       tw = w * 0.5 - nw;
     if (tw > 20) {
-      TS(b.tp.jp, x + p + nw, y + hh * 0.42, FM(Math.min(hh * 0.34, tw / b.tp.jp.length)), A('a'), 0.4, 'left', 'middle');
-      T(b.tp.en, x + p + nw, y + hh * 0.8, FC(Math.min(hh * 0.24, tw / (b.tp.en.length * 0.5)), 700), A('a', 0.8), 'left', 'middle');
+      TS(
+        b.tp.jp,
+        x + p + nw,
+        y + hh * 0.42,
+        FM(Math.min(hh * 0.34, tw / b.tp.jp.length)),
+        A('a'),
+        0.4,
+        'left',
+        'middle'
+      );
+      T(
+        b.tp.en,
+        x + p + nw,
+        y + hh * 0.8,
+        FC(Math.min(hh * 0.24, tw / (b.tp.en.length * 0.5)), 700),
+        A('a', 0.8),
+        'left',
+        'middle'
+      );
     }
     // the lamps, dim
     LAMPS.forEach(([s], i) => {
@@ -394,7 +433,10 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
     X.lineJoin = 'round';
     X.beginPath();
     rv.forEach(([u, dv], i) => {
-      const [px, py] = MP(mg, [C[0] + u * Math.cos(rvA) - (rvY + dv) * Math.sin(rvA), C[1] + u * Math.sin(rvA) + (rvY + dv) * Math.cos(rvA)]);
+      const [px, py] = MP(mg, [
+        C[0] + u * Math.cos(rvA) - (rvY + dv) * Math.sin(rvA),
+        C[1] + u * Math.sin(rvA) + (rvY + dv) * Math.cos(rvA),
+      ]);
       i ? X.lineTo(px, py) : X.moveTo(px, py);
     });
     X.stroke();
@@ -488,7 +530,10 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
         bow = sh.b.ty === 'MSL' || sh.b.ty === 'VLS' ? sh.cv : 0,
         mx = (bx + ix) / 2 - (iy - by) * bow,
         my = (by + iy) / 2 + (ix - bx) * bow,
-        P = u => [(1 - u) ** 2 * bx + 2 * (1 - u) * u * mx + u * u * ix, (1 - u) ** 2 * by + 2 * (1 - u) * u * my + u * u * iy];
+        P = u => [
+          (1 - u) ** 2 * bx + 2 * (1 - u) * u * mx + u * u * ix,
+          (1 - u) ** 2 * by + 2 * (1 - u) * u * my + u * u * iy,
+        ];
       X.strokeStyle = age > 0 ? A('a', 0.35) : sh.b.ty === 'GUN' ? A('b', 0.9) : A('w', 0.85);
       X.beginPath();
       X.moveTo(bx, by);
@@ -525,36 +570,121 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
     T('TARGET', tx + side * td * 1.6, ty + td * 0.75, FB(lf * 0.5, 900), A('r'), al, 'middle');
   }
 
-  /* ---------- title, totals, band ---------- */
-  function titleStatic([x, y, w, h]) {
-    const bw = Math.min(w * 0.24, h * 2.6),
-      j = '兵装ビル';
-    FR(x, y, bw, h, A('a'));
-    TS(j, x + bw / 2, y + h * 0.54, fM(j, bw * 0.86, h * 0.6), '#000', 2, 'center', 'middle');
-    const ex = x + bw + 18,
-      ew = Math.min(w * 0.5, w - bw - 300),
-      e = 'WEAPON SYSTEMS';
-    T(e, ex, y + h * 0.42, fB(e, ew, h * 0.6, 900, 0.8), A('a'), 'left', 'middle', 0.8);
-    FR(ex, y + h * 0.76, ew, 2, A('a', 0.7));
-    const sub = `URBAN DEFENCE // INTERCEPT BATTERIES // SECTOR ${sector} // 兵装ビル稼働状況`;
-    T(sub, ex, y + h * 0.95, fC(sub, ew, h * 0.15), A('a', 0.9), 'left', 'alphabetic');
+  /* ---------- the spine ---------- */
+  // the rail (the sub-title turned to run down the screen edge), then a column: the title block, the mission clock,
+  // the VOLLEY count, the fire-control state
+  function spineGeo([x, y, w, h], stack) {
+    const rw = Math.round(w * 0.2),
+      cx = x + rw + 8,
+      cw = w - rw - 8,
+      g = 14,
+      kb = h * (stack ? 0.27 : 0.33),
+      ck = h * (stack ? 0.045 : 0.065),
+      vb = h * (stack ? 0.13 : 0.17),
+      yc = y + kb + g,
+      yv = yc + ck + g,
+      ys = yv + vb + g;
+    return { rw, cx, cw, kb, yk: y, yc, ck, yv, vb, ys, sh: y + h - ys, hs: clamp(h * 0.085, 50, 76) };
   }
-  function titleDyn([x, y, w, h], q) {
-    const bw = Math.min(w * 0.24, h * 2.6),
-      ew = Math.min(w * 0.5, w - bw - 300),
-      rx = x + bw + 18 + ew + 24,
-      rw = x + w - rx;
-    if (rw < 80) return;
-    // the mission clock, and the volley count
+  function spineStatic(r, stack) {
+    const [x, y, , h] = r,
+      k = spineGeo(r, stack),
+      sub = `URBAN DEFENCE // INTERCEPT BATTERIES // SECTOR ${sector} // 兵装ビル稼働状況`;
+    FR(x, y, 2, h, A('a', 0.7));
+    FR(x + k.rw - 2, y, 2, h, A('a', 0.7));
+    X.save();
+    X.translate(x + k.rw / 2, y + 12);
+    X.rotate(Math.PI / 2);
+    T(sub, 0, 0, fC(sub, h - 24, k.rw * 0.62), A('a', 0.9), 'left', 'middle');
+    X.restore();
+    // the title block: 兵装ビル stacked, WEAPON SYSTEMS turned to run down beside it
+    FR(k.cx, k.yk, k.cw, k.kb, A('a'));
+    const J = [...'兵装ビル'],
+      cs = Math.min(k.cw * 0.56, (k.kb * 0.86) / J.length),
+      jx = k.cx + k.cw * 0.36,
+      jy = k.yk + (k.kb - cs * J.length) / 2;
+    J.forEach((c, i) => TI(c, jx, jy + cs * (i + 0.5), FM(cs), '#000', 'center', 'middle', 1, cs * 0.03));
+    X.save();
+    X.translate(k.cx + k.cw * 0.8, k.yk + k.kb * 0.05);
+    X.rotate(Math.PI / 2);
+    T('WEAPON SYSTEMS', 0, 0, fB('WEAPON SYSTEMS', k.kb * 0.9, k.cw * 0.28, 900, 0.86), '#000', 'left', 'middle', 0.86);
+    X.restore();
+    // the state block's heading strip: FIRE CONTROL over 射撃管制
+    FR(k.cx, k.ys, k.cw, k.hs, A('a'));
+    T(
+      'FIRE CONTROL',
+      k.cx + 8,
+      k.ys + k.hs * 0.3,
+      fB('FIRE CONTROL', k.cw - 16, k.hs * 0.36, 900, 0.86),
+      '#000',
+      'left',
+      'middle',
+      0.86
+    );
+    TS('射撃管制', k.cx + 8, k.ys + k.hs * 0.72, fM('射撃管制', k.cw - 16, k.hs * 0.38), '#000', 0.4, 'left', 'middle');
+  }
+  function spineDyn(r, q, stack) {
+    const k = spineGeo(r, stack),
+      { cx, cw } = k;
+    // the mission clock
     const f = q * 2,
       clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24),
-      ch = Math.min(h * 0.46, rw / 5.2);
-    seven(clk, x + w, y + h - ch - 4, ch, A('w'), 'rgba(0,0,0,0)', 'right');
+      ch = Math.min(k.ck * 0.8, (cw * 0.96) / 4.75);
+    seven(clk, cx + cw / 2, k.yc + (k.ck - ch) / 2, ch, A('w'), 'rgba(0,0,0,0)', 'center');
+    // the VOLLEY count: red while the batteries are firing
     const vi = vols.filter(v => q >= v.tv).length,
       on = q >= Q_CMD && q < tEnd,
-      s = q < Q_CMD ? 'STANDBY' : q >= tEnd ? 'COMPLETE' : `VOLLEY ${pad(Math.max(1, vi))} / ${pad(V)}`;
-    lbox(s, x + w, y + 2, Math.min(h * 0.2, rw / 9), on ? 'r' : 'a', on, 'right');
+      ink = on ? '#000' : A('a'),
+      { yv, vb } = k;
+    if (on) FR(cx, yv, cw, vb, A('r'));
+    else SR(cx + 1.5, yv + 1.5, cw - 3, vb - 3, A('a'), 3);
+    const lab = q < Q_CMD ? 'STANDBY' : q >= tEnd ? 'COMPLETE' : 'VOLLEY';
+    TI(lab, cx + 10, yv + vb * 0.17, fB(lab, cw * 0.56, vb * 0.15, 900, 0.86), ink, 'left', 'middle', 0.86);
+    TI('斉射', cx + cw - 10, yv + vb * 0.18, fM('斉射', cw * 0.22, vb * 0.14), ink, 'right', 'middle', 1, 0.4);
+    const dh = Math.min(vb * 0.56, (cw * 0.62) / 1.18);
+    seven(
+      q < Q_CMD ? '00' : pad(Math.max(1, vi)),
+      cx + 12,
+      yv + vb * 0.34,
+      dh,
+      ink,
+      on ? 'rgba(0,0,0,0)' : A('a', 0.08)
+    );
+    TI('/' + pad(V), cx + cw - 10, yv + vb * 0.9, FB(Math.min(vb * 0.2, cw * 0.14), 900), ink, 'right', 'alphabetic');
+    // the fire-control state: the order as a big block (solid or outlined, swapping 2 a second as it comes in),
+    // its Japanese stacked down the block and the English under it
+    let e, j, kk, solid;
+    if (q >= tEnd) {
+      const sw = q - tEnd > 14 || hold(q - tEnd);
+      if (endV === 'cease') [e, j, kk, solid] = ['ALL BATTERIES // CEASE FIRE', '撃ち方止め', 'g', sw];
+      else [e, j, kk, solid] = ['EFFECT: NONE', '目標に効果なし', 'r', sw];
+    } else if (q >= Q_CMD && q < Q_CMD + 14) [e, j, kk, solid] = ['FIRE', '撃て', 'a', hold(q - Q_CMD)];
+    else if (q >= Q_CMD)
+      [e, j, kk, solid] = [`VOLLEY ${pad(Math.max(1, vi))}`, `第${KN[Math.max(0, vi - 1)]}斉射`, 'a', false];
+    else [e, j, kk, solid] = ['STANDBY', '射撃準備', 'a', false];
+    const by = k.ys + k.hs + 8,
+      bh = k.sh - k.hs - 8,
+      c = solid ? '#000' : A(kk);
+    if (solid) FR(cx, by, cw, bh, A(kk));
+    SR(cx + 1.5, by + 1.5, cw - 3, bh - 3, A(kk), 3);
+    SR(cx + 8, by + 8, cw - 16, bh - 16, c, 2);
+    const ch2 = [...j],
+      en = e.split(' // '),
+      ez = Math.min(bh * 0.09, cw * 0.2),
+      jh = bh * 0.86 - en.length * ez * 1.25,
+      cs = Math.min(cw * 0.6, (jh - bh * 0.08) / ch2.length),
+      jy = by + bh * 0.06 + (jh - bh * 0.06 - cs * ch2.length) / 2;
+    ch2.forEach((t, i) => TI(t, cx + cw / 2, jy + cs * (i + 0.5), FM(cs), c, 'center', 'middle', 1, cs * 0.02));
+    en.forEach((t, i) =>
+      TI(t, cx + cw / 2, by + jh + ez * (i + 0.6) * 1.25, fB(t, cw - 28, ez, 900, 0.86), c, 'center', 'middle', 0.86)
+    );
+    // between the volleys and before the order: a stepping bar along the foot of the block
+    if (!solid && q < tEnd) {
+      const p = (q % 24) / 24;
+      FR(cx + 14 + (cw - 28) * p * (11 / 12), by + bh - 18, (cw - 28) / 12, 4, A(kk));
+    }
   }
+
   const toGeo = ([x, y, w, h]) => {
     const hb = clamp(h * 0.16, 24, 38);
     return { x, y, w, h, hb, iy: y + hb + 8, ih: h - hb - 14 };
@@ -577,7 +707,8 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
     const lab = (en, jp, x0, x1) => {
       const f = FB(lf, 900);
       T(en, x0, iy + lf * 0.6, f, A('a'), 'left', 'middle', 0.86);
-      if (MW(en, f) * 0.86 + MW(jp, FM(lf)) + 16 < x1 - x0) T(jp, x1, iy + lf * 0.6, FM(lf), A('a', 0.85), 'right', 'middle');
+      if (MW(en, f) * 0.86 + MW(jp, FM(lf)) + 16 < x1 - x0)
+        T(jp, x1, iy + lf * 0.6, FM(lf), A('a', 0.85), 'right', 'middle');
     };
     lab('ROUNDS FIRED', '発射弾数', x + 14, x + w * 0.5 - 14);
     seven(pad(fired, 5), x + 14, y1, sh, A('w'), A('a', 0.08));
@@ -595,7 +726,16 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
       LAMPS.forEach(([s, k], i) => {
         const cx = x + 14 + i * cw;
         FR(cx, y2, cw - 8, ch2, A(k, cnt[i] ? 1 : 0.2));
-        T(s + ' ' + pad(cnt[i]), cx + 8, y2 + ch2 / 2, FB(Math.min(ch2 * 0.56, (cw - 20) / 5.2), 900), '#000', 'left', 'middle', 0.86);
+        T(
+          s + ' ' + pad(cnt[i]),
+          cx + 8,
+          y2 + ch2 / 2,
+          FB(Math.min(ch2 * 0.56, (cw - 20) / 5.2), 900),
+          '#000',
+          'left',
+          'middle',
+          0.86
+        );
       });
     const y3 = y2 + Math.max(ch2, 0) + lf * 1.1,
       dmg = !hits ? '---' : endV === 'none' ? '0.0 %' : (Math.min(hits, 60) * 0.12).toFixed(1) + ' %',
@@ -606,44 +746,11 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
       T(dmg + (bad ? '  NO EFFECT' : ''), x + w - 14, y3, FT(lf * 1.15), dc, 'right', 'middle');
     }
   }
-  function band([x, y, w, h], q) {
-    const vi = vols.filter(v => q >= v.tv).length;
-    let e, j, k, solid;
-    if (q >= tEnd) {
-      const sw = q - tEnd > 14 || hold(q - tEnd);
-      if (endV === 'cease') [e, j, k, solid] = ['ALL BATTERIES // CEASE FIRE', '撃ち方止め', 'g', sw];
-      else [e, j, k, solid] = ['EFFECT: NONE', '目標に効果なし', 'r', sw];
-    } else if (q >= Q_CMD && q < Q_CMD + 14) [e, j, k, solid] = ['FIRE', '撃て', 'a', hold(q - Q_CMD)];
-    else if (q >= Q_CMD) [e, j, k, solid] = [`VOLLEY ${pad(Math.max(1, vi))}`, `第${KN[Math.max(0, vi - 1)]}斉射`, 'a', false];
-    else [e, j, k, solid] = ['STANDBY', '射撃準備', 'a', false];
-    const lw = Math.min(w * 0.16, 210);
-    FR(x, y, lw, h, A('a'));
-    T('FIRE CONTROL', x + lw / 2, y + h * 0.36, FB(Math.min(h * 0.22, lw / 7.4), 900), '#000', 'center', 'middle', 0.86);
-    TS('射撃管制', x + lw / 2, y + h * 0.7, FM(Math.min(h * 0.26, lw / 4.8)), '#000', 0.6, 'center', 'middle');
-    const bx = x + lw + 14,
-      bw = w - lw - 14;
-    if (solid) FR(bx, y, bw, h, A(k));
-    SR(bx + 1.5, y + 1.5, bw - 3, h - 3, A(k), 3);
-    SR(bx + 8, y + 8, bw - 16, h - 16, solid ? '#000' : A(k), 2);
-    const c = solid ? '#000' : A(k),
-      fs = Math.min(h * 0.6, (bw * 0.66) / (e.length * 0.6)),
-      ef = FB(fs, 900);
-    T(e, bx + 24, y + h * 0.54, ef, c, 'left', 'middle', 0.84);
-    const tw = MW(e, ef) * 0.84,
-      jw = bw - tw - 72;
-    if (jw > 30) TS(j, bx + bw - 22, y + h * 0.54, FM(Math.min(h * 0.46, jw / j.length)), c, 1, 'right', 'middle');
-    // between volleys and before the order: a stepping bar under the word
-    if (!solid && q < tEnd) {
-      const p = (q % 24) / 24;
-      FR(bx + 24 + (bw - 48) * p, y + h - 16, (bw - 48) / 12, 4, A(k));
-    }
-  }
-
   function drawStatic() {
     FR(0, 0, W, H, '#000');
     const sp = space(),
       g = layout(sp);
-    titleStatic(g.ti);
+    spineStatic(g.sp, g.stack);
     g.cells.forEach((c, i) => (i < N ? cellStatic(bats[i], c) : spareStatic(c)));
     mapStatic(g.mp);
     totStatic(g.to);
@@ -653,11 +760,10 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
     X.drawImage(stat.c, 0, 0, W, H);
     const sp = space(),
       g = layout(sp);
-    titleDyn(g.ti, q);
+    spineDyn(g.sp, q, g.stack);
     for (let i = 0; i < N; i++) cellDyn(bats[i], g.cells[i], q);
     mapDyn(g.mp, q);
     totDyn(g.to, q);
-    band(g.bd, q);
     X.restore();
   }
 
@@ -675,7 +781,7 @@ EV('turrets', { tv: 1.3, eoe: 1.3, rb: 1.1 }, 'battle', () => {
       for (const b of bats) once('o' + b.no, q >= b.tOut && b.tOut > 0, () => chatS('tick'));
       once('end', q >= tEnd, () => sfx(endV === 'none' ? 'ng' : 'ok'));
       const c = X.canvas,
-        base = `${c.width}x${c.height}/${W}x${H}/${E.id}/${document.fonts ? document.fonts.status : ''}`;
+        base = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
       paintLayer(stat, base, drawStatic);
       X.drawImage(
         paintLayer(dyn, base + '/' + q, () => drawDyn(q)),

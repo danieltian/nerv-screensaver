@@ -692,7 +692,375 @@ export function buildSmp() {
     bank(e, brk, o, sr, 1);
     bank(eC, cab, o, sr, 1.5);
   });
+  /* --- more machinery (2026-12-11; the owner: "there's a lack of mechanical sounds"): servo and stepper motors,
+     a hydraulic valve and ram, a ratchet, a cooling fan, a tape transport and a card punch. The same method as
+     above: contact pulses into resonator banks, rotor-gated noise for motors, gated band noise for air and oil. */
+  // a servo moving to a new position: a small brush motor (noise gated by the rotor) driving a gear train, whose
+  // teeth mesh as an impact train into the gearbox modes, accelerating and braking; then the end stop
+  const servo = () =>
+    rnd(0.8, (o, sr, E) => {
+      const D = rr(0.3, 0.55),
+        gb = mset(8, 700, 3200, 8, 25, 3),
+        stop = mset(5, 1500, 5000, 4, 9, 3),
+        e = E(),
+        es = E(),
+        bp = bpJS(rr(2500, 3800), 1.1, sr),
+        top = rr(55, 90),
+        teeth = ri(9, 14);
+      let ph = 0,
+        mesh = 0;
+      for (let n = 0; n < o.length; n++) {
+        const t = n / sr;
+        if (t > D) break;
+        const sp = Math.pow(Math.sin(Math.PI * (t / D)), 0.7),
+          hz = top * sp,
+          m0 = mesh;
+        ph += hz / sr;
+        mesh += (hz * teeth) / sr;
+        if (Math.floor(mesh) !== Math.floor(m0)) pulse(e, t, 0.00015, 0.05 * sp * rr(0.7, 1.2), sr);
+        o[n] += bp((Math.random() * 2 - 1) * Math.pow(ph % 1, 3)) * sp * 0.35;
+      }
+      pulse(es, D + 0.004, 0.0003, 0.7, sr);
+      burst(o, D + 0.004, sr, 0.2, [
+        [1500, 0.002],
+        [4000, 0.001],
+      ]);
+      bank(e, gb, o, sr, 1);
+      bank(es, stop, o, sr, 1);
+    });
+  S.servo = [servo(), servo(), servo()];
+  // a stepper motor: a run of steps, each the rotor snapping onto the next detent (steel stator modes, the body
+  // below), the rate rising and falling along the run
+  const stepper = () =>
+    rnd(0.75, (o, sr, E) => {
+      const st = mset(7, 500, 2600, 15, 45, 2.5),
+        body = mset(5, 150, 600, 6, 14, 1),
+        e = E(),
+        eb = E(),
+        n = ri(18, 60),
+        D = rr(0.25, 0.55);
+      for (let i = 0; i < n; i++) {
+        const u = i / (n - 1),
+          t = 0.005 + D * (u - Math.sin(TAU * u) / TAU),
+          a = rr(0.25, 0.4);
+        pulse(e, t, 0.0003, a, sr);
+        pulse(eb, t, 0.0008, a * 0.5, sr);
+      }
+      bank(e, st, o, sr, 1);
+      bank(eb, body, o, sr, 1.2);
+    });
+  S.stepper = [stepper(), stepper(), stepper()];
+  // a hydraulic valve and ram: the valve solenoid clunks open, oil rushes through (band noise with flutter) while
+  // the ram travels, the ram seats with a heavy thud, the valve shuts
+  const hydra = () =>
+    rnd(1.3, (o, sr, E) => {
+      const sol = mset(6, 250, 2200, 12, 35, 2),
+        ram = mset(5, 50, 220, 6, 14, 0),
+        e = E(),
+        er = E(),
+        D = rr(0.45, 0.9),
+        bp = bpJS(rr(700, 1300), 0.9, sr),
+        bp2 = bpJS(rr(2500, 4000), 1.5, sr);
+      pulse(e, 0.004, 0.0006, 1, sr);
+      burst(o, 0.004, sr, 0.35, [
+        [500, 0.006],
+        [1500, 0.003],
+        [4000, 0.0015],
+      ]);
+      let fl = 0;
+      for (let n = Math.round(0.03 * sr); n < o.length; n++) {
+        const t = n / sr;
+        if (t > 0.03 + D) break;
+        const u = (t - 0.03) / D,
+          env = Math.min(1, u * 8) * Math.min(1, (1 - u) * 5),
+          nz = Math.random() * 2 - 1;
+        if (n % 64 === 0) fl = 0.6 + Math.random() * 0.4;
+        o[n] += (bp(nz) * 0.5 + bp2(nz) * 0.15) * env * fl;
+      }
+      pulse(er, 0.03 + D, 0.004, 1.3, sr);
+      burst(o, 0.03 + D, sr, 0.4, [
+        [120, 0.03],
+        [300, 0.012],
+      ]);
+      pulse(e, 0.04 + D + rr(0.05, 0.12), 0.0005, 0.5, sr);
+      bank(e, sol, o, sr, 1);
+      bank(er, ram, o, sr, 1.5);
+    });
+  S.hydra = [hydra(), hydra()];
+  // a ratchet: the pawl dropping over 8–20 teeth, quick then slowing, each a hit on small steel parts, with the
+  // pawl's scrape between
+  const ratchet = () =>
+    rnd(0.7, (o, sr, E) => {
+      const pawl = mset(6, 2200, 7000, 20, 60, 2),
+        hous = mset(5, 600, 2000, 5, 12, 3),
+        e = E(),
+        eh = E();
+      let t = 0.004,
+        gap = rr(0.012, 0.02);
+      for (let i = ri(8, 20); i > 0 && t < 0.62; i--) {
+        const a = rr(0.4, 0.8);
+        pulse(e, t, 0.0002, a, sr);
+        pulse(eh, t, 0.0006, a * 0.6, sr);
+        scrape(o, t + 0.001, gap * 0.7, sr, 5000, 0.03);
+        t += gap;
+        gap *= rr(1.03, 1.12);
+      }
+      bank(e, pawl, o, sr, 1);
+      bank(eh, hous, o, sr, 1);
+    });
+  S.ratchet = [ratchet(), ratchet(), ratchet()];
+  // a cooling fan spinning up or running down: air chopped by the blades (noise gated at blades × rotation) and
+  // an occasional bearing tick
+  const fan = up =>
+    rnd(1.6, (o, sr, E) => {
+      const bp = bpJS(rr(900, 1600), 0.8, sr),
+        bp2 = bpJS(rr(3000, 5000), 1.2, sr),
+        blades = ri(5, 9),
+        top = rr(30, 50),
+        brg = mset(4, 3000, 8000, 30, 90, 1),
+        e = E();
+      let ph = 0,
+        rot = 0;
+      for (let n = 0; n < o.length; n++) {
+        const u = n / o.length,
+          sp = up ? 1 - Math.pow(1 - Math.min(1, u * 1.4), 3) : Math.pow(1 - u, 1.5),
+          hz = top * sp,
+          r0 = rot,
+          nz = Math.random() * 2 - 1;
+        rot += hz / sr;
+        ph += (hz * blades) / sr;
+        const gate = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.cos(TAU * ph), 2);
+        o[n] += (bp(nz) * 0.4 + bp2(nz) * 0.08) * gate * sp * Math.min(1, u * 30) * Math.min(1, (1 - u) * 12);
+        if (Math.floor(rot) !== Math.floor(r0) && Math.random() < 0.5) pulse(e, n / sr, 0.0002, 0.05 * sp, sr);
+      }
+      bank(e, brg, o, sr, 1);
+    });
+  S.fan = [fan(true), fan(false)];
+  // a tape transport: the pinch roller engages, the capstan motor runs with tape hiss over the heads, the reels
+  // brake
+  const tape = () =>
+    rnd(1.4, (o, sr, E) => {
+      const D = rr(0.6, 1.0),
+        ms = mset(6, 400, 2500, 10, 30, 2.5),
+        brk = mset(5, 200, 1200, 8, 20, 1.5),
+        e = E(),
+        eb = E(),
+        bp = bpJS(rr(3000, 6000), 0.7, sr),
+        bp2 = bpJS(4000, 1, sr),
+        rot = rr(25, 40);
+      pulse(e, 0.004, 0.0005, 0.9, sr);
+      burst(o, 0.004, sr, 0.25, [
+        [1000, 0.003],
+        [3000, 0.0015],
+      ]);
+      let ph = 0;
+      for (let n = Math.round(0.02 * sr); n < o.length; n++) {
+        const t = n / sr;
+        if (t > 0.02 + D) break;
+        const env = Math.min(1, (t - 0.02) * 12) * Math.min(1, (0.02 + D - t) * 20),
+          nz = Math.random() * 2 - 1;
+        ph += rot / sr;
+        o[n] += (bp(nz) * 0.12 + bp2(nz) * Math.pow(ph % 1, 4) * 0.25) * env;
+      }
+      pulse(eb, 0.02 + D, 0.002, 1, sr);
+      pulse(eb, 0.02 + D + rr(0.03, 0.06), 0.0015, 0.4, sr);
+      bank(e, ms, o, sr, 1);
+      bank(eb, brk, o, sr, 1.2);
+    });
+  S.tape = [tape(), tape()];
+  // a card punch: the die strikes 12–26 times at 15–25 a second (steel on steel, the frame below, the chads),
+  // then the card slides out and its stop thuds
+  const punch = () =>
+    rnd(1.6, (o, sr, E) => {
+      const die = mset(7, 900, 4500, 10, 30, 2.5),
+        frame = mset(5, 120, 500, 6, 14, 0.5),
+        e = E(),
+        ef = E(),
+        rate = rr(15, 25),
+        n = ri(12, 26);
+      for (let i = 0; i < n; i++) {
+        const t = 0.005 + i / rate + rr(-0.002, 0.002),
+          a = rr(0.5, 0.9);
+        pulse(e, t, 0.00025, a, sr);
+        pulse(ef, t, 0.002, a * 0.4, sr);
+        burst(o, t + 0.001, sr, 0.08, [
+          [3000, 0.001],
+          [7000, 0.0006],
+        ]);
+      }
+      const tEnd = 0.005 + n / rate + 0.05;
+      scrape(o, tEnd, 0.12, sr, 2500, 0.08);
+      pulse(ef, tEnd + 0.12, 0.003, 0.6, sr);
+      bank(e, die, o, sr, 1);
+      bank(ef, frame, o, sr, 1.3);
+    });
+  S.punch = [punch(), punch()];
+
+  // the dot-matrix printer (the Teleprinter screen, 2026-12-11: "mechanical only"). One machine, so every part
+  // shares its modes: needle tips and the head body (steel), the rubber platen (heavily damped), the plastic case,
+  // the stepper stators and the gear train. 9 columns a character and 2 blank, DM_CPS characters a second.
+  const DM = {
+    pin: mset(6, 2500, 7000, 8, 20, 2),
+    head: mset(7, 900, 4500, 4, 10, 3),
+    plat: mset(6, 250, 1400, 2, 5, 1.5),
+    box: mset(6, 120, 700, 4, 10, 1),
+    step: mset(6, 500, 2400, 12, 35, 2.5),
+    gear: mset(5, 1500, 5000, 8, 20, 3),
+  };
+  // printing: the pins fire column by column (1-9 of them, now and then none), each strike a needle on the ribbon
+  // and platen with the head body and case answering; continuous characters, gated to words by the player
+  const dmRun = () =>
+    rnd(3, (o, sr, E) => {
+      const eP = E(),
+        eL = E(),
+        eH = E();
+      let t = 0.004;
+      const dt = 1 / (DM_CPS * 11);
+      while (t < 2.96) {
+        for (let col = 0; col < 11; col++) {
+          const pins = col >= 9 || R() < 0.12 ? 0 : ri(1, 9);
+          if (pins) {
+            const a = Math.pow(pins, 0.7) / 4;
+            pulse(eP, t, 0.00006, a, sr);
+            pulse(eL, t, 0.0003, a * 0.8, sr);
+            pulse(eH, t + 0.0002, 0.00015, a * 0.35, sr);
+          }
+          t += dt * (1 + rr(-0.015, 0.015));
+        }
+      }
+      bank(eP, DM.pin, o, sr, 0.5);
+      bank(eL, DM.plat, o, sr, 1);
+      bank(eH, DM.head, o, sr, 0.9);
+      bank(eL, DM.box, o, sr, 0.6);
+    });
+  S.dmRun = [dmRun(), dmRun()];
+  // the carriage stepper and belt under the head as it travels (looped by the player)
+  S.dmCarr = rnd(2, (o, sr, E) => {
+    const e = E(),
+      eb = E(),
+      rate = 540;
+    for (let t = 0.001; t < 2; t += (1 / rate) * (1 + rr(-0.01, 0.01))) {
+      pulse(e, t, 0.0004, rr(0.2, 0.3), sr);
+      pulse(eb, t, 0.001, 0.12, sr);
+    }
+    bank(e, DM.step, o, sr, 0.6);
+    bank(eb, DM.box, o, sr, 1);
+    scrape(o, 0, 2, sr, 1800, 0.012);
+    // ends fade into each other so the loop has no seam
+    const L = Math.round(0.02 * sr);
+    for (let i = 0; i < L; i++) {
+      const k = i / L;
+      o[o.length - L + i] = o[o.length - L + i] * (1 - k) + o[i] * k;
+    }
+  });
+  // the moving parts outside the head, damped (2026-12-11): the stepper housings, the gear train and the carriage
+  // frame are plastic and rubber-mounted. With the steel stator modes (DM.step, which ring for up to half a second)
+  // a run of steps sounded like "dropping some metal balls down a metal tube" (owner), so these knock and buzz
+  // instead
+  const DMD = {
+    motor: mset(6, 250, 1400, 2, 5, 1.5),
+    gear: mset(5, 1200, 4000, 3, 7, 3),
+    frame: mset(6, 150, 900, 2, 5, 1),
+    clack: mset(7, 400, 2800, 2.5, 6, 2.5),
+  };
+  // the head reaching the end of its line and reversing: the motor brakes (a short dense growl) and the carriage
+  // knocks against its belt
+  const dmStop = () =>
+    rnd(0.08, (o, sr, E) => {
+      const e = E(),
+        ek = E(),
+        d = rr(0.01, 0.016);
+      for (let t = 0.001; t < d; t += 1 / rr(900, 1100)) pulse(e, t, 0.0006, 0.05 + 0.25 * (1 - t / d), sr);
+      pulse(ek, d, 0.0018, rr(0.7, 1), sr);
+      burst(o, d, sr, 0.1, [
+        [400, 0.003],
+        [900, 0.002],
+        [2000, 0.0012],
+      ]);
+      bank(e, DMD.motor, o, sr, 1);
+      bank(ek, DMD.clack, o, sr, 0.8);
+      bank(ek, DMD.frame, o, sr, 1.2);
+    });
+  S.dmStop = [dmStop(), dmStop(), dmStop()];
+  // line feed: the platen stepper buzzes through its steps at a steady rate, the gears rattling under it, the
+  // paper sliding, the detent holding
+  const steps = (o, sr, E, t0, D, rate, ramp, tractor) => {
+    const e = E(),
+      eg = E(),
+      eb = E();
+    let i = 0;
+    for (let t = t0; t < t0 + D; t += (1 / rate) * (1 + rr(-0.04, 0.04)), i++) {
+      const u = Math.min(1, (t - t0) / ramp, (t0 + D - t) / ramp),
+        a = rr(0.25, 0.4) * (0.3 + 0.7 * Math.max(0, u));
+      pulse(e, t, 0.0007, a, sr);
+      pulse(eg, t + rr(0.0004, 0.0012), 0.0002, a * 0.35, sr);
+      pulse(eb, t, 0.0012, a * 0.45, sr);
+      if (tractor && i % 18 === 0) pulse(eb, t, 0.0008, 0.5, sr);
+    }
+    pulse(eb, t0 + D + 0.002, 0.002, 0.4, sr);
+    bank(e, DMD.motor, o, sr, 1);
+    bank(eg, DMD.gear, o, sr, 0.6);
+    bank(eb, DMD.frame, o, sr, 1);
+  };
+  const dmFeed = () =>
+    rnd(0.1, (o, sr, E) => {
+      const D = rr(0.035, 0.05);
+      steps(o, sr, E, 0.002, D, rr(420, 520), 0.008, false);
+      scrape(o, 0.003, D + 0.012, sr, 3000, 0.025);
+    });
+  S.dmFeed = [dmFeed(), dmFeed(), dmFeed()];
+  // form feed: the platen runs the page up to its perforation, the tractor pins clicking through the holes, the
+  // paper rustling
+  const dmFF = () =>
+    rnd(0.52, (o, sr, E) => {
+      const D = rr(0.36, 0.44);
+      steps(o, sr, E, 0.003, D, rr(560, 640), 0.03, true);
+      scrape(o, 0.01, D, sr, 2800, 0.05);
+      scrape(o, 0.03, D * 0.9, sr, 6000, 0.03);
+    });
+  S.dmFF = [dmFF(), dmFF()];
+  // power-up: the head runs to the left stop and knocks it, backs off a few steps, the platen takes up the slack
+  const dmHome = () =>
+    rnd(0.6, (o, sr, E) => {
+      const D = rr(0.26, 0.34),
+        ek = E();
+      steps(o, sr, E, 0.004, D, rr(700, 800), 0.06, false);
+      pulse(ek, D + 0.006, 0.002, 1, sr);
+      burst(o, D + 0.006, sr, 0.2, [
+        [500, 0.003],
+        [1200, 0.002],
+      ]);
+      steps(o, sr, E, D + 0.07, 0.04, 400, 0.01, false);
+      steps(o, sr, E, D + 0.16, 0.03, 450, 0.008, false);
+      scrape(o, 0.01, D, sr, 1600, 0.02);
+      bank(ek, DMD.clack, o, sr, 0.8);
+      bank(ek, DMD.frame, o, sr, 1.3);
+    });
+  S.dmHome = [dmHome(), dmHome()];
+  // a jam: the carriage stepper stalls (the rotor jumping between detents instead of turning), the pins hammering
+  // one spot, then the motor is cut and the head drops back with a knock
+  const dmStall = () =>
+    rnd(0.62, (o, sr, E) => {
+      const e = E(),
+        eP = E(),
+        eb = E(),
+        D = rr(0.3, 0.4);
+      for (let t = 0.002; t < D; t += 1 / rr(110, 170)) pulse(e, t, 0.0005, rr(0.15, 0.5), sr);
+      for (let t = 0.002; t < D * 0.6; t += 1 / (DM_CPS * 11)) pulse(eP, t, 0.0001, rr(0.2, 0.6), sr);
+      pulse(eb, D + 0.01, 0.002, 1, sr);
+      pulse(eb, D + 0.03, 0.0015, 0.35, sr);
+      bank(e, DMD.motor, o, sr, 1);
+      bank(e, DMD.frame, o, sr, 1);
+      bank(eP, DM.plat, o, sr, 0.8);
+      bank(eP, DM.head, o, sr, 0.5);
+      bank(eb, DMD.frame, o, sr, 1.4);
+    });
+  S.dmStall = [dmStall(), dmStall()];
+  // the printer's bell: one strike of a small gong
+  S.dmBell = ring(1450, 0);
 }
+// the dot-matrix printer's characters a second at playback rate 1
+export const DM_CPS = 140;
 // typing: lognormal key intervals (median ~170 ms), longer gaps after a space; each buffer carries its own key-up
 export function keys(t0, n, g = 1, dest) {
   let t = t0;

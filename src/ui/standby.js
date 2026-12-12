@@ -21,7 +21,7 @@ const RED = '#ff2436',
   ARC = (s, w = 900) => `${w} ${s}px "Archivo","Arial Black",sans-serif`,
   NAR = (s, w = 700) => `${w} ${s}px "Archivo Narrow","Arial Narrow",sans-serif`,
   NOTE =
-    'Unofficial fan tribute. Plays “Spending Time In Preparation”. The 設定 OPTIONS tab on the right edge opens the settings; a click anywhere changes the screen.';
+    'Unofficial fan tribute. Plays “Decisive Battle” and “Spending Time In Preparation”. The 設定 OPTIONS tab on the right edge opens the settings; a click anywhere changes the screen.';
 
 function tx(g, s, x, y, f, c, al = 'left', bl = 'middle', ls = 0) {
   g.font = f;
@@ -66,36 +66,75 @@ function hexPath(g, x, y, r) {
   g.closePath();
 }
 
+// a touchscreen with no mouse (a phone or tablet): no keyboard hints
+const TOUCH = !!(window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches);
 // the layout, in CSS px, for this size (recomputed with the still layer, when the size, era or fonts change)
 let lay = null;
 function layout(g) {
+  // portrait (a phone held upright): the hazard column becomes a band across the top
   const m = Math.min(W, H),
-    cw = Math.round(Math.max(64, m * 0.22)),
+    port = W < H,
+    cw = port ? 0 : Math.round(Math.max(64, m * 0.22)),
+    // the band: a row of 癲癇警告 and EPILEPSY WARNING, then the flashing-lights line, inside a margin
+    bp = m * 0.03,
+    b1 = Math.round(Math.max(44, W * 0.15)),
+    b2 = Math.round(b1 * 0.46),
+    bh = port ? Math.round(bp * 2 + b1 + bp * 0.6 + b2) : 0,
+    l0 = port ? 0 : cw + 4, // the content's left edge
+    T = port ? bh + 4 : 0, // and its top
     r = Math.max(14, m * 0.055),
-    x0 = cw + 4 + Math.max(16, m * 0.075),
+    x0 = l0 + Math.max(16, m * 0.075),
     x9 = W - Math.max(48, m * 0.09),
     pw = Math.max(120, x9 - x0),
     // the plate's content at scale 1, so it can shrink to fit a narrow screen
     need = 22 + mw(g, '起動', MIN(64)) + 18 + mw(g, 'LAUNCH', ARC(44), 1.3) + 30 + 3 * 22 + 8 + 18,
     k = Math.min((m * 0.26) / 116, pw / need),
     ph = 116 * k,
-    ty = H * 0.3,
+    ty = T + (H - T) * (port ? 0.32 : 0.3),
     py = ty + m * 0.016,
     wide = pw >= 640,
     qf = NAR(Math.max(12, Math.min(15, m * 0.019))),
     qw = Math.max(m * 0.27, mw(g, 'START WITHOUT SOUND', qf, 1.2) + 32),
     qh = Math.max(40, m * 0.056),
     qy = py + ph + m * 0.04;
-  return { m, cw, r, h3: Math.sqrt(3) * r, x0, pw, k, ph, ty, py, wide, qf, qw, qh, qy, gx: W - m * 0.3, gy: H * 0.36, gR: m * 0.25 };
+  return {
+    m,
+    port,
+    cw,
+    bp,
+    b1,
+    b2,
+    bh,
+    l0,
+    T,
+    r,
+    h3: Math.sqrt(3) * r,
+    x0,
+    pw,
+    k,
+    ph,
+    ty,
+    py,
+    wide,
+    qf,
+    qw,
+    qh,
+    qy,
+    gx: W - m * 0.3,
+    gy: T + (H - T) * 0.36,
+    gR: m * 0.25,
+  };
 }
 
-// the still layer
+// the still layer, redrawn whenever a batch of web fonts has arrived: the console's own faces come first (see
+// src/main.js) while the scenes' keep loading, so the fonts' overall status alone would miss them
 let still = null,
-  stillKey = '';
+  stillKey = '',
+  fontsIn = 0;
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => fontsIn++);
 function stillLayer() {
   const c = X.canvas,
-    fontsOk = document.fonts ? document.fonts.status : 'loaded',
-    key = [c.width, c.height, E.a, fontsOk].join('|');
+    key = [c.width, c.height, E.a, fontsIn, document.fonts ? document.fonts.status : ''].join('|');
   if (still && stillKey === key) return still;
   still = still || document.createElement('canvas');
   still.width = c.width;
@@ -104,7 +143,7 @@ function stillLayer() {
     s = c.width / W;
   g.setTransform(s, 0, 0, s, 0, 0);
   lay = layout(g);
-  const { m, cw, r, h3, x0, pw, ty, gx, gy, gR, wide } = lay,
+  const { r, h3, gx, gy, gR, port } = lay,
     a = (al = 1) => A('a', al);
   // the lattice
   g.strokeStyle = a(0.32);
@@ -142,25 +181,58 @@ function stillLayer() {
     g.lineTo(gx + Math.cos(q) * (gR - l), gy + Math.sin(q) * (gR - l));
   }
   g.stroke();
-  // the hazard column
-  g.fillStyle = '#000';
-  g.fillRect(0, 0, cw, H);
-  g.save();
-  g.beginPath();
-  g.rect(0, 0, cw, H);
-  g.clip();
-  g.fillStyle = RED;
-  const per = Math.max(20, cw * 0.14);
-  for (let k = -H; k < cw + H; k += per) {
-    g.beginPath();
-    g.moveTo(k, 0);
-    g.lineTo(k + per / 2, 0);
-    g.lineTo(k + per / 2 - H, H);
-    g.lineTo(k - H, H);
-    g.closePath();
-    g.fill();
-  }
-  g.restore();
+  if (port) hazardBand(g, lay);
+  else hazardColumn(g, lay);
+  stillText(g, lay);
+  stillKey = key;
+  place();
+  return still;
+}
+// the epilepsy warning as a band across the top (portrait)
+function hazardBand(g, { bp, b1, b2, bh }) {
+  const a = (al = 1) => A('a', al);
+  // its stripes move, so they are drawn live under this layer (hazardStripes); here the band is left clear
+  g.clearRect(0, 0, W, bh);
+  g.fillStyle = a();
+  g.fillRect(0, bh, W, 4);
+  g.strokeStyle = RED;
+  g.lineWidth = 2.5;
+  const box = (x, y, w, h) => {
+    g.fillStyle = '#000';
+    g.fillRect(x, y, w, h);
+    g.strokeRect(x, y, w, h);
+  };
+  // 癲癇警告, as large as the row allows
+  const kf = MIN(Math.min(b1 * 0.62, ((W - 2 * bp) * 0.42) / 4.2)),
+    kw = mw(g, '癲癇警告', kf) + b1 * 0.3,
+    y1 = bp;
+  box(bp, y1, kw, b1);
+  tx(g, '癲癇警告', bp + kw / 2, y1 + b1 / 2 + 2, kf, RED, 'center', 'middle');
+  // EPILEPSY WARNING, fitted to what is left of the row
+  const ex = bp + kw + bp * 0.6,
+    ew = W - bp - ex,
+    ef = Math.min(b1 * 0.42, (ew * 0.86 * b1 * 0.42) / mw(g, 'EPILEPSY WARNING', ARC(b1 * 0.42), 2));
+  box(ex, y1, ew, b1);
+  tx(g, 'EPILEPSY WARNING', ex + ew / 2, y1 + b1 / 2 + 1, ARC(ef), RED, 'center', 'middle', 2);
+  // the flashing-lights line across the band
+  const y2 = y1 + b1 + bp * 0.6,
+    fl = 'CONTAINS FLASHING LIGHTS AND STROBE EFFECTS',
+    lw = W - 2 * bp,
+    fit = (s, f, max, w, sp) => {
+      // the largest size up to max whose line, letter spacing (sp × size) included, fits w
+      let z = max;
+      while (z > 6 && mw(g, s, f(z), z * sp) > w) z *= 0.95;
+      return z;
+    },
+    ff = fit(fl, NAR, b2 * 0.56, lw * 0.92, 0.14);
+  box(bp, y2, lw, b2);
+  tx(g, fl, bp + lw / 2, y2 + b2 / 2 + 1, NAR(ff), RED, 'center', 'middle', ff * 0.14);
+}
+// the epilepsy warning as a column down the left (landscape)
+function hazardColumn(g, { m, cw }) {
+  const a = (al = 1) => A('a', al);
+  // its stripes move, so they are drawn live under this layer (hazardStripes); here the column is left clear
+  g.clearRect(0, 0, cw, H);
   g.fillStyle = a();
   g.fillRect(cw, 0, 4, H);
   const p = m * 0.03,
@@ -192,7 +264,11 @@ function stillLayer() {
   const fl = 'CONTAINS FLASHING LIGHTS AND STROBE EFFECTS',
     fd = Math.min(k2 * 0.46, (k2 * 0.46 * (H - 2 * p - 30)) / mw(g, fl, NAR(k2 * 0.46), 3.2));
   up(g, fl, x2 + k2 / 2 + 1, H / 2, NAR(fd), RED, 3.2);
-  // the MAIN START tag and its scale
+}
+// the MAIN START tag and its scale, and the note
+function stillText(g, lay) {
+  const { m, x0, pw, ty, wide } = lay,
+    a = (al = 1) => A('a', al);
   const tf = ARC(Math.max(10, m * 0.018), 800),
     tag = '主電源 // MAIN START',
     tw = mw(g, tag, tf, 1.5) + 20,
@@ -229,11 +305,58 @@ function stillLayer() {
   // the note
   const nf = NAR(Math.max(11, Math.min(15, m * 0.019)), 500),
     lh = Math.max(14, m * 0.025),
-    ny = lay.qy + lay.qh + (wide ? m * 0.03 : m * 0.03 + 40);
+    ny = lay.qy + lay.qh + (wide || TOUCH ? m * 0.03 : m * 0.03 + 40);
   wrap(g, NOTE, nf, wide ? pw * 0.62 : pw).forEach((l, i) => tx(g, l, x0, ny + i * lh, nf, a(0.9), 'left', 'top'));
-  stillKey = key;
-  place();
-  return still;
+}
+
+// the plate's caption: as large as 14 units allows, shrunk so it ends before the chevrons (at some widths it ran
+// under them); worked out once per layout
+const CAP = 'CLICK TO START · SOUND AND MUSIC ON';
+let capKey = '',
+  capZ = 0;
+function capSize(x, end, k) {
+  const key = [x, end, k, fontsIn].join('|');
+  if (key !== capKey) {
+    let z = 14 * k;
+    while (z > 6 && mw(X, CAP, NAR(z), z * 0.06) > end - x) z *= 0.96;
+    capKey = key;
+    capZ = z;
+  }
+  return capZ;
+}
+// the hazard stripes, moving like a marquee (owner's requests): drawn live under the still layer, whose boxes and
+// text cover them. They glide (no steps) half a stripe a second in the warning's reading direction: up the
+// column, where EPILEPSY WARNING reads upwards, and left to right along the portrait band. They also fade
+// slowly all the way out and back to full strength (a 4 s cycle). A steady drift and a slow fade, never a
+// flicker, beside the epilepsy warning. With reduced motion they stand still at full strength.
+// (A stripe is the band x + y = k … k + per/2: raising k moves it right, or equally down, so the column, moving
+// up, lowers k.)
+function hazardStripes(t, { port, cw, bh }) {
+  const w = port ? W : cw,
+    h = port ? bh : H,
+    per = Math.max(20, port ? bh * 0.2 : cw * 0.14),
+    run = (t * per * 0.5) % per,
+    off = RM ? 0 : port ? run : per - run,
+    fade = RM ? 1 : 0.5 + 0.5 * Math.cos((t * Math.PI * 2) / 4);
+  X.fillStyle = '#000';
+  X.fillRect(0, 0, w, h);
+  X.save();
+  X.beginPath();
+  X.rect(0, 0, w, h);
+  X.clip();
+  X.fillStyle = RED;
+  X.globalAlpha = fade;
+  for (let k = -h - per + off; k < w + h; k += per) {
+    X.beginPath();
+    X.moveTo(k, 0);
+    X.lineTo(k + per / 2, 0);
+    X.lineTo(k + per / 2 - h, h);
+    X.lineTo(k - h, h);
+    X.closePath();
+    X.fill();
+  }
+  X.globalAlpha = 1;
+  X.restore();
 }
 
 // lay the transparent buttons over their drawn plates
@@ -262,7 +385,7 @@ function chev(x, y, w, h, col, al) {
 
 export function drawStandby(t) {
   const layer = stillLayer(),
-    { m, cw, r, h3, x0, pw, k, ph, py, wide, qf, qw, qh, qy, gx, gy, gR } = lay,
+    { m, r, h3, x0, pw, k, ph, py, wide, qf, qw, qh, qy, gx, gy, gR, l0, T } = lay,
     a = (al = 1) => A('a', al),
     go = document.getElementById('bGo'),
     qb = document.getElementById('bQuiet'),
@@ -280,11 +403,12 @@ export function drawStandby(t) {
       j = Math.floor(hash(sl * 5.3 + n * 2.9) * rows),
       x = i * 1.5 * r,
       y = j * h3 + (i % 2 ? h3 / 2 : 0);
-    if (x < cw + r) continue;
+    if (x < l0 + r || y < T + r) continue;
     hexPath(X, x, y, r * 0.9);
     X.fill();
     lit++;
   }
+  hazardStripes(t, lay);
   X.drawImage(layer, 0, 0, W, H);
   // the gauge's sweep, on twos
   const sw = quant(t, 12) * 0.9;
@@ -294,11 +418,12 @@ export function drawStandby(t) {
   X.arc(gx, gy, gR * 0.95, sw, sw + 0.35);
   X.stroke();
   // the scan line, stepping down once every 6 s
-  const sy = ((quant(t, 12) / 6) % 1) * H;
+  const sy = T + ((quant(t, 12) / 6) % 1) * (H - T),
+    sh = Math.min(H * 0.05, sy - T);
   X.fillStyle = a(0.1);
-  X.fillRect(cw + 4, sy - H * 0.05, W, H * 0.05);
+  X.fillRect(l0, sy - sh, W, sh);
   X.fillStyle = a(0.7);
-  X.fillRect(cw + 4, sy, W, Math.max(1.5, H * 0.004));
+  X.fillRect(l0, sy, W, Math.max(1.5, H * 0.004));
   // the LAUNCH plate: flat accent, inverted on hover; the chevrons light in turn, four steps a second
   const fg = hov ? a() : '#000';
   X.fillStyle = hov ? '#000' : a(0.86);
@@ -311,14 +436,15 @@ export function drawStandby(t) {
   const cy = py + ph / 2,
     pl = 22 * k;
   tx(X, '起動', x0 + pl, cy + 3 * k, MIN(64 * k), fg);
-  const lx = x0 + pl + mw(X, '起動', MIN(64 * k)) + 18 * k;
-  tx(X, 'LAUNCH', lx, cy + 3 * k, ARC(44 * k), fg, 'left', 'alphabetic', 1.3 * k);
-  tx(X, 'CLICK TO START · SOUND AND MUSIC ON', lx, cy + 12 * k, NAR(14 * k), fg, 'left', 'top', 0.84 * k);
-  const cwd = 22 * k,
+  const lx = x0 + pl + mw(X, '起動', MIN(64 * k)) + 18 * k,
+    cwd = 22 * k,
     chh = 40 * k,
     cg = 4 * k,
     c0 = x0 + pw - 18 * k - 3 * cwd - 2 * cg,
-    st = RM ? -1 : Math.floor(t * 4) % 3;
+    st = RM ? -1 : Math.floor(t * 4) % 3,
+    cs = capSize(lx, c0 - 14 * k, k);
+  tx(X, 'LAUNCH', lx, cy + 3 * k, ARC(44 * k), fg, 'left', 'alphabetic', 1.3 * k);
+  tx(X, CAP, lx, cy + 12 * k, NAR(cs), fg, 'left', 'top', cs * 0.06);
   for (let i = 0; i < 3; i++)
     chev(c0 + i * (cwd + cg), cy - chh / 2, cwd, chh, fg, st < 0 ? 1 : [1, 0.55, 0.25][(st - i + 3) % 3]);
   // its socket's corner brackets
@@ -345,14 +471,16 @@ export function drawStandby(t) {
   X.lineWidth = 2;
   X.strokeRect(x0 + 1, qy + 1, qw - 2, qh - 2);
   tx(X, 'START WITHOUT SOUND', x0 + qw / 2, qy + qh / 2 + 1, qf, qhov ? '#000' : a(), 'center', 'middle', 1.2);
-  // the keys: beside it on a wide screen, under it on a narrow one
+  // the keys: beside it on a wide screen, under it on a narrow one, and not on a touchscreen
   const hf = NAR(Math.max(11, Math.min(13.5, m * 0.018))),
     hy = wide ? qy + qh / 2 : qy + qh + 22;
   let hx = wide ? x0 + qw + m * 0.03 : x0;
-  for (const [key, s] of [
-    ['ENTER', 'LAUNCH'],
-    ['ESC', 'SILENT'],
-  ]) {
+  for (const [key, s] of TOUCH
+    ? []
+    : [
+        ['ENTER', 'LAUNCH'],
+        ['ESC', 'SILENT'],
+      ]) {
     const kw = mw(X, key, hf, 1) + 12;
     X.strokeStyle = a();
     X.lineWidth = 1.5;
@@ -362,12 +490,13 @@ export function drawStandby(t) {
     tx(X, s, hx, hy + 1, hf, a(), 'left', 'middle', 1);
     hx += mw(X, s, hf, 1) + 22;
   }
-  // the MAGI lamps, at the right on a wide screen
-  if (wide) {
-    const names = ['MELCHIOR·1', 'BALTHASAR·2', 'CASPER·3'],
-      lw = 112,
-      lh = 24;
-    let mx = x0 + pw - (names.length * lw + (names.length - 1) * 8);
+  // the MAGI lamps, at the right on a wide screen, if the keys leave room for them
+  const names = ['MELCHIOR·1', 'BALTHASAR·2', 'CASPER·3'],
+    lw = 112,
+    lh = 24,
+    m0 = x0 + pw - (names.length * lw + (names.length - 1) * 8);
+  if (wide && hx - 22 + 16 <= m0) {
+    let mx = m0;
     for (const nm of names) {
       X.strokeStyle = A('g');
       X.lineWidth = 1.5;
@@ -376,15 +505,14 @@ export function drawStandby(t) {
       mx += lw + 8;
     }
   }
-  // corner brackets and labels, the left ones beside the column
+  // corner brackets and labels, the left ones beside the column, the top ones under the band
   const p = m * 0.035,
-    bl = m * 0.06,
-    l0 = cw + 4;
+    bl = m * 0.06;
   X.strokeStyle = a();
   X.lineWidth = 3;
   for (const [x1, y1, dx, dy] of [
-    [l0 + p, p, 1, 1],
-    [W - p, p, -1, 1],
+    [l0 + p, T + p, 1, 1],
+    [W - p, T + p, -1, 1],
     [l0 + p, H - p, 1, -1],
     [W - p, H - p, -1, -1],
   ]) {
@@ -396,13 +524,14 @@ export function drawStandby(t) {
   }
   const fs = Math.max(10, m * 0.022),
     ix = p + fs * 0.8,
-    iy = p + fs * 0.6;
-  tx(X, '特務機関ネルフ', l0 + ix, iy + fs, MIN(fs * 1.4), a());
-  tx(X, 'NERV // MAGI SYSTEM', l0 + ix, iy + fs * 2.6, ARC(fs * 0.8, 800), a());
+    iy = p + fs * 0.6,
+    it = T + iy;
+  tx(X, '特務機関ネルフ', l0 + ix, it + fs, MIN(fs * 1.4), a());
+  tx(X, 'NERV // MAGI SYSTEM', l0 + ix, it + fs * 2.6, ARC(fs * 0.8, 800), a());
   const d = new Date(),
     hms = [d.getHours(), d.getMinutes(), d.getSeconds()].map(v => String(v).padStart(2, '0')).join(':');
-  tx(X, hms, W - ix, iy + fs, NAR(fs * 1.5, 600), a(), 'right');
-  tx(X, 'LOCAL TIME // 現地時刻', W - ix, iy + fs * 2.6, ARC(fs * 0.75, 800), a(), 'right');
+  tx(X, hms, W - ix, it + fs, NAR(fs * 1.5, 600), a(), 'right');
+  tx(X, 'LOCAL TIME // 現地時刻', W - ix, it + fs * 2.6, ARC(fs * 0.75, 800), a(), 'right');
   const by = H - iy - fs * 0.8;
   X.fillStyle = A('g', flip(t, 1) ? 1 : 0.25);
   X.fillRect(l0 + ix, by - fs * 0.45, fs * 0.9, fs * 0.9);

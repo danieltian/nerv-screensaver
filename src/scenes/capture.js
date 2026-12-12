@@ -24,11 +24,17 @@ EV('capture', { tv: 1.4, eoe: 0.8, rb: 1 }, 'battle', () => {
       if (ai) once('r', true, () => chatS('relay'));
       once('g' + ai, green, () => sfx('lock'));
       FR(0, 0, W, H, '#000');
-      const u = Math.min(H, W * 0.75),
-        pw = u * (4 / 3),
+      // landscape: a 4:3 frame. Portrait (a phone held upright): the frame as wide as the screen and up to 1.75 times
+      // as tall, so the box and the target stand upright and fill it; u, the unit for type, lines and ticks, grows
+      // with the width (pw × 1.4) so the labels stay readable
+      const por = W < H,
+        u0 = Math.min(H, W * 0.75),
+        pw = por ? W * 0.96 : u0 * (4 / 3),
+        uh = por ? Math.min(H * 0.94, pw * 1.75) : u0,
+        u = por ? Math.min(pw * 1.4, uh) : u0,
         x0 = (W - pw) / 2,
-        y0 = (H - u) / 2,
-        P = (fx, fy) => [x0 + fx * pw, y0 + fy * u],
+        y0 = (H - uh) / 2,
+        P = (fx, fy) => [x0 + fx * pw, y0 + fy * uh],
         RED = '#8a1010',
         TXT = '#e04020',
         lw = Math.max(1, u * 0.003);
@@ -101,26 +107,31 @@ EV('capture', { tv: 1.4, eoe: 0.8, rb: 1 }, 'battle', () => {
       const [cx, cy] = P(0.51, 0.495);
       X.fillStyle = green ? '#1f8432' : '#5a0000';
       X.beginPath();
-      X.ellipse(cx, cy, pw * 0.34, u * 0.225, 0, 0, Math.PI * 2);
+      X.ellipse(cx, cy, pw * 0.34, uh * 0.225, 0, 0, Math.PI * 2);
       X.fill();
       // labels: tiny red two-liner top left, 8th ANGEL bottom left
-      const tf = u * 0.022;
-      T('SUPERELECTROMAGNETIC', P(0.16, 0)[0], P(0, 0.135)[1], FC(tf, 700), TXT, 'left', 'middle');
-      T('SHIELD SCREEN : A.T. FIELD', P(0.16, 0)[0], P(0, 0.163)[1], FC(tf, 700), TXT, 'left', 'middle');
-      T('8th ANGEL', P(0.16, 0)[0], P(0, 0.85)[1], FB(u * 0.03, 800), TXT, 'left', 'middle');
-      T('SPECIMEN RECOVERY', P(0.16, 0)[0], P(0, 0.885)[1], FC(tf, 600), 'rgba(200,40,20,.6)', 'left', 'middle');
+      // (in portrait they keep their distance from the box in type sizes, not in frame heights)
+      const tf = u * 0.022,
+        lx = P(0.16, 0)[0],
+        [ly1, ly2, ly3, ly4] = por
+          ? [F[0][1] - tf * 2, F[0][1] - tf * 0.7, F[2][1] + u * 0.03, F[2][1] + u * 0.065]
+          : [P(0, 0.135)[1], P(0, 0.163)[1], P(0, 0.85)[1], P(0, 0.885)[1]];
+      T('SUPERELECTROMAGNETIC', lx, ly1, FC(tf, 700), TXT, 'left', 'middle');
+      T('SHIELD SCREEN : A.T. FIELD', lx, ly2, FC(tf, 700), TXT, 'left', 'middle');
+      T('8th ANGEL', lx, ly3, FB(u * 0.03, 800), TXT, 'left', 'middle');
+      T('SPECIMEN RECOVERY', lx, ly4, FC(tf, 600), 'rgba(200,40,20,.6)', 'left', 'middle');
       if (!lab) return;
       // crosshair: thin red, translucent over the ellipse, end ticks and inward arrows
       X.strokeStyle = 'rgba(138,16,16,.7)';
       X.lineWidth = Math.max(1.5, u * 0.005);
       X.beginPath();
-      X.moveTo(cx, y0 + u * 0.02);
-      X.lineTo(cx, y0 + u * 0.97);
+      X.moveTo(cx, y0 + uh * 0.02);
+      X.lineTo(cx, y0 + uh * 0.97);
       X.moveTo(x0 + pw * 0.05, cy);
       X.lineTo(x0 + pw * 0.97, cy);
       for (const fy of [0.3, 0.69]) {
-        X.moveTo(cx - u * 0.025, y0 + fy * u);
-        X.lineTo(cx + u * 0.025, y0 + fy * u);
+        X.moveTo(cx - u * 0.025, y0 + fy * uh);
+        X.lineTo(cx + u * 0.025, y0 + fy * uh);
       }
       for (const fx of [0.2, 0.82]) {
         X.moveTo(x0 + fx * pw, cy - u * 0.025);
@@ -137,7 +148,7 @@ EV('capture', { tv: 1.4, eoe: 0.8, rb: 1 }, 'battle', () => {
       }
       X.stroke();
       // CAPTURE: orange-red caps on black, small end caps either side
-      const bw = pw * 0.24,
+      const bw = por ? u * 0.32 : pw * 0.24,
         bh = u * 0.085,
         bx = cx - bw / 2,
         by = cy - bh / 2;

@@ -26,9 +26,9 @@ const D8 = [
 const wrapY = (g, th, fn) => [-th, 0, th].forEach(o => fn(o));
 
 /* --- the dense red board textures of the intrusion montage (v4-S27a): soft, dark-to-mid red, no labels ---
-   u is one 160th of the texture width */
-function pcb(g, w, h, P, n) {
-  const u = w / 160;
+   u is one 160th of the texture width; a portrait texture passes its own u (see texU), so its boards are as dense
+   and their parts as large for the screen as in landscape */
+function pcb(g, w, h, P, n, u = w / 160) {
   g.lineCap = g.lineJoin = 'round';
   // bundles of parallel traces with 45° bends, light on dark and dark on light
   for (let i = 0; i < n; i++) {
@@ -98,8 +98,7 @@ function shade(g, w, h) {
     g.fillRect(0, 0, w, h);
   }
 }
-function bars(g, w, y0, y1, P) {
-  const u = w / 160;
+function bars(g, w, y0, y1, P, u = w / 160) {
   for (let pass = 0; pass < 2; pass++)
     for (let x = rr(0, 2) * u; x < w;) {
       const bw = rr(0.3, pass ? 1 : 2.4) * u;
@@ -221,9 +220,8 @@ export function hexPage(g, w, h, addr, ink = '#d8261e', panel = '#120100') {
   g.drawImage(tc, 0, 0);
   return addr + (nr - 1) * 16;
 }
-function montageTex(w, h, kind, P) {
-  const [c, g] = mk(w, h),
-    u = w / 160;
+function montageTex(w, h, kind, P, u = w / 160) {
+  const [c, g] = mk(w, h);
   g.fillStyle = P.bg;
   g.fillRect(0, 0, w, h);
   if (kind === 'noise') {
@@ -240,7 +238,7 @@ function montageTex(w, h, kind, P) {
   }
   if (kind === 'bars') {
     const yb = h * rr(0.5, 0.7);
-    bars(g, w, -10 * u, yb, P);
+    bars(g, w, -10 * u, yb, P, u);
     g.strokeStyle = P.dk;
     g.globalAlpha = 0.75;
     g.lineWidth = rr(3, 7) * u;
@@ -257,12 +255,12 @@ function montageTex(w, h, kind, P) {
     g.beginPath();
     g.rect(0, yb + 6 * u, w, h);
     g.clip();
-    pcb(g, w, h, P, 70);
+    pcb(g, w, h, P, 70, u);
     g.restore();
   } else if (kind === 'tri') {
     // v4-S27c: vertical bars above a bead-chain rail, a ▲ on the rail and its dim ▼ reflection under it
     const yb = h * rr(0.45, 0.6);
-    bars(g, w, -10 * u, yb, P);
+    bars(g, w, -10 * u, yb, P, u);
     g.fillStyle = P.dk;
     g.fillRect(0, yb - 3 * u, w, 16 * u);
     g.fillStyle = P.hi;
@@ -286,10 +284,10 @@ function montageTex(w, h, kind, P) {
     g.beginPath();
     g.rect(0, yb + 15 * u, w, h);
     g.clip();
-    pcb(g, w, h, { ...P, hi: P.mid }, 50);
+    pcb(g, w, h, { ...P, hi: P.mid }, 50, u);
     g.restore();
   } else {
-    pcb(g, w, h, P, 120);
+    pcb(g, w, h, P, 120, u);
     if (chance(0.4)) {
       const tx = rr(0.3, 0.7) * w,
         ty = rr(0.3, 0.6) * h,
@@ -308,9 +306,8 @@ function montageTex(w, h, kind, P) {
 
 /* --- the INTRUDER TRACE PATH background (v4-S34b): blood red, a black printed-circuit maze, ▼▲ pairs.
    A tile two screens tall that scrolls a quarter screen per anime frame; the vertical smear is baked in. */
-function mazeTile(w, h) {
-  const [c, g] = mk(w, h),
-    u = w / 160;
+function mazeTile(w, h, u = w / 160) {
+  const [c, g] = mk(w, h);
   g.fillStyle = '#360002';
   g.fillRect(0, 0, w, h);
   // lighter vertical bands
@@ -429,9 +426,13 @@ EV('trace', { tv: 1.8, eoe: 2, rb: 1 }, 'battle', () => {
   // ?v=montage|path pins the variant for test captures
   const pin = new URLSearchParams(location.search).get('v'),
     v = ['montage', 'path'].includes(pin) ? pin : chance(0.6) ? 'montage' : 'path',
+    // texU: the texture unit for a screen-shaped texture w×h. On a portrait screen one 160th of the width made the
+    // boards sparse and their parts tiny (a narrow strip of a landscape board, stretched down the height); this unit
+    // keeps a 16:9 screen's area in u², so the screen holds as much, as large, as in landscape
+    texU = (w, h) => (W < H ? Math.sqrt(w * h) / 120 : undefined),
     tw = clamp(Math.round(W * 0.5), 160, 800),
     th = Math.max(90, Math.round((tw * H) / W)),
-    maze = mazeTile(tw, th * 2),
+    maze = mazeTile(tw, th * 2, texU(tw, th)),
     once = mkOnce();
   let mont = [],
     fin = [],
@@ -440,12 +441,12 @@ EV('trace', { tv: 1.8, eoe: 2, rb: 1 }, 'battle', () => {
   if (v === 'montage') {
     const mw = clamp(Math.round(W * 0.4), 120, 560),
       mh = Math.max(68, Math.round((mw * H) / W));
-    mont = Array.from({ length: 8 }, (_, i) => montageTex(mw, mh, ['pcb', 'bars', 'tri'][i % 3], RED));
+    mont = Array.from({ length: 8 }, (_, i) => montageTex(mw, mh, ['pcb', 'bars', 'tri'][i % 3], RED, texU(mw, mh)));
     // the hex dump is the one legible frame, so it is drawn at up to 1280 px wide, not at montage size
     const hw = clamp(Math.round(W), 320, 1280),
       [hc, hg] = mk(hw, Math.max(120, Math.round((hw * H) / W)));
     hexPage(hg, hc.width, hc.height, ri(0x20, 0x7ff) * 16);
-    fin = [hc, montageTex(mw, mh, 'noise', RED), montageTex(mw, mh, 'pcb', ORG)];
+    fin = [hc, montageTex(mw, mh, 'noise', RED), montageTex(mw, mh, 'pcb', ORG, texU(mw, mh))];
     const b2 = rr(5.2, 6.2);
     bursts = [
       [0, 1.0, 0],
@@ -488,9 +489,24 @@ EV('trace', { tv: 1.8, eoe: 2, rb: 1 }, 'battle', () => {
       if (f % 2) return;
       const col = CEL() ? '#ec6a3a' : A('a'),
         pair = TC[Math.floor(lt * 12) % 5];
-      DS();
       const hf = FB(44, 800),
         hw = MW('INTRUDER TRACE PATH', hf) * 0.88 + 34;
+      // where the timecodes start, in the 1600×900 design space
+      let tx = 1160,
+        ty = 690;
+      if (W < H) {
+        // portrait: letterboxing the 1600×900 overlay left it a tiny strip, so the design space is only as wide as
+        // the title and the digit block (it fills the width) and as tall as the screen; the timecodes keep to the
+        // lower right corner, starting where the widest of them still fits
+        const tf = FB(86, 700),
+          cw = Math.max(...TC.flat().map(q => MW(q, tf))) * 0.86,
+          dw = Math.max(70 + hw, 84 + Math.max(...DIG.map(q => MW(q, FT(24)))) * 1.12) + 60,
+          s = W / dw;
+        X.save();
+        X.scale(s, s);
+        tx = dw - 60 - cw;
+        ty = H / s - 210;
+      } else DS();
       X.strokeStyle = col;
       X.lineWidth = 3.5;
       X.beginPath();
@@ -499,8 +515,8 @@ EV('trace', { tv: 1.8, eoe: 2, rb: 1 }, 'battle', () => {
       X.stroke();
       T('INTRUDER TRACE PATH', 87, 119, hf, col, 'left', 'middle', 0.88);
       DIG.forEach((s, i) => T(s, 84, 182 + i * 31, FT(24), col, 'left', 'middle', 1.12));
-      T(pair[0], 1160, 690, FB(86, 700), col, 'left', 'middle', 0.86);
-      T(pair[1], 1160, 784, FB(86, 700), col, 'left', 'middle', 0.86);
+      T(pair[0], tx, ty, FB(86, 700), col, 'left', 'middle', 0.86);
+      T(pair[1], tx, ty + 94, FB(86, 700), col, 'left', 'middle', 0.86);
       X.restore();
     },
   };

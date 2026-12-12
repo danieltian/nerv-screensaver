@@ -36,7 +36,8 @@ function strandPaths() {
   }
   // the centre line by arc length
   const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  for (let i = 1; i < pts.length; i++)
+    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   const len = cum[cum.length - 1];
   let seg = 0;
   const at = s => {
@@ -81,7 +82,7 @@ function strandPaths() {
     Array.from({ length: PH }, (_, q) => {
       const P = new Path2D();
       for (let j = 0; j < NS; j++) {
-        const o = (((q * period) / PH + j * 5) % period + period) % period,
+        const o = ((((q * period) / PH + j * 5) % period) + period) % period,
           ox = j * DX * UX;
         seg = 0;
         for (let s = (period - o) % period; s < len; s += period) {
@@ -130,7 +131,9 @@ EV('harmonics', { tv: 1.8, eoe: 1.2, rb: 1.4 }, 'plan', () => {
     return c;
   };
   const masks = () => {
-    const k = Math.min(X.getTransform().a, 2048 / MW);
+    // the pixels per design unit: portrait turns the plot a quarter-turn, where the scale is in b, not a
+    const t = X.getTransform(),
+      k = Math.min(t.b ? Math.hypot(t.a, t.b) : t.a, 2048 / MW);
     if (mk && Math.abs(mk.k - k) < 1e-3) return mk;
     const tmp = document.createElement('canvas');
     mk = {
@@ -188,85 +191,137 @@ EV('harmonics', { tv: 1.8, eoe: 1.2, rb: 1.4 }, 'plan', () => {
     X.drawImage(m.tmp, MX0 + off * UX, MY0, MW, MH);
     X.globalAlpha = 1;
   };
+  // the plot's rails along its top and bottom, and the ruler's ticks under it (design units)
+  const rails = wc => {
+    FR(0, YT, 1600, 5, wc);
+    FR(0, YB, 1600, 5, wc);
+    // ruler under the plot, -5 … 0 … +5
+    X.strokeStyle = wc;
+    X.lineWidth = 2;
+    X.beginPath();
+    for (let i = 0; i <= 50; i++) {
+      const x = ux(-5 + i / 5);
+      X.moveTo(x, 818);
+      X.lineTo(x, 818 + (i % 5 ? 8 : 16));
+    }
+    X.stroke();
+  };
+  const rlab = i => (i > 0 ? '+' + i : String(i));
+  // grid marks: 4×3 crosses, a dense ladder near -4.5, short dashes near +4.8
+  const marks = () => {
+    X.strokeStyle = rei ? 'rgba(200,200,200,.7)' : 'rgba(240,208,208,.75)';
+    X.lineWidth = 2;
+    for (const fx of [0.16, 0.395, 0.625, 0.855])
+      for (const fy of [0.17, 0.48, 0.8]) {
+        L(fx * 1600 - 11, fy * 900, fx * 1600 + 11, fy * 900);
+        L(fx * 1600, fy * 900 - 11, fx * 1600, fy * 900 + 11);
+      }
+    X.lineWidth = 10;
+    X.setLineDash([2, 3]);
+    L(ux(-4.45), YT + 8, ux(-4.45), YB - 4);
+    X.setLineDash([]);
+    X.lineWidth = 2.5;
+    for (let i = 0; i < 4; i++) {
+      L(ux(4.72), 135 + i * 18, ux(4.88), 135 + i * 18);
+      L(ux(4.72), 700 + i * 18, ux(4.88), 700 + i * 18);
+    }
+  };
+  // the bundles (clipped to the plot)
+  const bundles = lt => {
+    X.save();
+    X.beginPath();
+    X.rect(0, YT + 5, 1600, YB - YT - 5);
+    X.clip();
+    const crawl = -quant(lt, 60) * 160;
+    if (rei) {
+      // v4-S37: redrawn on every anime frame with a small phase drift; copies step into phase
+      const k = clamp(quant(lt, 24) / tM, 0, 1),
+        off = OFF * (1 - k * k * (3 - 2 * k)),
+        jit = (hash(Math.floor(lt * 24)) - 0.5) * 0.03;
+      if (off > 0.01) {
+        bundle(off + 0.06 + jit, '#a01020', 2, crawl, 0.8);
+        bundle(off + jit, '#e08030', 1.6, crawl);
+        bundle(-off + jit, '#3070e0', 1.6, crawl, 1, true);
+      }
+      bundle(jit, '#e070d0', 1.6, crawl);
+      once('m', k >= 1, () => sfx('lock'));
+    } else if (lt < 2 / 24) {
+      // v4-S08: the screen opens on an over-exposed white bundle with a halo, for ~2 anime frames
+      bundle(0, 'rgba(255,255,255,.25)', 12, crawl);
+      bundle(0, '#fff', 2.5, crawl);
+    } else if (lt < tP) {
+      // copies step apart (v4-S08), then back together (v4-S02a), every 3 anime frames
+      const q = quant(lt, 8),
+        k = q < tD ? clamp(q / tD, 0, 1) : q < tC0 ? 1 : clamp(1 - (q - tC0) / (tC1 - tC0), 0, 1),
+        off = OFF * k;
+      if (off > 0.005) {
+        bundle(off, '#b02020', 2, crawl, 0.6);
+        bundle(-off, '#3070e0', 1.6, crawl);
+      }
+      bundle(0, '#c050c0', 1.6, crawl);
+    } else {
+      // the hard switch to pale pink-white: synchronised
+      once('p', true, () => sfx('lock'));
+      bundle(0, '#f0d8d8', 1.6, crawl);
+    }
+    X.restore();
+  };
+  // timecode: v4-S02a loops 4 fixed readings, one per anime frame; v4-S37 jumps every 2 anime frames
+  const tcode = lt => [
+    rei ? TC37[Math.floor(hash(Math.floor(lt * 12) * 1.7) * TC37.length)] : TC[cycle(lt, 24, 4)],
+    rei ? '#f4f0ec' : '#d0b0b0',
+  ];
+  /* portrait (a phone held upright): a 16:9 plot fitted to the width was a thin strip, so the plot is turned a
+     quarter-turn clockwise and the strands run down the tall frame (-5 at the top, the ruler on the left), in a
+     design space 900 units wide whose height follows the window (1200 … 1800). The type stays upright: the timecode
+     top right, Rei's labels top left, the ruler's numbers beside its ticks. The bundles' masks are the landscape
+     ones, blitted through the turned transform */
+  function portrait(lt) {
+    const dh = clamp((900 * H) / W, 1200, 1800),
+      s = Math.min(W / 900, H / dh),
+      top = rei ? 226 : 110,
+      kp = Math.min((dh - 24 - top) / 1600, 1.09),
+      ox = 450 + 486 * kp, // landscape y 486 (the middle of the plot and its ruler) on the centre line
+      wc = rei ? '#f0e0c8' : '#f0d0d0';
+    X.save();
+    X.translate((W - 900 * s) / 2, (H - dh * s) / 2);
+    X.scale(s, s);
+    X.save();
+    // the quarter-turn as an exact matrix (rotate(π/2) leaves a 6e-17 cosine, which is not axis-aligned to the
+    // canvas, so the clip and the mask blits would take the slow, anti-aliased paths)
+    X.transform(0, kp, -kp, 0, ox, top);
+    rails(wc);
+    marks();
+    bundles(lt);
+    X.restore();
+    for (let i = -5; i <= 5; i++) T(rlab(i), ox - 834 * kp - 8, top + ux(i) * kp, FB(28, 800), wc, 'right', 'middle');
+    const [tc, tcc] = tcode(lt),
+      tw = seven(tc.slice(1), 880, 22, 52, tcc, 'rgba(90,50,50,.12)', 'right');
+    T(tc[0], 880 - tw - 8, 51, FB(44, 700), tcc, 'right', 'middle');
+    if (rei) {
+      lbox('EVA 01', 36, 22, 54, A('a'), false, 'left', '#000');
+      T('SUBJECT:', 40, 134, FC(34, 700), A('a'), 'left', 'middle');
+      T('REI AYANAMI', 38, 180, FB(52, 800), A('a'), 'left', 'middle', 0.88);
+    }
+    X.restore();
+  }
   return {
     dur: 10,
     draw(lt) {
       FR(0, 0, W, H, '#000');
+      if (W < H) {
+        once('c', true, () => sfx('chatter'));
+        return portrait(lt);
+      }
       DS();
       once('c', true, () => sfx('chatter'));
       const wc = rei ? '#f0e0c8' : '#f0d0d0';
-      FR(0, YT, 1600, 5, wc);
-      FR(0, YB, 1600, 5, wc);
-      // ruler under the plot, -5 … 0 … +5
-      X.strokeStyle = wc;
-      X.lineWidth = 2;
-      X.beginPath();
-      for (let i = 0; i <= 50; i++) {
-        const x = ux(-5 + i / 5);
-        X.moveTo(x, 818);
-        X.lineTo(x, 818 + (i % 5 ? 8 : 16));
-      }
-      X.stroke();
-      for (let i = -5; i <= 5; i++) T(i > 0 ? '+' + i : String(i), ux(i), 855, FB(22, 800), wc, 'center', 'middle');
-      // grid marks: 4×3 crosses, a dense ladder near -4.5, short dashes near +4.8
-      X.strokeStyle = rei ? 'rgba(200,200,200,.7)' : 'rgba(240,208,208,.75)';
-      X.lineWidth = 2;
-      for (const fx of [0.16, 0.395, 0.625, 0.855])
-        for (const fy of [0.17, 0.48, 0.8]) {
-          L(fx * 1600 - 11, fy * 900, fx * 1600 + 11, fy * 900);
-          L(fx * 1600, fy * 900 - 11, fx * 1600, fy * 900 + 11);
-        }
-      X.lineWidth = 10;
-      X.setLineDash([2, 3]);
-      L(ux(-4.45), YT + 8, ux(-4.45), YB - 4);
-      X.setLineDash([]);
-      X.lineWidth = 2.5;
-      for (let i = 0; i < 4; i++) {
-        L(ux(4.72), 135 + i * 18, ux(4.88), 135 + i * 18);
-        L(ux(4.72), 700 + i * 18, ux(4.88), 700 + i * 18);
-      }
-      // the bundles (clipped to the plot)
-      X.save();
-      X.beginPath();
-      X.rect(0, YT + 5, 1600, YB - YT - 5);
-      X.clip();
-      const crawl = -quant(lt, 60) * 160;
-      if (rei) {
-        // v4-S37: redrawn on every anime frame with a small phase drift; copies step into phase
-        const k = clamp(quant(lt, 24) / tM, 0, 1),
-          off = OFF * (1 - k * k * (3 - 2 * k)),
-          jit = (hash(Math.floor(lt * 24)) - 0.5) * 0.03;
-        if (off > 0.01) {
-          bundle(off + 0.06 + jit, '#a01020', 2, crawl, 0.8);
-          bundle(off + jit, '#e08030', 1.6, crawl);
-          bundle(-off + jit, '#3070e0', 1.6, crawl, 1, true);
-        }
-        bundle(jit, '#e070d0', 1.6, crawl);
-        once('m', k >= 1, () => sfx('lock'));
-      } else if (lt < 2 / 24) {
-        // v4-S08: the screen opens on an over-exposed white bundle with a halo, for ~2 anime frames
-        bundle(0, 'rgba(255,255,255,.25)', 12, crawl);
-        bundle(0, '#fff', 2.5, crawl);
-      } else if (lt < tP) {
-        // copies step apart (v4-S08), then back together (v4-S02a), every 3 anime frames
-        const q = quant(lt, 8),
-          k = q < tD ? clamp(q / tD, 0, 1) : q < tC0 ? 1 : clamp(1 - (q - tC0) / (tC1 - tC0), 0, 1),
-          off = OFF * k;
-        if (off > 0.005) {
-          bundle(off, '#b02020', 2, crawl, 0.6);
-          bundle(-off, '#3070e0', 1.6, crawl);
-        }
-        bundle(0, '#c050c0', 1.6, crawl);
-      } else {
-        // the hard switch to pale pink-white: synchronised
-        once('p', true, () => sfx('lock'));
-        bundle(0, '#f0d8d8', 1.6, crawl);
-      }
-      X.restore();
-      // timecode: v4-S02a loops 4 fixed readings, one per anime frame; v4-S37 jumps every 2 anime frames
-      const tc = rei ? TC37[Math.floor(hash(Math.floor(lt * 12) * 1.7) * TC37.length)] : TC[cycle(lt, 24, 4)],
-        tcc = rei ? '#f4f0ec' : '#d0b0b0';
-      const tw = seven(tc.slice(1), 1592, 22, 40, tcc, 'rgba(90,50,50,.12)', 'right');
+      rails(wc);
+      for (let i = -5; i <= 5; i++) T(rlab(i), ux(i), 855, FB(22, 800), wc, 'center', 'middle');
+      marks();
+      bundles(lt);
+      const [tc, tcc] = tcode(lt),
+        tw = seven(tc.slice(1), 1592, 22, 40, tcc, 'rgba(90,50,50,.12)', 'right');
       T(tc[0], 1592 - tw - 6, 44, FB(34, 700), tcc, 'right', 'middle');
       if (rei) {
         lbox('EVA 01', 1236, 66, 46, A('a'), false, 'left', '#000');

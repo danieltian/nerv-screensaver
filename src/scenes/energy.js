@@ -2,6 +2,7 @@ import { H, W, X } from '../core/canvas.js';
 import { clamp, flip, hash, mkOnce, quant, rr } from '../core/util.js';
 import { A } from '../core/era.js';
 import { FR, L, lbox } from '../core/draw.js';
+import { FX, MW } from '../core/type.js';
 import { cue } from '../audio/music.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -23,13 +24,27 @@ EV('energy', { tv: 2, eoe: 1.4, rb: 1.3 }, 'tension', () => {
     dur: 12,
     draw(lt) {
       FR(0, 0, W, H, '#050305');
-      const fs = Math.min(H * 0.026, W * 0.016),
-        gy = H * 0.15,
-        gb = H * 0.865,
+      /* portrait (W < H): sized from the width, the labels came out a few pixels tall, and at 60° the steps and
+         ladders of a graph taller than wide ran across the whole screen as stripes. There the labels are sized from
+         the width and stack (title and status boxes above the graph, the three bottom boxes under it), the graph
+         shows one repeat of the skyline with its one ladder (each as wide, for the repeat, as in landscape) and
+         leans more steeply */
+      const port = W < H,
+        fs = port ? Math.min(H * 0.026, W * 0.048) : Math.min(H * 0.026, W * 0.016),
+        rw = port ? W : W / 2, // one repeat of the skyline profile
+        lean = port ? 0.36 : LEAN,
+        // the bottom boxes' type: in portrait the longest line fits the width
+        bLong = 'GENERATING POINT : TERMINAL DOGMA : POINT 00',
+        bf = port
+          ? Math.min(fs * 0.95, (W * 0.96) / (MW(bLong, FX(bLong, 100, 700)) / 100 + 0.9))
+          : Math.min(fs * 0.95, W / 90),
+        gy = port ? H * 0.065 + fs * 7.2 : H * 0.15,
+        gb = port ? H * 0.93 - bf * 5.35 : H * 0.865,
         a = flip(lt, 24),
         // the rise is drawn on the cel grid: 0.2 → 0.85 of the frame at 0.29/s
         lv = clamp(0.2 + 0.29 * Math.max(0, quant(lt, 24) - t0), 0.2, 0.85) + (a ? 0 : 0.03),
-        top = H * (1 - lv);
+        // portrait's graph spans other fractions of the frame: the level goes where it falls in landscape's graph
+        top = port ? gb - ((gb - gy) * (lv - 0.135)) / 0.715 : H * (1 - lv);
       once('c' + Math.floor(lt / 1.6), lt < pb, () => chatS('chatter'));
       once('r', lt >= t0, () => sfx('charge', 2.4));
       if (lt > pb)
@@ -45,16 +60,16 @@ EV('energy', { tv: 2, eoe: 1.4, rb: 1.3 }, 'tension', () => {
       X.setLineDash([Math.max(1, H * 0.003), H * 0.016]);
       X.strokeStyle = 'rgba(255,150,40,.55)';
       X.lineWidth = Math.max(1, H * 0.003);
-      for (let x = -W * 0.5; x < W; x += W * 0.062) L(x, gb, x + (gb - gy) * LEAN, gy);
+      for (let x = -W * 0.5; x < W; x += port ? rw * 0.124 : W * 0.062) L(x, gb, x + (gb - gy) * lean, gy);
       X.setLineDash([]);
       // the skyline, sheared so its steps lean like the ladders
-      const sw = W / 2 / n,
+      const sw = port ? rw / n : W / 2 / n,
         g = X.createLinearGradient(0, gy, 0, gb);
       g.addColorStop(0, '#62cc2a');
       g.addColorStop(0.45, '#48b434');
       g.addColorStop(1, '#1e8c84');
       X.save();
-      X.transform(1, 0, -LEAN, 1, LEAN * gb, 0);
+      X.transform(1, 0, -lean, 1, lean * gb, 0);
       X.fillStyle = g;
       X.beginPath();
       X.moveTo(-W, gb);
@@ -77,8 +92,8 @@ EV('energy', { tv: 2, eoe: 1.4, rb: 1.3 }, 'tension', () => {
         X.fill();
       }
       // two wide orange ladders, one per repeat, reaching just above the skyline
-      for (const lx of [-W * 0.04, W * 0.44]) {
-        const lw = W * 0.094,
+      for (const lx of port ? [-rw * 0.08] : [-W * 0.04, W * 0.44]) {
+        const lw = port ? rw * 0.188 : W * 0.094,
           ly = top - H * 0.035;
         for (let y = gb; y > ly; y -= H * 0.042)
           FR(lx, Math.max(ly, y - H * 0.031), lw, Math.min(H * 0.031, y - ly), '#f0a020');
@@ -88,14 +103,15 @@ EV('energy', { tv: 2, eoe: 1.4, rb: 1.3 }, 'tension', () => {
       // slash ticks under the top
       X.strokeStyle = A('a', 0.9);
       X.lineWidth = Math.max(1, H * 0.003);
-      for (let i = 0, x = W * 0.005; x < W; i++, x += W * 0.016) {
+      const ty = port ? gy - H * 0.008 : H * 0.142;
+      for (let i = 0, x = W * 0.005; x < W; i++, x += port ? rw * 0.032 : W * 0.016) {
         const h = i % 6 ? H * 0.012 : H * 0.022;
-        L(x, H * 0.142, x + h * LEAN, H * 0.142 - h);
+        L(x, ty, x + h * lean, ty - h);
       }
       lbox('ENERGY OBSERVATIONAL DATA', W * 0.01, H * 0.03, fs * 1.35, 'a');
-      // status boxes: still A shows all three, still B only RADIOACTIVITY, shifted
+      // status boxes: still A shows all three, still B only RADIOACTIVITY, shifted; in portrait under the title
       const bx = W * 0.99,
-        by = H * 0.03;
+        by = port ? H * 0.03 + fs * 2.4 : H * 0.03;
       if (lt > pb) lbox('BLOOD TYPE : BLUE', bx, by, fs * 1.05, 'r', true, 'right');
       else if (a) lbox('BLOOD TYPE : ANALYZING', bx, by, fs * 1.05, 'a', false, 'right');
       if (a) {
@@ -106,11 +122,21 @@ EV('energy', { tv: 2, eoe: 1.4, rb: 1.3 }, 'tension', () => {
       FR(0, gb, W, H - gb, '#000');
       X.strokeStyle = A('g', 0.85);
       X.lineWidth = Math.max(1, H * 0.0025);
+      if (port) {
+        // the ruler just under the graph, the three boxes stacked under it
+        const ry = gb + H * 0.02,
+          y0 = gb + H * 0.045;
+        L(0, ry, W, ry);
+        for (let i = 0, x = 0; x < W; i++, x += rw / 60) L(x, ry, x, ry - H * (i % 10 ? 0.008 : 0.016));
+        lbox('HIGH LEVEL ENERGY FIELD APPROACHING', W * 0.01, y0, bf, 'a');
+        lbox(bLong, W * 0.01, y0 + bf * 1.95, bf, 'a');
+        lbox('OBSERVED BY MAGI', W * 0.99, y0 + bf * 3.9, bf, 'a', false, 'right');
+        return;
+      }
       L(0, H * 0.885, W, H * 0.885);
       for (let i = 0, x = 0; x < W; i++, x += W / 120) L(x, H * 0.885, x, H * (i % 10 ? 0.877 : 0.869));
-      const bf = Math.min(fs * 0.95, W / 90),
-        b1 = lbox('HIGH LEVEL ENERGY FIELD APPROACHING', W * 0.01, H * 0.915, bf, 'a');
-      lbox('GENERATING POINT : TERMINAL DOGMA : POINT 00', W * 0.01 + b1 + bf, H * 0.915, bf, 'a');
+      const b1 = lbox('HIGH LEVEL ENERGY FIELD APPROACHING', W * 0.01, H * 0.915, bf, 'a');
+      lbox(bLong, W * 0.01 + b1 + bf, H * 0.915, bf, 'a');
       lbox('OBSERVED BY MAGI', W * 0.99, H * 0.915, bf, 'a', false, 'right');
     },
   };

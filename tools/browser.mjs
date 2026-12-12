@@ -148,6 +148,8 @@ export async function launch({ width = 1280, height = 720, gpu = true, args: ext
 
   const page = {
     errors,
+    // a raw DevTools Protocol call on this page, e.g. cdp('Network.emulateNetworkConditions', {...})
+    cdp: S,
     async goto(url) {
       const loaded = new Promise(r => {
         const h = m => {

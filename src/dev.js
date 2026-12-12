@@ -25,6 +25,7 @@ import { AU } from './audio/engine.js';
 import { auInit } from './audio/init.js';
 import { SFX } from './audio/sfx.js';
 import { CAT, CUE, cueEvent, cueLoad, cueScene } from './audio/cues.js';
+import { machineryStart } from './audio/machinery.js';
 import { WID } from './dash/widget.js';
 import { makeDash, makePanel } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
@@ -196,14 +197,32 @@ function perf() {
 
 async function audioTest() {
   const SR = 48000,
-    oc = new OfflineAudioContext(2, SR * 120, SR);
+    oc = new OfflineAudioContext(2, SR * 180, SR);
   const t0 = performance.now();
   auInit(oc);
   const initMs = Math.round(performance.now() - t0);
   AU.on = true;
   AU.test = true;
   AU.master.gain.value = AU.vol;
-  const args = { blip: [2200], tick: [true], bell: [880], charge: [3] };
+  const args = {
+    blip: [2200],
+    tick: [true],
+    bell: [880],
+    charge: [3],
+    // a line of four words printed left to right across the rail
+    printLine: [
+      1,
+      140,
+      [
+        [0, 0.21],
+        [0.25, 0.5],
+        [0.54, 0.7],
+        [0.74, 0.95],
+      ],
+      -0.4,
+      0.4,
+    ],
+  };
   const len = {
     charge: 3.6,
     roar: 3,
@@ -255,13 +274,26 @@ async function audioTest() {
           steps = [];
         for (let i = 1; i < o.length; i += 7) steps.push(Math.abs(o[i] - o[i - 1]));
         steps.sort((p, q) => p - q);
+        // the end is folded into the samples just before the loop start, so the seam's jump is the signal's own
+        // step there: a click is a jump well beyond both that step and the bed's usual steps
         const jump = Math.abs(o[ai] - o[o.length - 1]),
-          p99 = steps[Math.floor(steps.length * 0.99)];
-        if (jump > p99) errs.push(`bed ${id}: loop seam jumps ${jump.toFixed(4)} (p99 step ${p99.toFixed(4)})`);
+          p99 = steps[Math.floor(steps.length * 0.99)],
+          local = Math.abs(o[ai] - o[ai - 1]);
+        if (jump > Math.max(p99, local * 1.5))
+          errs.push(`bed ${id}: loop seam jumps ${jump.toFixed(4)} (p99 step ${p99.toFixed(4)})`);
       }
       segs.push(['bed:' + id + ' 0-1s', t, t + 1]);
       segs.push(['bed:' + id + ' 4-5s', t + 4, t + 5]);
       t += 5;
+    }
+  // the synthesized machinery under the beds (machinery.js), alone, for four categories
+  if (nCue)
+    for (const cat of ['data', 'power', 'stamp', 'signal']) {
+      AU.tOv = t;
+      cueScene('title'); // no bed: stops the last one and its machinery
+      machineryStart([cat, cat, cat]);
+      segs.push(['machinery:' + cat, t + 0.5, t + 5]);
+      t += 5.3;
     }
   AU.tOv = t;
   cueScene('title'); // no bed: stops the last one

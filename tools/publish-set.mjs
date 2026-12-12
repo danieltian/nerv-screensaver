@@ -12,7 +12,15 @@ const walk = d =>
     .flatMap(e => (e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name]));
 
 export function publishSet() {
-  return ['index.html', 'styles.css', 'assets/nerv-logo.png', ...walk('src')];
+  return [
+    'index.html',
+    'styles.css',
+    'assets/nerv-logo.png',
+    'assets/favicon.svg',
+    'assets/favicon-32.png',
+    'assets/apple-touch-icon.png',
+    ...walk('src'),
+  ];
 }
 
 // the recordings: the soundtrack MP3s and the effects cut from the sound-design videos. Deployed to GitHub Pages

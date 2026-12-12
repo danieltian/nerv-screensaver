@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { E } from '../core/era.js';
 import { chance, flip, hash, mkOnce, pick, ri, rr } from '../core/util.js';
-import { CJK, sz } from '../core/type.js';
+import { CJK, sz, fontKey } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -272,7 +272,7 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
       FR(0, bandY, W, H * 0.09, red ? 'rgba(255,60,40,.05)' : 'rgba(120,255,150,.05)');
       // the layer: finished lines top … k-1 at their places on screen
       const d = X.canvas.width / W,
-        key = [X.canvas.width, X.canvas.height, c, document.fonts ? document.fonts.status : ''].join('|'),
+        key = [X.canvas.width, X.canvas.height, c, fontKey()].join('|'),
         S = Math.round(Yn(top) * row * d),
         yAt = n => (Math.round(row * (1 + Yn(n)) * d) - S) / d;
       if (key !== lk || top < lTop || lUp < lTop - 1 || lUp >= k) {
@@ -327,8 +327,7 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
         cx = done ? x0 : ex;
       // the cursor: solid while characters are coming, blinking (two-state, 2 Hz) while the machine waits
       const busy = !done && shown(k, tau - 0.05) < sk;
-      if (busy || flip(tau, 4))
-        FR(cx, row * (1 + Yn(cl)) - off + row * 0.3, col * 0.9, Math.max(2, row * 0.16), c);
+      if (busy || flip(tau, 4)) FR(cx, row * (1 + Yn(cl)) - off + row * 0.3, col * 0.9, Math.max(2, row * 0.16), c);
       X.globalAlpha = 1;
       // sound: the drives working through the log, and the relays as each (re)boot starts printing
       once('c' + Math.floor(lt / 1.3), true, () => chatS('chatter'));

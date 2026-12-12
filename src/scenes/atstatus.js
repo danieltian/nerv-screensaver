@@ -32,6 +32,10 @@ EV('atstatus', { tv: 1.8, eoe: 1, rb: 1.3 }, 'plan', () => {
     dur,
     draw(lt) {
       FR(0, 0, W, H, '#000');
+      // u: the lattice's unit, the screen height. Portrait sizes it from the width instead (a 4:3 picture's
+      // spacing across it) and runs more rows of crosses down the screen, as landscape runs more columns.
+      const port = W < H,
+        u = port ? Math.min(H, W * 0.95) : H;
       for (const [px, py, pr] of patches) {
         const g = X.createRadialGradient(px * W, py * H, 0, px * W, py * H, pr * H);
         g.addColorStop(0, 'rgba(58,8,6,.3)');
@@ -58,11 +62,11 @@ EV('atstatus', { tv: 1.8, eoe: 1, rb: 1.3 }, 'plan', () => {
         const Rm = Math.hypot(W, H),
           R0 = W * 0.15,
           Rr = rt < 0.44 ? R0 * ((rt - 0.3) / 0.14) : R0 + (Rm - R0) * Math.min(1, (rt - 0.44) / 0.46),
-          sp = H * 0.05;
+          sp = u * 0.05;
         X.strokeStyle = 'rgba(122,110,106,.9)';
-        X.lineWidth = Math.max(1, H * 0.0028);
-        X.setLineDash([H * 0.007, H * 0.016]);
-        X.lineDashOffset = -sw * H * 0.004;
+        X.lineWidth = Math.max(1, u * 0.0028);
+        X.setLineDash([u * 0.007, u * 0.016]);
+        X.lineDashOffset = -sw * u * 0.004;
         for (const [cx, cy] of [rp.a, rp.b]) {
           X.beginPath();
           for (let r = Rr; r > sp * 0.5; r -= sp) {
@@ -75,25 +79,29 @@ EV('atstatus', { tv: 1.8, eoe: 1, rb: 1.3 }, 'plan', () => {
       }
       X.save();
       X.translate(jx, jy);
-      // rulers along the top and bottom, ticks pointing inwards
-      ruler(H * 0.1, 1);
-      ruler(H * 0.91, -1);
+      // rulers along the top and bottom, ticks pointing inwards (portrait: kept just inside the status rows)
+      const ry0 = port ? H * 0.008 + u * 0.092 : H * 0.1,
+        ry1 = port ? H * 0.992 - u * 0.082 : H * 0.91;
+      ruler(ry0, 1);
+      ruler(ry1, -1);
       // hollow outlined plus crosses on a staggered lattice: 3 / 4 (edge-cut) / 3 at a 4:3 picture's spacing
-      const p = H * 0.4,
-        L = H * 0.093,
-        a = H * 0.013,
-        fs = H * 0.032;
+      const p = u * 0.4,
+        L = u * 0.093,
+        a = u * 0.013,
+        fs = u * 0.032;
       X.strokeStyle = C.x;
-      X.lineWidth = Math.max(1.5, H * 0.0042);
+      X.lineWidth = Math.max(1.5, u * 0.0042);
       const nx = Math.ceil(W / 2 / p) + 1;
-      for (const [row, y, off] of [
-        ['α', 0.28, 0],
-        ['β', 0.51, 0.5],
-        ['γ', 0.74, 0],
-      ])
+      for (const [row, y, off] of port
+        ? rows(H * 0.51, u * 0.23, Math.min(H * 0.51 - ry0, ry1 - H * 0.51) - u * 0.05 - L)
+        : [
+            ['α', 0.28, 0],
+            ['β', 0.51, 0.5],
+            ['γ', 0.74, 0],
+          ])
         for (let n = -nx; n <= nx; n++) {
           const cx = W / 2 + (n + off) * p,
-            cy = H * y;
+            cy = port ? y : H * y;
           if (cx < -L || cx > W + L) continue;
           plus(cx, cy, L, a);
           const s = row + (n < 0 ? '-0' + -n : n > 0 ? '+0' + n : '±00');
@@ -101,12 +109,14 @@ EV('atstatus', { tv: 1.8, eoe: 1, rb: 1.3 }, 'plan', () => {
         }
       if (B) {
         // the label layer: status rows cut by the screen edges, and the unit box between β-01 and β±00
-        const bh = H * 0.075,
-          bw = H * 0.46,
-          gap = H * 0.025;
+        // (portrait: a whole box in the middle of each row, cut ones either side)
+        const bh = u * 0.075,
+          bw = u * 0.46,
+          gap = u * 0.025,
+          bx = port ? W / 2 - bw / 2 - Math.ceil((W / 2 - bw / 2) / (bw + gap)) * (bw + gap) : -bw * 0.62;
         [
-          [H * 0.008, 5, -bw * 0.62],
-          [H * 0.992 - bh, 9, -bw * 0.62],
+          [H * 0.008, 5, bx],
+          [H * 0.992 - bh, 9, bx],
         ].forEach(([y, u0, x0]) => {
           for (let i = 0; x0 + i * (bw + gap) < W; i++) {
             const s = 'A.T.FIELD STATUS: EVA-' + String(u0 + i).padStart(2, '0');
@@ -121,38 +131,49 @@ EV('atstatus', { tv: 1.8, eoe: 1, rb: 1.3 }, 'plan', () => {
 
       function ruler(y, d) {
         X.strokeStyle = C.ru;
-        X.lineWidth = Math.max(1.5, H * 0.004);
+        X.lineWidth = Math.max(1.5, u * 0.004);
         X.beginPath();
         X.moveTo(0, y);
         X.lineTo(W, y);
         X.stroke();
         // a tall green tick under every cross column, short white ones every eighth between
-        const st = H * 0.05,
+        const st = u * 0.05,
           n = Math.ceil(W / st / 2) + 1;
         for (let i = -n; i <= n; i++) {
           const x = W / 2 + i * st;
           if (i % 8 === 0) {
             X.strokeStyle = C.mj;
-            X.lineWidth = Math.max(2, H * 0.005);
+            X.lineWidth = Math.max(2, u * 0.005);
             X.beginPath();
             X.moveTo(x, y);
-            X.lineTo(x, y + d * H * 0.03);
+            X.lineTo(x, y + d * u * 0.03);
             X.stroke();
           } else {
             X.strokeStyle = 'rgba(230,240,230,.8)';
-            X.lineWidth = Math.max(1, H * 0.0025);
+            X.lineWidth = Math.max(1, u * 0.0025);
             X.beginPath();
             X.moveTo(x, y);
-            X.lineTo(x, y + d * H * (i % 4 ? 0.011 : 0.018));
+            X.lineTo(x, y + d * u * (i % 4 ? 0.011 : 0.018));
             X.stroke();
           }
-          FR(x + st / 2 - 1, y + d * H * 0.005 - 1, 2, 2, 'rgba(230,240,230,.55)');
+          FR(x + st / 2 - 1, y + d * u * 0.005 - 1, 2, 2, 'rgba(230,240,230,.55)');
         }
       }
     },
   };
 });
 
+// portrait lattice rows: β (offset half a step) at mid, then α / γ, and on outwards through the Greek alphabet as
+// far as `half` reaches; the spacing stretches or closes up a little so the outer rows meet the rulers. Rows are
+// [name, y in px, offset].
+const GK = 'αβγδεζηθικλμνξοπρστυφχψω';
+function rows(mid, sp0, half) {
+  const n = Math.max(1, Math.round(half / sp0)),
+    sp = Math.min(sp0 * 1.3, half / n),
+    out = [];
+  for (let j = -n; j <= n; j++) out.push([GK[(((1 + j) % 24) + 24) % 24], mid + j * sp, j % 2 ? 0 : 0.5]);
+  return out;
+}
 // outline of a thick plus, as the reference draws its crosses (double line, not a single stroke)
 function plus(cx, cy, L, a) {
   const P = [

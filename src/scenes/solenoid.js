@@ -91,7 +91,8 @@ EV('solenoid', { tv: 1.8, eoe: 1.5, rb: 1.1 }, 'plan', () => {
      than one pixel per design unit, and that layer is copied on the frames between. */
   const lay = document.createElement('canvas');
   let layKey = '';
-  const ribbons = (n, af) => {
+  // brings the layer up to date (1600 × PH design units, both panels as landscape places them) and returns it
+  const layer = (n, af) => {
     const k = Math.min(1, X.getTransform().a),
       w = Math.ceil(1600 * k),
       h = Math.ceil(PH * k),
@@ -109,10 +110,11 @@ EV('solenoid', { tv: 1.8, eoe: 1.5, rb: 1.1 }, 'plan', () => {
       ribbon(g, 910, '#d01410', true, n, af);
       layKey = key;
     }
-    X.drawImage(lay, 0, 0, 1600, PH);
+    return lay;
   };
   // a label block: each line a solid bar of the panel colour with dark text typing in
   const block = (b, x, y, fs, col, lt) => {
+    if (W < H) fs *= 1.3; // portrait: the stacked panels are smaller on screen, so their small type is enlarged
     LABS[b].forEach((s, i) => {
       if (lt < t0[b][i]) return;
       const k = Math.min(s.length, Math.floor((lt - t0[b][i]) * 36)),
@@ -124,67 +126,95 @@ EV('solenoid', { tv: 1.8, eoe: 1.5, rb: 1.1 }, 'plan', () => {
       T(s.slice(0, k), x + fs * 0.45, yy + fs * 0.62, f, '#041008', 'left', 'middle');
     });
   };
+  // field ruler between the panels (design x 694 … 906): an orange tick line on each side, the scale between
+  const ruler = o => {
+    X.strokeStyle = o;
+    X.fillStyle = o;
+    X.lineWidth = 2;
+    for (const [x, d] of [
+      [716, -1],
+      [884, 1],
+    ]) {
+      L(x, 0, x, PH);
+      for (let y = 10; y < PH; y += 22) L(x, y, x - d * (y % 110 === 10 ? 12 : 6), y);
+    }
+    const cf = FB(22, 800),
+      mx = 800;
+    T('-100', mx - 36, 30, cf, o, 'center', 'middle');
+    T('+100', mx + 36, 52, cf, o, 'center', 'middle');
+    L(mx - 12, 41, mx + 12, 41);
+    L(mx, 29, mx, 53);
+    T('FIELD', mx, 118, FB(24, 800), o, 'center', 'middle', 0.9);
+    T('NEGATIVE', mx, 146, FB(24, 800), o, 'center', 'middle', 0.9);
+    T('±0', mx - 30, 440, cf, o, 'center', 'middle');
+    T('±0', mx + 30, 462, cf, o, 'center', 'middle');
+    L(mx - 12, 451, mx + 12, 451);
+    L(mx, 439, mx, 463);
+    // ⊣ ⊢ brackets at zero on the two tick lines
+    L(716 - 22, 451, 716, 451);
+    L(716 - 22, 437, 716 - 22, 465);
+    L(884, 451, 884 + 22, 451);
+    L(884 + 22, 437, 884 + 22, 465);
+    T('FIELD', mx, 756, FB(24, 800), o, 'center', 'middle', 0.9);
+    T('POSITIVE', mx, 784, FB(24, 800), o, 'center', 'middle', 0.9);
+    T('+100', mx - 36, 850, cf, o, 'center', 'middle');
+    T('-100', mx + 36, 872, cf, o, 'center', 'middle');
+    L(mx - 12, 861, mx + 12, 861);
+    L(mx, 849, mx, 873);
+  };
+  // a panel's title on black, over the ribbon
+  const title = (x, sgn, obj, o) => {
+    const tf = FB(34, 900),
+      w = MW('SOLENOID GRAPH PATTERN A', tf) * 0.86;
+    FR(x, 0, w + 46, 96, '#000');
+    T('SOLENOID GRAPH PATTERN A', x + 14, 30, tf, o, 'left', 'middle', 0.86);
+    T(sgn, x + 18 + w, 18, FB(22, 900), o, 'left', 'middle');
+    T(obj, x + 14, 70, FB(22, 800), o, 'left', 'middle', 0.9);
+  };
+  /* portrait (a phone held upright): side by side, the panels shrank to a strip across the middle, so they are
+     stacked, zig-zag, in a design space 910 × 1800: the pilot's panel with the ruler on its right, then the ruler
+     again with the entry plug's panel on its right, each panel beside the ruler as in landscape. The second row is
+     the landscape design moved left by 694 and down a panel; both rows cut their ribbon from the one layer. */
+  function portrait(lt, n, af, o) {
+    const s = Math.min(W / 910, H / (2 * PH));
+    X.save();
+    X.translate((W - 910 * s) / 2, (H - 2 * PH * s) / 2);
+    X.scale(s, s);
+    const lay = layer(n, af), // after the scale: the layer's resolution follows it
+      k = lay.width / 1600;
+    markers(0);
+    X.drawImage(lay, 0, 0, 690 * k, lay.height, 0, 0, 690, PH);
+    ruler(o);
+    title(0, '+', 'OBJECT: EVA-01 PILOT', o);
+    block(0, 10, 200, 18, '#58d890', lt);
+    block(1, 330, 800, 15, '#58d890', lt);
+    X.translate(-694, PH);
+    markers(910);
+    X.drawImage(lay, 910 * k, 0, 690 * k, lay.height, 910, 0, 690, PH);
+    ruler(o);
+    title(910, '-', 'OBJECT: EVA-01 ENTRY PLUG', o);
+    block(2, 960, 510, 18, '#d01410', lt);
+    X.restore();
+  }
   return {
     dur: 11,
     draw(lt) {
       FR(0, 0, W, H, '#000');
       once('c', true, () => sfx('chatter'));
-      DS();
       const af = Math.floor(lt * 24),
         lq = quant(lt, 24),
         // ≈10 → 20 strands in the first half second, then a few more as the shot holds
         n = Math.round(10 + clamp(lq / 0.5, 0, 1) * 10 + clamp((lq - 0.5) / 4, 0, 1) * 6),
         o = A('a');
       once('n', lq > 0.5, () => sfx('relay'));
+      if (W < H) return portrait(lt, n, af, o);
+      DS();
       markers(0);
       markers(910);
-      ribbons(n, af);
-      // field ruler between the panels: an orange tick line on each side
-      X.strokeStyle = o;
-      X.fillStyle = o;
-      X.lineWidth = 2;
-      for (const [x, d] of [
-        [716, -1],
-        [884, 1],
-      ]) {
-        L(x, 0, x, PH);
-        for (let y = 10; y < PH; y += 22) L(x, y, x - d * (y % 110 === 10 ? 12 : 6), y);
-      }
-      const cf = FB(22, 800),
-        mx = 800;
-      T('-100', mx - 36, 30, cf, o, 'center', 'middle');
-      T('+100', mx + 36, 52, cf, o, 'center', 'middle');
-      L(mx - 12, 41, mx + 12, 41);
-      L(mx, 29, mx, 53);
-      T('FIELD', mx, 118, FB(24, 800), o, 'center', 'middle', 0.9);
-      T('NEGATIVE', mx, 146, FB(24, 800), o, 'center', 'middle', 0.9);
-      T('±0', mx - 30, 440, cf, o, 'center', 'middle');
-      T('±0', mx + 30, 462, cf, o, 'center', 'middle');
-      L(mx - 12, 451, mx + 12, 451);
-      L(mx, 439, mx, 463);
-      // ⊣ ⊢ brackets at zero on the two tick lines
-      L(716 - 22, 451, 716, 451);
-      L(716 - 22, 437, 716 - 22, 465);
-      L(884, 451, 884 + 22, 451);
-      L(884 + 22, 437, 884 + 22, 465);
-      T('FIELD', mx, 756, FB(24, 800), o, 'center', 'middle', 0.9);
-      T('POSITIVE', mx, 784, FB(24, 800), o, 'center', 'middle', 0.9);
-      T('+100', mx - 36, 850, cf, o, 'center', 'middle');
-      T('-100', mx + 36, 872, cf, o, 'center', 'middle');
-      L(mx - 12, 861, mx + 12, 861);
-      L(mx, 849, mx, 873);
-      // titles on black, over the ribbons
-      for (const [x, sgn, obj] of [
-        [0, '+', 'OBJECT: EVA-01 PILOT'],
-        [910, '-', 'OBJECT: EVA-01 ENTRY PLUG'],
-      ]) {
-        const tf = FB(34, 900),
-          w = MW('SOLENOID GRAPH PATTERN A', tf) * 0.86;
-        FR(x, 0, w + 46, 96, '#000');
-        T('SOLENOID GRAPH PATTERN A', x + 14, 30, tf, o, 'left', 'middle', 0.86);
-        T(sgn, x + 18 + w, 18, FB(22, 900), o, 'left', 'middle');
-        T(obj, x + 14, 70, FB(22, 800), o, 'left', 'middle', 0.9);
-      }
+      X.drawImage(layer(n, af), 0, 0, 1600, PH);
+      ruler(o);
+      title(0, '+', 'OBJECT: EVA-01 PILOT', o);
+      title(910, '-', 'OBJECT: EVA-01 ENTRY PLUG', o);
       block(0, 10, 200, 18, '#58d890', lt);
       block(1, 330, 800, 15, '#58d890', lt);
       block(2, 960, 510, 18, '#d01410', lt);

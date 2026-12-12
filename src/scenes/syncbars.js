@@ -85,23 +85,30 @@ EV('syncbars', { tv: 2.2, eoe: 1.3, rb: 1.5 }, 'plan', () => {
     ctype = i => TYPE[((i % 5) + 5) % 5],
     cx0 = i => i * P - BL / 2 - 40,
     coff = i => Math.floor(hash(i * 7.31 + sd) * PR);
+  /* the wide board's scale and origin. Landscape shows the 1600×900 board around its middle. Portrait (W < H) would
+     squeeze all eight columns into the width, so it shows the board's lower-left corner instead: the columns
+     beside the SYNC box pair (design x −745 … −110) across the width, the pair near the bottom, more rows above */
+  const wgeo = () => {
+    if (W >= H) return { u: Math.min(W / 1600, H / 900), ox: W / 2, oy: H / 2 };
+    const u = Math.min(W / 635, H / 900);
+    return { u, ox: 745 * u, oy: H - 450 * u };
+  };
   function wide(lt, st) {
     const p = pal(),
-      u = Math.min(W / 1600, H / 900),
-      ox = W / 2,
-      oy = H / 2,
+      { u, ox, oy } = wgeo(),
+      port = W < H,
       hw = W / 2 / u,
       hh = H / 2 / u,
-      i0 = Math.floor((-hw - P) / P),
-      i1 = Math.ceil(hw / P) + 1,
+      i0 = port ? Math.floor((-ox / u - P) / P) : Math.floor((-hw - P) / P),
+      i1 = port ? Math.ceil((W - ox) / u / P) + 1 : Math.ceil(hw / P) + 1,
       fs = 13 * u;
     X.lineWidth = Math.max(1, 1.6 * u);
     for (let i = i0; i <= i1; i++) {
       const d = ctype(i),
         x = ox + cx0(i) * u,
         off = coff(i),
-        j0 = Math.floor((-hh - off) / PR) - 1,
-        j1 = Math.ceil((hh + BR + BT - off) / PR) + 1,
+        j0 = port ? Math.floor((-oy / u - off) / PR) - 1 : Math.floor((-hh - off) / PR) - 1,
+        j1 = port ? Math.ceil(((H - oy) / u + BR + BT - off) / PR) + 1 : Math.ceil((hh + BR + BT - off) / PR) + 1,
         on = st(i, j0, j1, null, i0, i1);
       if (on < 0) continue;
       // wiring: a bus left of the column with a stub to every bar, and a couple of elbows across the gap
@@ -193,13 +200,14 @@ EV('syncbars', { tv: 2.2, eoe: 1.3, rb: 1.5 }, 'plan', () => {
   };
   // columns start left to right, counted from the first one on screen
   const colStart = (i, step, base) => {
-    const v = Math.ceil((-W / 2 / Math.min(W / 1600, H / 900) - BL + 40) / P);
+    const { u, ox } = wgeo(),
+      v = W < H ? Math.ceil((-ox / u - BL + 40) / P) : Math.ceil((-W / 2 / u - BL + 40) / P);
     return base + Math.max(0, i - v) * step + hash(i * 2.9 + sd) * 0.15;
   };
   // exits: S11a block erase (right → left, top → down, a new state every field) or S31a left-to-right switch-off
   function erased(lt, i, j, i0, i1, j0) {
     if (lt < TE) return false;
-    const u = Math.min(W / 1600, H / 900);
+    const { u, ox } = wgeo();
     if (erase) {
       const t0 = TE + ((i1 - i) / (i1 - i0 + 1)) * 0.8 + hash(i * 3.1 + sd) * 0.12,
         tf = Math.floor((lt - t0) * 60) / 60;
@@ -207,7 +215,7 @@ EV('syncbars', { tv: 2.2, eoe: 1.3, rb: 1.5 }, 'plan', () => {
       const rows = Math.floor((tf / 0.3) * 5) * 3; // three rows per block step
       return j === null ? tf > 0.32 : j - j0 < rows;
     }
-    const x = W / 2 + cx0(i) * u,
+    const x = ox + cx0(i) * u,
       ofs = j === null ? 0.2 : (hash(i * 9.1 + j * 1.7 + sd) - 0.5) * 0.35;
     return lt >= quant(TE + clamp(x / W, 0, 1) * 2.3 + ofs, 24);
   }
@@ -223,9 +231,12 @@ EV('syncbars', { tv: 2.2, eoe: 1.3, rb: 1.5 }, 'plan', () => {
     CBASE = { '-2': 40, '-1': 15, 0: 25, 1: 51, 2: 70 },
     COFF = { '-2': 30, '-1': 52, 0: 0, 1: -70, 2: 64 };
   function close(s) {
-    const p = pal(),
-      u = Math.min(W / 1200, H / 900),
-      ox = W / 2,
+    // portrait (W < H) frames the middle column with its labels and the plate (design x −294 … +342) across the
+    // width, and draws more rows so the columns reach the top and bottom
+    const port = W < H,
+      p = pal(),
+      u = port ? Math.min(W / 700, H / 900) : Math.min(W / 1200, H / 900),
+      ox = port ? W / 2 - 24 * u : W / 2,
       oy = H / 2 + 130 * u,
       fs = 22 * u,
       thru = s >= SB,
@@ -253,7 +264,7 @@ EV('syncbars', { tv: 2.2, eoe: 1.3, rb: 1.5 }, 'plan', () => {
       const pale = thru && i === 0;
       X.strokeStyle = pale ? '#f8f0b0' : p.tab;
       L(x + (CL + 42) * u, 0, x + (CL + 42) * u, H);
-      for (let r = -4; r <= 4; r++) {
+      for (let r = port ? -7 : -4; r <= (port ? 6 : 4); r++) {
         if (i === 0 && r === 0) continue;
         const y0 = oy + (r * CPR + COFF[i]) * u,
           y1 = y0 - CR * d * u;
@@ -328,7 +339,7 @@ EV('syncbars', { tv: 2.2, eoe: 1.3, rb: 1.5 }, 'plan', () => {
       X.save();
       X.translate(vx, vy);
       X.rotate(Math.PI / 2);
-      T('ABSOLUTE LINE', 0, 0, lf, thru && vx < W / 2 + 300 * u ? '#f8f0b0' : p.tab, 'right', 'middle');
+      T('ABSOLUTE LINE', 0, 0, lf, thru && vx < ox + 300 * u ? '#f8f0b0' : p.tab, 'right', 'middle');
       X.restore();
     }
     T('AGTC01001', x - 90 * u, y0 - CPR * 2.1 * u, FC(fs * 0.62, 700), p.tab, 'left', 'middle');

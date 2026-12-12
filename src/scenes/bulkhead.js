@@ -1,8 +1,8 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
-import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS, fit } from '../core/type.js';
-import { FR, L, SR, brackets, flickered, seven, stripes } from '../core/draw.js';
+import { A, CEL, E } from '../core/era.js';
+import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
+import { FR, L, SR, flickered, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
@@ -12,12 +12,16 @@ import { EV } from './registry.js';
    every passage with a numbered bulkhead (隔壁). A breach (contamination, fire, flooding or decompression, per showing)
    starts in one room and spreads room by room through the open passages, each room turning red; the bulkheads round
    the lost rooms close in sequence, each OPEN → CLOSING (the two leaves running in on twos, flashing) → SEALED (green),
-   and the containment line turns green round the red. A status list prints the closing sequence; zone readouts
+   and the containment line turns green round the red. A status line prints the closing sequence; zone readouts
    (pressure, O₂ and one for the kind of breach) drift as the rooms go, the outer line holding 101.3 kPa.
    In about 40 % of showings (?v=fail|clean) one bulkhead jams half-closed (FAILED, 閉鎖不能), the breach takes the room
    beyond it, and a second line closes round that room instead. Ends on 隔壁閉鎖 完了 / BREACH CONTAINED.
-   The grid, labels and frames are drawn once into a layer keyed to size and era and copied 1:1 to the device pixels;
-   the live parts are flat rectangles, short strokes and cached text chips. */
+   Laid out as a colour field (like danger and battery): the whole screen one flat warning colour that cuts to the
+   status's colour at each change (amber, red at the breach and a failure, the sealing colour, green when contained),
+   with the title, the clock and the status printed on it in black and the cutaway, the closing sequence and the
+   readouts as black windows cut into it, each with a tab and its label on the field above.
+   The windows, title and labels are drawn once into a layer keyed to size and era and copied 1:1 to the device
+   pixels over the field; the live parts are flat rectangles, short strokes and cached text chips. */
 
 const AF = 1 / 24,
   CL = 14 * AF; // a bulkhead's closing time
@@ -47,24 +51,19 @@ function space() {
   X.scale(s, s);
   return [dw, dh, port];
 }
-// copies an opaque layer 1:1 onto the device pixels (its top rv, for the print-in) and blacks out the rest of the
-// canvas. The layer is drawn on black with alpha off, so this replaces the full-screen clear, and the copy takes the
-// fast path (through the design-space scale it resampled: 4 ms a frame at 1920×1080)
-function blit(lay, rv) {
+// fills the canvas with the field colour and copies the layer (transparent outside its windows and words) 1:1 onto
+// the device pixels, its top rv for the print-in. Through the design-space scale the copy resampled (4 ms a frame at
+// 1920×1080); 1:1 it is a plain copy
+function blit(lay, rv, fc) {
   const m = X.getTransform(),
     ox = Math.round(m.e),
     oy = Math.round(m.f),
-    cw = X.canvas.width,
-    ch = X.canvas.height,
     lw = lay.width,
     rh = Math.round(lay.height * rv);
   X.save();
   X.setTransform(1, 0, 0, 1, 0, 0);
-  X.fillStyle = '#000';
-  if (ox > 0) X.fillRect(0, 0, ox, ch);
-  if (ox + lw < cw) X.fillRect(ox + lw, 0, cw - ox - lw, ch);
-  if (oy > 0) X.fillRect(0, 0, cw, oy);
-  if (oy + rh < ch) X.fillRect(0, oy + rh, cw, ch - oy - rh);
+  X.fillStyle = fc;
+  X.fillRect(0, 0, X.canvas.width, X.canvas.height);
   if (rh > 0) X.drawImage(lay, 0, 0, lw, rh, ox, oy, lw, rh);
   X.restore();
 }
@@ -287,42 +286,50 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
   };
 
   /* ---------- layout ---------- */
+  /* The screen in design units: the title, the clock and the status printed in black on the field; three black
+     windows cut into it (the cutaway, the closing sequence, the readouts), each with its label printed on the field
+     just above it. Landscape: the title, status and sequence down the left third, the cutaway large on the right
+     with the readouts in a strip under it. Portrait: title, status, the cutaway across, then the sequence and the
+     readouts side by side. */
+  const LBL = 30; // a window label's height, above the window
   function layout(dw, dh, port) {
-    const M = 32,
-      th = port ? 112 : 96,
-      bh = port ? 110 : 96,
-      head = [M, 22, dw - 2 * M, th],
-      band = [M, dh - 22 - bh, dw - 2 * M, bh],
-      y0 = 22 + th + 22,
-      BH = dh - 22 - bh - 22 - y0,
-      BW = dw - 2 * M;
+    const M = 30,
+      G = 22;
     if (!port) {
-      const dW = Math.round(BW * 0.62),
-        px = M + dW + 26,
-        pw = BW - dW - 26;
+      const lw = Math.round(dw * 0.34),
+        rx = M + lw + 34,
+        rw = dw - M - rx,
+        sy = M + 262,
+        ly = sy + 140 + G + LBL,
+        dy = M + LBL,
+        d1 = Math.round((dh - 2 * M) * 0.68) - LBL,
+        ry = dy + d1 + 18 + LBL;
       return {
         port,
-        head,
-        band,
-        dia: [M, y0, dW, BH],
-        list: [px, y0, pw, BH * 0.5],
-        read: [px, y0 + BH * 0.54, pw, BH * 0.46],
+        head: [M, M, lw, 250],
+        stat: [M, sy, lw, 140],
+        list: [M, ly, lw, dh - M - ly],
+        dia: [rx, dy, rw, d1],
+        read: [rx, ry, rw, dh - M - ry],
       };
     }
-    const dH = Math.round(BH * 0.54),
-      py = y0 + dH + 22,
-      ph = BH - dH - 22;
+    const bw = dw - 2 * M,
+      sy = M + 262,
+      dy = sy + 140 + G + LBL,
+      d1 = Math.round((dh - M - dy) * 0.56),
+      wy = dy + d1 + G + LBL,
+      cw = Math.round((bw - 24) * 0.55);
     return {
       port,
-      head,
-      band,
-      dia: [M, y0, BW, dH],
-      list: [M, py, BW * 0.54, ph],
-      read: [M + BW * 0.58, py, BW * 0.42, ph],
+      head: [M, M, bw, 250],
+      stat: [M, sy, bw, 140],
+      dia: [M, dy, bw, d1],
+      list: [M, wy, cw, dh - M - wy],
+      read: [M + cw + 24, wy, bw - cw - 24, dh - M - wy],
     };
   }
   function dgeo([x, y, w, h]) {
-    const hd = 30,
+    const hd = 6,
       lab = clamp(w * 0.08, 46, 80),
       top = 26,
       gx = x + lab,
@@ -355,27 +362,34 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
     return [cx - pw / 2, y0, pw, g.hy * 2, cx, y0 + g.hy];
   }
 
-  /* ---------- the static layer ---------- */
+  /* ---------- the field and the static layer ---------- */
+  // the field's colour follows the status: amber, red at the breach (and the failure), the sealing colour while
+  // the lines close, green once contained. Big flat areas are drawn at about 60–80 % (the CRT glow brightens them)
+  const FK = { norm: 'a', alarm: 'r', seal: 'b', fail: 'r', second: 'b', done: 'g' };
+  const fieldC = k => {
+    if (k === 'r' && CEL()) return '#c8001f';
+    const h = E[k],
+      f = { a: 0.8, b: 0.74, g: 0.6, r: 0.8 }[k];
+    return `rgb(${[1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * f)).join(',')})`;
+  };
   let lay = null,
     lkey = '';
   function getLayer(dw, dh, Lo) {
     const k = X.getTransform().a || 1,
-      key = [W, H, k.toFixed(4), E.id].join('|');
+      key = [W, H, k.toFixed(4), E.id, fontKey()].join('|');
     if (key !== lkey) {
       lkey = key;
       lay = lay || document.createElement('canvas');
       lay.width = Math.max(1, Math.ceil(dw * k));
       lay.height = Math.max(1, Math.ceil(dh * k));
-      const o = lay.getContext('2d', { alpha: false }),
+      const o = lay.getContext('2d'),
         back = retarget(o, W, H);
       try {
-        o.setTransform(1, 0, 0, 1, 0, 0);
-        o.fillStyle = '#000';
-        o.fillRect(0, 0, lay.width, lay.height);
         o.setTransform(k, 0, 0, k, 0, 0);
-        title(Lo.head, 'r');
+        title(Lo.head);
+        for (const r of [Lo.dia, Lo.list, Lo.read]) FR(r[0], r[1], r[2], r[3], '#000');
         grid(Lo.dia);
-        panelStatic(Lo);
+        labels(Lo);
       } finally {
         back();
       }
@@ -383,36 +397,64 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
     return lay;
   }
 
-  function title([x, y, w, h], k) {
-    const bw = w * 0.27,
-      j = '隔壁閉鎖';
-    FR(x, y, bw, h, A(k));
-    TS(j, x + bw / 2, y + h * 0.54, fM(j, bw * 0.86, h * 0.68), '#000', 2, 'center', 'middle');
-    const ex = x + bw + 20,
-      ew = w * 0.47,
-      e = 'BULKHEAD CONTROL';
-    T(e, ex, y + h * 0.5, fB(e, ew, h * 0.64, 900, 0.8), A(k), 'left', 'middle', 0.8);
-    const sub = `DAMAGE CONTROL // BLOCK ${pad(blk)} // LEVELS B1–B${NL} 防災区画`;
-    T(sub, ex, y + h * 0.93, fC(sub, ew, h * 0.17), A(k), 'left', 'alphabetic');
-    const tw = w - bw - ew - 44,
-      rx = x + w - tw;
-    if (tw < 60) return;
-    SR(rx, y + 2, tw - 2, h - 4, A(k), 3);
-    const tg = 'BLOCK-' + pad(blk);
-    T(tg, rx + tw / 2, y + h * 0.26, fB(tg, tw * 0.8, h * 0.27, 900), A(k), 'center', 'middle');
+  // the title, in black on the field: the kanji large, the English under it, the block's particulars, and the
+  // BLOCK tag beside the live clock
+  function title([x, y, w, h]) {
+    const j = '隔壁閉鎖',
+      jf = fM(j, Math.min(w, 620), h * 0.46),
+      jw = MW(j, jf);
+    TS(j, x - 2, y + h * 0.24, jf, '#000', 2.5, 'left', 'middle');
+    const e = 'BULKHEAD CONTROL',
+      ew = Math.max(jw, Math.min(w, 560));
+    T(e, x, y + h * 0.6, fB(e, ew, h * 0.24, 900, 0.84), '#000', 'left', 'middle', 0.84);
+    FR(x, y + h * 0.71, ew, 4, '#000');
+    const sub = `DAMAGE CONTROL // BLOCK ${pad(blk)} // LEVELS B1–B${NL} // 防災区画`;
+    T(sub, x, y + h * 0.79, fC(sub, ew, h * 0.085), '#000', 'left', 'middle');
+    const tg = 'BLOCK-' + pad(blk),
+      tf = FB(h * 0.1, 900);
+    FR(x, y + h * 0.85, MW(tg, tf) + 20, h * 0.15, '#000');
+    T(tg, x + 10, y + h * 0.925, tf, A('a'), 'left', 'middle');
+  }
+  function clockGeo([x, y, w, h]) {
+    const tg = 'BLOCK-' + pad(blk),
+      tf = FB(h * 0.1, 900),
+      tw = MW(tg, tf) + 20;
+    return { tg, tf, tw, x, y: y + h * 0.85, h: h * 0.15 };
+  }
+
+  // the window labels on the field: kanji, English, and (for the cutaway) the section mark at the right
+  // res: room kept free at the right (the closing sequence's live count)
+  function label(x, y, w, j, e, r, res = 0) {
+    const yc = y - LBL / 2 - 2,
+      jf = FM(LBL * 0.66),
+      jw = MW(j, jf);
+    FR(x, y - LBL - 2, jw + 16, LBL - 2, '#000');
+    TS(j, x + 8, yc + 1, jf, A('a'), 0.5, 'left', 'middle');
+    T(
+      e,
+      x + jw + 26,
+      yc + 1,
+      fB(e, Math.min(w * 0.62 - jw, w - jw - 36 - res), LBL * 0.56, 900),
+      '#000',
+      'left',
+      'middle'
+    );
+    if (r) T(r, x + w, yc + 1, FB(LBL * 0.42, 900), '#000', 'right', 'middle');
+  }
+  function labels(Lo) {
+    const [dx, dy, dw] = Lo.dia;
+    label(dx, dy, dw, '区画図', `SECTOR MAP // BLOCK ${pad(blk)} CUTAWAY`, '断面 SECTION');
+    const [lx, ly, lw] = Lo.list;
+    label(lx, ly, lw, '閉鎖手順', 'CLOSING SEQUENCE', null, MW('SEALED 00 / 00', FB(LBL * 0.5, 900)));
+    const [rx, ry, rw] = Lo.read;
+    label(rx, ry, rw, '環境', `ATMOSPHERE // ${kind.e}`);
   }
 
   function grid(rect) {
     const g = dgeo(rect),
-      { x, y, w, h, hd, gx, gy, gw, gh, cw, ch } = g,
+      { x, y, w, h, gx, gy, gw, gh, cw, ch } = g,
       ac = A('a');
-    SR(x, y, w, h, A('a', 0.7), 2);
-    brackets(x - 6, y - 6, w + 12, h + 12, 22, ac, 3);
-    FR(x, y, w, hd, A('a', 0.85));
-    TS('区画図', x + 12, y + hd * 0.55, FM(hd * 0.62), '#000', 0.6, 'left', 'middle');
-    const ht = `SECTOR MAP // BLOCK ${pad(blk)} CUTAWAY`;
-    T(ht, x + 12 + hd * 2.2, y + hd * 0.56, fC(ht, w * 0.45, hd * 0.56), '#000', 'left', 'middle');
-    T('断面 SECTION', x + w - 12, y + hd * 0.56, FB(hd * 0.42, 800), '#000', 'right', 'middle');
+    SR(x + 5, y + 5, w - 10, h - 10, A('a', 0.55), 1.5);
     // sector letters across the top, levels down the left
     const ls = clamp(Math.min(cw, ch) * 0.2, 10, 18);
     for (let s = 0; s < NS; s++) T(SEC[s], gx + (s + 0.5) * cw, gy - 12, FB(ls, 900), A('a', 0.85), 'center', 'middle');
@@ -428,8 +470,8 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
     X.setLineDash([]);
     for (let l = 0; l < NL; l++) {
       const yy = gy + (l + 0.5) * ch;
-      T('B' + (l + 1), x + 10, yy - ls * 0.2, FB(ls * 1.1, 900), A('a', 0.9), 'left', 'alphabetic');
-      T('−' + pad(220 + l * 45, 4), x + 10, yy + ls * 0.95, FT(ls * 0.8), A('a', 0.65), 'left', 'alphabetic');
+      T('B' + (l + 1), x + 12, yy - ls * 0.2, FB(ls * 1.1, 900), A('a', 0.9), 'left', 'alphabetic');
+      T('−' + pad(220 + l * 45, 4), x + 12, yy + ls * 0.95, FT(ls * 0.8), A('a', 0.65), 'left', 'alphabetic');
     }
     // solid rock where a room isn't
     for (const [s, l] of voids) {
@@ -483,36 +525,13 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
     }
   }
 
-  function panelStatic(Lo) {
-    const hh = 30;
-    {
-      const [x, y, w] = Lo.list;
-      FR(x, y, w, hh, A('a', 0.85));
-      TS('閉鎖手順', x + 10, y + hh * 0.55, FM(hh * 0.6), '#000', 0.6, 'left', 'middle');
-      T(
-        'CLOSING SEQUENCE',
-        x + 10 + hh * 2.8,
-        y + hh * 0.56,
-        fB('CLOSING SEQUENCE', w * 0.45, hh * 0.56, 800),
-        '#000',
-        'left',
-        'middle'
-      );
-    }
-    const [x, y, w] = Lo.read;
-    FR(x, y, w, hh, A('a', 0.85));
-    TS('環境', x + 10, y + hh * 0.55, FM(hh * 0.6), '#000', 0.6, 'left', 'middle');
-    const s = `ATMOSPHERE // ${kind.e}`;
-    T(s, x + 10 + hh * 1.6, y + hh * 0.56, fB(s, w - hh * 1.6 - 24, hh * 0.56, 800), '#000', 'left', 'middle');
-  }
-
   /* ---------- cached chips ---------- */
   const chips = new Map();
   let ckey = '',
     ck = 1;
   function chip(id, w, h, draw) {
     const k = X.getTransform().a || 1,
-      sk = [W, H, k.toFixed(4), E.id].join('|');
+      sk = [W, H, k.toFixed(4), E.id, fontKey()].join('|');
     if (sk !== ckey) {
       chips.clear();
       ckey = sk;
@@ -678,19 +697,20 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
   }
 
   // the closing sequence: a row for each bulkhead, printed as its sequence starts; the list moves up a whole row
-  // at a time once it is full
+  // at a time once it is full. The count of sealed ones is printed on the field, at the right of the label
   function list([x, y, w, h], lt) {
-    const y0 = y + 38,
-      rh = clamp((h - 38) / 9, 22, 40),
-      cap = Math.max(1, Math.floor((h - 38 + 4) / rh)),
+    const y0 = y + 12,
+      rh = clamp((h - 12) / 9, 22, 40),
+      cap = Math.max(1, Math.floor((h - 12 + 4) / rh)),
       shown = seq.filter(p => lt >= p.tc),
       from = Math.max(0, shown.length - cap);
     shown.slice(from).forEach((p, i) => {
-      const [s, kd] = bstate(p, lt),
+      const [s] = bstate(p, lt),
         wh = (s === 'S' && lt - p.ts < AF) || lt - p.tc < AF,
         blink = (s === 'C' && !flip(lt - p.tc, 6)) || (s === 'F' && !flip(lt, 6)),
-        cc = chip(['row', p.no, s, wh, blink, w.toFixed(0), rh.toFixed(1)].join('|'), w, rh - 4, () => {
+        cc = chip(['row', p.no, s, wh, blink, w.toFixed(0), rh.toFixed(1)].join('|'), w - 20, rh - 4, () => {
           const hh = rh - 4,
+            ww = w - 20,
             k = s === 'S' ? 'g' : s === 'F' ? 'r' : 'b',
             nw = hh * 2.3;
           // number block
@@ -701,11 +721,11 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
           const loc = p.v
               ? `B${p.a.l + 1}/B${p.b.l + 1}  SHAFT ${SEC[p.s]}`
               : `B${p.a.l + 1}  ${SEC[p.a.s1]}–${SEC[p.b.s0]}`,
-            lw = w - nw - hh * 4.4 - 16;
+            lw = ww - nw - hh * 4.4 - 16;
           if (lw > 30) T(loc, nw + 10, hh * 0.56, fC(loc, lw, hh * 0.56), A('a', 0.95), 'left', 'middle');
           // state cell
           const sw = hh * 4.2,
-            sx = w - sw,
+            sx = ww - sw,
             word = s === 'S' ? 'SEALED' : s === 'F' ? 'FAILED' : 'CLOSING',
             solid = wh || !blink;
           if (solid) FR(sx, 0, sw, hh, wh ? A('w') : A(k));
@@ -721,22 +741,22 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
             0.85
           );
         });
-      put(cc, x, y0 + i * rh);
+      put(cc, x + 10, y0 + i * rh);
     });
-    // count at the header's right
     const nS = seq.filter(p => p.ts != null && lt >= p.ts).length;
     T(
       `SEALED ${pad(nS)} / ${pad(seq.length - (fail ? 1 : 0))}`,
-      x + w - 10,
-      y + 16,
-      FB(14, 900),
+      x + w,
+      y - LBL / 2 - 1,
+      FB(LBL * 0.5, 900),
       '#000',
       'right',
       'middle'
     );
   }
 
-  function readouts([x, y, w, h], lt) {
+  // the four readouts: in a row of cells (landscape, the strip under the cutaway) or stacked (portrait)
+  function readouts([x, y, w, h], lt, port) {
     const b = bz(lt),
       f = Math.floor(lt * 24),
       jit = s => (hash(f * 0.37 + s) - 0.5) * (b > 0 && b < 1 ? 0.6 : 0.15),
@@ -749,13 +769,15 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
         [tj, te, tu, Math.max(0, tf(b) + jit(3) * (td ? 0.1 : 8)), td, 'r'],
         ['外周気圧', 'LINE PRESS.', 'kPa', 101.3 + Math.sign(kind.p) * 7.5 * lineDip + jit(4) * 0.2, 1, 'g'],
       ],
-      y0 = y + 38,
-      rh = (h - 38) / rows.length,
-      ls = clamp(rh * 0.27, 11, 22),
-      dh = Math.min(rh * 0.64, w * 0.12),
+      n = rows.length,
       off = A('a', 0.08);
     rows.forEach(([j, e, u, v, dp, k], i) => {
-      const yy = y0 + i * rh,
+      const cw = port ? w - 20 : (w - 20) / n,
+        ch = port ? (h - 16) / n : h - 16,
+        cx = x + 10 + (port ? 0 : i * cw),
+        cy = y + 8 + (port ? i * ch : 0),
+        ls = clamp(port ? ch * 0.27 : ch * 0.13, 11, 22),
+        dh = port ? Math.min(ch * 0.6, cw * 0.13) : Math.min(ch * 0.42, cw * 0.2),
         live = k === 'g' ? lineDip > 0 : b > 0 && b < 1,
         str = Math.abs(v)
           .toFixed(dp)
@@ -763,21 +785,22 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
         c = k === 'g' ? (lineDip > 0.05 ? A('b') : A('g')) : b > 0 ? A('r') : A('w');
       X.strokeStyle = A('a', 0.5);
       X.lineWidth = 1;
-      L(x, yy, x + w, yy);
+      if (i) port ? L(cx, cy, cx + cw, cy) : L(cx, cy + 4, cx, cy + ch - 4);
       put(
-        chip(['rl', i, w.toFixed(0), ls.toFixed(1)].join('|'), w * 0.42, ls * 2.6, () => {
+        chip(['rl', i, cw.toFixed(0), ls.toFixed(1)].join('|'), port ? cw * 0.42 : cw - 16, ls * 2.6, () => {
           TS(j, 0, ls * 0.75, FM(ls), A('a'), 0.4, 'left', 'middle');
           T(e + '  ' + u, 0, ls * 2.0, FB(ls * 0.72, 800), A('a', 0.85), 'left', 'middle');
         }),
-        x,
-        yy + rh * 0.18
+        cx + (port ? 0 : 10),
+        port ? cy + ch * 0.18 : cy + 8
       );
-      const cc = live && flip(lt, 6) && k === 'g' ? A('w') : c;
-      num7((v < 0 ? '-' : '') + str, x + w - 8, yy + (rh - dh) / 2, dh, cc, off, 'right', dig(dh, cc, off));
+      const cc = live && flip(lt, 6) && k === 'g' ? A('w') : c,
+        ny = port ? cy + (ch - dh) / 2 : cy + ch - dh - 12;
+      num7((v < 0 ? '-' : '') + str, cx + cw - 10, ny, dh, cc, off, 'right', dig(dh, cc, off));
     });
   }
 
-  // the band's phase and words: [Japanese, English, colour, solid]
+  // the status's phase and words: [Japanese, English, colour, swapping]
   function phase(lt) {
     const fl = fail && lt >= fail.tf && lt < fail.tf + 1.2,
       sec = fail && lt >= fail.tf + 1.2 && lt < tC,
@@ -794,84 +817,58 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
       }[st],
     ];
   }
-  // the band's frame and words, drawn once per phase into a chip (large stroked Mincho is dear to draw); returns
-  // where the live part starts, measured once per phase
-  const bgeo = new Map();
-  function bandFace(st, j, e, k, inv, w, h, draw) {
-    const c = inv ? '#000' : A(k),
-      lw = w * 0.15;
+  /* the status, printed in black on the field under the title: STATUS 状態 in a black block, the state's words
+     beside it (swapping to field-coloured words on a black plate at 2.5 Hz when the state changes), a line under
+     them (the block, the origin, the jammed bulkhead, or a cell per bulkhead of the sequence), and a black hazard
+     stripe below the frame, running on twos. At the end the words fill the frame on two lines. */
+  function status([x, y, w, h], lt, fc) {
+    const [st, j, e, , inv] = phase(lt),
+      lw = Math.min(w * 0.2, h * 0.95),
+      px = x + lw + 18,
+      pw = w - lw - 30,
+      ink = inv ? fc : '#000';
+    SR(x + 1.5, y + 1.5, w - 3, h - 3, '#000', 3);
+    FR(x, y, lw, h, '#000');
+    TI('STATUS', x + lw / 2, y + h * 0.36, fB('STATUS', lw * 0.8, h * 0.17, 900), fc, 'center', 'middle');
+    TI('状態', x + lw / 2, y + h * 0.64, fM('状態', lw * 0.66, h * 0.22), fc, 'center', 'middle');
+    stripes(x, y + h + 6, w, 12, '#000', 10, Math.floor(lt * 12) * 5);
     if (st === 'done') {
-      const fj = fM(j, w * 0.32, h * 0.6),
-        jw = MW(j, fj),
-        fe = fB(e, w - jw - 90, h * 0.62, 900, 0.82);
-      if (draw) {
-        if (inv) FR(0, 0, w, h, A(k));
-        SR(1.5, 1.5, w - 3, h - 3, A(k), 3);
-        SR(8, 8, w - 16, h - 16, inv ? '#000' : A(k), 2);
-        TS(j, 30, h * 0.54, fj, c, 2, 'left', 'middle');
-        T(e, 30 + jw + 30, h * 0.55, fe, c, 'left', 'middle', 0.82);
-      }
-      return { rx: w, rw: 0 };
-    }
-    const px = lw + 30,
-      fj = fM(j, w * 0.22, h * 0.5),
-      jw = MW(j, fj),
-      fe = fB(e, w * 0.27, h * 0.46, 900, 0.84),
-      ew = MW(e, fe) * 0.84,
-      rx = px + jw + 18 + ew + 30;
-    if (draw) {
-      if (inv) FR(0, 0, w, h, A(k));
-      SR(1.5, 1.5, w - 3, h - 3, A(k), 3);
-      SR(8, 8, w - 16, h - 16, inv ? '#000' : A(k), 2);
-      FR(8, 8, lw, h - 16, A(k));
-      T('STATUS', 8 + lw / 2, h * 0.36, fB('STATUS', lw * 0.8, h * 0.22, 900), '#000', 'center', 'middle');
-      TS('状態', 8 + lw / 2, h * 0.68, fM('状態', lw * 0.8, h * 0.26), '#000', 0.6, 'center', 'middle');
-      TS(j, px, h * 0.54, fj, c, 1.2, 'left', 'middle');
-      T(e, px + jw + 18, h * 0.55, fe, c, 'left', 'middle', 0.84);
-      const rw = w - 24 - rx;
-      let sub = null;
-      if (st === 'norm') sub = `BLOCK ${pad(blk)} // ${rooms.length} ROOMS ${ps.length} BULKHEADS`;
-      else if (st === 'alarm') sub = `ORIGIN ${rname(origin)} // 発生区画`;
-      if (sub && rw >= 60) T(sub, rx, h * 0.55, fB(sub, rw, h * 0.28, 800), c, 'left', 'middle');
-    }
-    return { rx, rw: w - 24 - rx };
-  }
-
-  function band([x, y, w, h], lt) {
-    const [st, j, e, k, inv] = phase(lt),
-      gk = [st, w.toFixed(0), h.toFixed(0)].join('|');
-    if (!bgeo.has(gk)) bgeo.set(gk, bandFace(st, j, e, k, false, w, h, false));
-    const { rx: gx, rw } = bgeo.get(gk),
-      rx = x + gx;
-    put(
-      chip(['band', st, !!inv, w.toFixed(0), h.toFixed(0)].join('|'), w, h, () =>
-        bandFace(st, j, e, k, !!inv, w, h, true)
-      ),
-      x,
-      y
-    );
-    if (rw < 60 || st === 'done' || st === 'norm' || st === 'alarm') return;
-    if (st === 'fail') {
-      const sub = `No.${pad(fail.p.no)} JAMMED // ${rname(fail.o)} LOST`;
-      if (flip(lt, 6)) T(sub, rx, y + h * 0.55, fB(sub, rw, h * 0.28, 800), A(k), 'left', 'middle');
+      if (inv) FR(px - 10, y + 10, x + w - px, h - 20, '#000');
+      TI(j, px, y + h * 0.33, fM(j, pw, h * 0.36), ink, 'left', 'middle', 1, 1.5);
+      TI(e, px, y + h * 0.73, fB(e, pw, h * 0.3, 900, 0.84), ink, 'left', 'middle', 0.84);
       return;
     }
-    // sealed bulkheads, a cell each
+    const jf = fM(j, pw * 0.42, h * 0.32),
+      jw = MW(j, jf),
+      ef = fB(e, pw - jw - 20, h * 0.28, 900, 0.84);
+    if (inv) FR(px - 10, y + 10, x + w - px, h * 0.48, '#000');
+    TI(j, px, y + h * 0.33, jf, ink, 'left', 'middle', 1, 1.2);
+    TI(e, px + jw + 20, y + h * 0.34, ef, ink, 'left', 'middle', 0.84);
+    const ly = y + h * 0.74,
+      lh = h * 0.2;
+    let sub = null;
+    if (st === 'norm') sub = `BLOCK ${pad(blk)} // ${rooms.length} ROOMS ${ps.length} BULKHEADS`;
+    else if (st === 'alarm') sub = `ORIGIN ${rname(origin)} // 発生区画`;
+    else if (st === 'fail') sub = flip(lt, 6) ? `No.${pad(fail.p.no)} JAMMED // ${rname(fail.o)} LOST` : null;
+    if (st === 'norm' || st === 'alarm' || st === 'fail') {
+      if (sub) T(sub, px, ly, fB(sub, pw, lh * 0.9, 800), '#000', 'left', 'middle');
+      return;
+    }
+    // sealed bulkheads, a cell each: black once sealed, swapping while closing, white for the jammed one
     const n = seq.length,
-      p = rw / n;
-    X.strokeStyle = A('a', 0.6);
+      q = pw / n;
+    X.strokeStyle = '#000';
     X.lineWidth = 2;
     X.beginPath();
-    seq.forEach((q, i) => {
-      const [s] = bstate(q, lt),
-        cx = rx + i * p;
-      if (s === 'S') FR(cx + 2, y + h * 0.22, p - 4, h * 0.36, A('g'));
-      else if (s === 'F') FR(cx + 2, y + h * 0.22, p - 4, h * 0.36, A('r'));
-      else if (s === 'C') FR(cx + 2, y + h * 0.22, p - 4, h * 0.36, flip(lt, 12) ? A('b') : A('w'));
-      else X.rect(cx + 3, y + h * 0.22 + 1, p - 6, h * 0.36 - 2);
+    seq.forEach((p, i) => {
+      const [s] = bstate(p, lt),
+        cx = px + i * q;
+      if (s === 'S') FR(cx + 2, ly - lh / 2, q - 4, lh, '#000');
+      else if (s === 'F') FR(cx + 2, ly - lh / 2, q - 4, lh, A('w'));
+      else if (s === 'C' && flip(lt, 12)) FR(cx + 2, ly - lh / 2, q - 4, lh, '#000');
+      else X.rect(cx + 3, ly - lh / 2 + 1, q - 6, lh - 2);
     });
     X.stroke();
-    stripes(rx, y + h * 0.66, rw, h * 0.13, A(k), 10, Math.floor(lt * 12) * 5);
   }
 
   return flickered({
@@ -888,37 +885,27 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
       once('ok', lt >= tC, () => sfx('ok'));
       const [dw, dh, port] = space(),
         Lo = layout(dw, dh, port),
-        lay = getLayer(dw, dh, Lo);
-      // the screen prints in from the top in six steps on twos
+        lay = getLayer(dw, dh, Lo),
+        fc = fieldC(FK[phase(lt)[0]]);
+      // the screen prints in from the top in six steps on twos, over the field
       const rv = Math.min(1, Math.floor(lt * 12) / 6);
-      blit(lay, rv);
+      blit(lay, rv, fc);
       if (rv < 1) return X.restore();
       const g = dgeo(Lo.dia);
-      // the elapsed clock in the title's tag
+      // the elapsed clock, in black on the field beside the BLOCK tag
       {
-        const [hx, hy, hw, hh] = Lo.head,
-          tw = hw - hw * 0.27 - hw * 0.47 - 44;
-        if (tw >= 60) {
-          const f = Math.floor(lt * 24),
-            clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24);
-          const ch = Math.min(hh * 0.36, (tw * 0.86) / 4.9);
-          num7(
-            clk,
-            hx + hw - tw / 2,
-            hy + hh * 0.5,
-            ch,
-            A('w'),
-            'rgba(0,0,0,0)',
-            'center',
-            dig(ch, A('w'), 'rgba(0,0,0,0)')
-          );
-        }
+        const c = clockGeo(Lo.head),
+          f = Math.floor(lt * 24),
+          clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24),
+          ch = c.h * 0.78,
+          ghost = 'rgba(0,0,0,.16)';
+        num7(clk, c.x + c.tw + 16, c.y + (c.h - ch) / 2, ch, '#000', ghost, 'left', dig(ch, '#000', ghost));
       }
       zone(g, lt);
       bulkheads(g, lt);
       list(Lo.list, lt);
-      readouts(Lo.read, lt);
-      band(Lo.band, lt);
+      readouts(Lo.read, lt, port);
+      status(Lo.stat, lt, fc);
       X.restore();
     },
   });

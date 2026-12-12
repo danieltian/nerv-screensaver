@@ -1,7 +1,7 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { A, CEL, E } from '../core/era.js';
 import { R, chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, sm } from '../core/util.js';
-import { FB, FC, FM, MW, T, TS, fit } from '../core/type.js';
+import { FB, FC, FM, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
 import { FR, L, SR, brackets, flickered, lbox, mbox, ruler, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -12,18 +12,24 @@ import { EV } from './registry.js';
    horizon and a parked car, all in a stepped false-colour palette of 12 flat bands. An unidentified heat source, an
    irregular blob of hot bands made of three merging lumps (no creature shape), comes on toward the camera in held
    steps of 6 anime frames, leaving warmed ground behind it; a tracking box follows it two anime frames late.
-   Right of the picture, the band scale with its OVER swatch and the SPOT pointer; then MAX / MIN / SPOT readouts,
-   the camera's settings and a histogram of the bands; a status band names the phase.
+   Layout (2026-12-11 redesign, "overlay cards"): the picture fills the whole screen, edge to edge, and the rest
+   floats over it as framed cards in its four corners: MAX / MIN / SPOT readouts (top left), the camera's card with
+   its clock and settings (palette, range, emissivity, distance, bearing; top right), the histogram of the bands
+   (bottom left) and the band scale laid flat with its OVER swatch and SPOT pointer (bottom right). The camera's own
+   marks (time code, azimuth and elevation rulers, reticle, measuring window) sit in the clear picture between them.
+   The status is a ticker along the top edge after the 熱画像監視 THERMAL ident: one cell a step, the steps passed
+   left behind it, the step under way opened wide and lit, the ones to come blank.
    The arc: SCANNING, the source is found (the box flashes on), a NUC shutter blanks the picture for 3 anime frames,
    the palette switches with a hard cut (IRON ↔ RAINBOW, or WHITE HOT), then one of two endings (?v=over|lock):
    - over (55 %): the source heats, the camera re-ranges (-10…60 → -10…120 °C, a hard cut that drops the landscape
      into the bottom bands), and the source runs off the top of the scale: its core swaps saturation colour ↔ black
-     at 3 Hz, MAX and SPOT read ---.-, and OVER RANGE / 測定限界突破 swaps at 2.5 Hz;
+     at 3 Hz, MAX and SPOT read ---.-, and OVER RANGE / 測定限界突破 swaps at 2.5 Hz in the ticker and cuts in as a
+     plate across the sky;
    - lock: the source halts, the box closes on it in three steps and turns red: SOURCE LOCKED / 熱源捕捉.
    The picture is a scalar field rendered into a small image (≈2 CSS px a cell): the landscape once per size, the
    source composited once per step, the palette mapping redone on twos (the band edges boil a little, like a cel's
-   line boil). Everything static, the frames, labels, rulers and reticle, is drawn once per size into a layer with a
-   hole where the picture goes. */
+   line boil). Everything static, the card frames, labels, rulers and reticle, is drawn once per size into a
+   transparent layer laid over the picture. */
 const AF = 1 / 24,
   DUR = 11,
   STEP = 6 * AF, // the source moves in held steps of 6 anime frames
@@ -34,12 +40,22 @@ const AF = 1 / 24,
   HI1 = 120;
 
 // a font fitted to maxW, at most maxS tall
-const fB = (s, maxW, maxS, w = 800, sx = 1) => FB(fit(s, z => FB(z, w), maxW, maxS, sx), w),
+const fB = (s, maxW, maxS, w = 800, sx = 1) =>
+    FB(
+      fit(s, z => FB(z, w), maxW, maxS, sx),
+      w
+    ),
   fM = (s, maxW, maxS) => FM(fit(s, z => FM(z), maxW, maxS)),
-  fC = (s, maxW, maxS) => FC(fit(s, z => FC(z, 700), maxW, maxS), 700);
+  fC = (s, maxW, maxS) =>
+    FC(
+      fit(s, z => FC(z, 700), maxW, maxS),
+      700
+    );
 
 const GREY = Array.from({ length: NB }, (_, i) => {
-  const v = Math.round(10 + (i / (NB - 1)) * 240).toString(16).padStart(2, '0');
+  const v = Math.round(10 + (i / (NB - 1)) * 240)
+    .toString(16)
+    .padStart(2, '0');
   return '#' + v + v + v;
 });
 // stepped false-colour palettes, coldest first; `ov` is the saturation colour above the range and its off cel
@@ -47,25 +63,58 @@ const PALS = [
   {
     en: 'IRON',
     jp: '鉄',
-    cols: ['#07030f', '#1d0a3c', '#3b0c66', '#62118a', '#8c1b86', '#b62c62', '#d6453a', '#ea6b1e', '#f5981b', '#fbc43c', '#fde480', '#fffbea'],
+    cols: [
+      '#07030f',
+      '#1d0a3c',
+      '#3b0c66',
+      '#62118a',
+      '#8c1b86',
+      '#b62c62',
+      '#d6453a',
+      '#ea6b1e',
+      '#f5981b',
+      '#fbc43c',
+      '#fde480',
+      '#fffbea',
+    ],
     ov: ['#3cffd8', '#000000'],
   },
   {
     en: 'RAINBOW',
     jp: '虹',
-    cols: ['#04041a', '#0d1680', '#1438d0', '#1a7aee', '#18c0e0', '#1fd48c', '#5ae030', '#c8ec20', '#fcd418', '#f89018', '#ee3e18', '#fff4f0'],
+    cols: [
+      '#04041a',
+      '#0d1680',
+      '#1438d0',
+      '#1a7aee',
+      '#18c0e0',
+      '#1fd48c',
+      '#5ae030',
+      '#c8ec20',
+      '#fcd418',
+      '#f89018',
+      '#ee3e18',
+      '#fff4f0',
+    ],
     ov: ['#ff3cf0', '#000000'],
   },
   { en: 'WHITE HOT', jp: '白熱', cols: GREY, ov: ['#ff2a14', '#000000'] },
 ];
-const u32 = h => ((255 << 24) | (parseInt(h.slice(5, 7), 16) << 16) | (parseInt(h.slice(3, 5), 16) << 8) | parseInt(h.slice(1, 3), 16)) >>> 0;
+const u32 = h =>
+  ((255 << 24) |
+    (parseInt(h.slice(5, 7), 16) << 16) |
+    (parseInt(h.slice(3, 5), 16) << 8) |
+    parseInt(h.slice(1, 3), 16)) >>>
+  0;
 for (const p of PALS) {
   p.lut = new Uint32Array(p.cols.map(u32));
   p.ovl = p.ov.map(u32);
 }
 
-/* An adaptive design space: 900 units on the short side, the long side following the window's shape (clamped), so
-   the board fills 16:9, 4:3 and portrait windows instead of letterboxing one layout. X.restore() after. */
+/* The design space: the scale is set as on the other boards (900 units on the short side, the long side following
+   the window's shape, clamped), but the picture is full-bleed: the space starts at the canvas's top-left corner and
+   runs FW × FH units to its far corner, so the cards keep one size and sit in the corners at any shape. X.restore()
+   after. */
 function space() {
   const a = W / H,
     port = a < 1,
@@ -73,51 +122,92 @@ function space() {
     dh = port ? clamp(900 / a, 1200, 1800) : 900,
     s = Math.min(W / dw, H / dh);
   X.save();
-  X.translate((W - dw * s) / 2, (H - dh * s) / 2);
   X.scale(s, s);
-  return [dw, dh, port];
+  return [W / s, H / s, port];
 }
-function layout(dw, dh, port) {
-  const M = 32,
-    G = 18,
-    ss = 98; // the band scale strip
+/* The ticker across the top, the four corner cards, and where the camera's own marks go in the clear picture
+   between them (tc time code, live tag, az ruler [x0, x1, y], el ruler [x, y, len], foot labels [x0, x1, y],
+   call the callout's corners [x0, x1, y], note the notices, plate the OVER RANGE plate's centre line). */
+function layout(FW, FH, port) {
+  const M = 22,
+    G = 16;
   if (!port) {
-    const head = [M, 22, dw - 2 * M, 100],
-      foot = [M, dh - 22 - 88, dw - 2 * M, 88],
-      y0 = head[1] + head[3] + 22,
-      bh = foot[1] - 22 - y0,
-      sw = clamp(dw * 0.2, 270, 360),
-      fw = dw - 2 * M - sw - ss - 2 * G;
-    return { head, foot, feed: [M, y0, fw, bh], scale: [M + fw + G, y0, ss, bh], side: [dw - M - sw, y0, sw, bh], port };
-  }
-  const head = [M, 24, dw - 2 * M, 116],
-    foot = [M, dh - 24 - 100, dw - 2 * M, 100],
-    sideH = clamp(dh * 0.24, 290, 380),
-    y0 = head[1] + head[3] + 24,
-    side = [M, foot[1] - 24 - sideH, dw - 2 * M, sideH],
-    bh = side[1] - 24 - y0,
-    fw = dw - 2 * M - ss - G;
-  return { head, foot, feed: [M, y0, fw, bh], scale: [M + fw + G, y0, ss, bh], side, port };
-}
-// the side panel's parts: three readouts, the settings rows, the histogram (one column, or two when it is wide)
-function sideParts([x, y, w, h]) {
-  const g = 14;
-  if (h > w) {
-    const rh = 100;
+    const TK = 64,
+      top = TK + 18,
+      rd = [M, top, 300, 282],
+      cam = [FW - M - 340, top, 340, 282],
+      hist = [M, FH - M - 204, 340, 204],
+      scale = [FW - M - 440, FH - M - 204, 440, 204],
+      x0 = rd[0] + rd[2] + 30,
+      x1 = cam[0] - 30,
+      ey = rd[1] + rd[3] + 46;
     return {
-      rd: [0, 1, 2].map(i => [x, y + i * (rh + g), w, rh]),
-      info: [x, y + 3 * (rh + g), w, 160],
-      hist: [x, y + 3 * (rh + g) + 160 + g, w, h - 3 * (rh + g) - 160 - g],
+      port,
+      full: [0, 0, FW, FH],
+      tick: [0, 0, FW, TK],
+      rd,
+      cam,
+      hist,
+      scale,
+      tc: [x0, top + 16],
+      live: [x1, top + 2],
+      note: [x1, top + 38],
+      az: [x0 + 10, x1 - 10, top + 84],
+      el: [M + 66, ey, hist[1] - 46 - ey],
+      foot: [hist[0] + hist[2] + 26, scale[0] - 26, FH - M - 30],
+      call: [x0, x1, top + 134],
+      plate: FH * 0.36,
+      lf: 19,
+      fs: 15,
+      TB: 28,
+      ps: 1,
     };
   }
-  const cw = (w - g) / 2,
-    rh = (h - 2 * g) / 3,
-    ih = Math.round(h * 0.52);
+  const TK = 132,
+    top = TK + 16,
+    cw = (FW - 2 * M - G) / 2,
+    ch = clamp(FH * 0.2, 290, 340),
+    bh = clamp(FH * 0.13, 214, 252),
+    rd = [M, top, cw, ch],
+    cam = [M + cw + G, top, cw, ch],
+    hist = [M, FH - M - bh, cw, bh],
+    scale = [M + cw + G, FH - M - bh, cw, bh],
+    y0 = top + ch + 22,
+    lf = 24,
+    fy = hist[1] - 16 - lf * 1.45,
+    ey = y0 + 190,
+    el = Math.min(fy - 50 - ey, FH * 0.3);
   return {
-    rd: [0, 1, 2].map(i => [x, y + i * (rh + g), cw, rh]),
-    info: [x + cw + g, y, cw, ih],
-    hist: [x + cw + g, y + ih + g, cw, h - ih - g],
+    port,
+    full: [0, 0, FW, FH],
+    tick: [0, 0, FW, TK],
+    rd,
+    cam,
+    hist,
+    scale,
+    tc: [M + 6, y0 + 20],
+    live: [FW - M - 6, y0 + 2],
+    note: [FW - M - 6, y0 + 46],
+    az: [M + 50, FW - M - 50, y0 + 112],
+    el: [M + 80, ey + (fy - 50 - ey - el) / 2, el],
+    foot: [M + 6, FW - M - 6, fy],
+    call: [M + 110, FW - M - 10, y0 + 156],
+    plate: y0 + 150,
+    lf,
+    fs: 20,
+    TB: 36,
+    ps: 1.3,
   };
+}
+// the ticker's parts: the ident (熱画像監視 plate and THERMAL), the step cells, the step counter; two rows upright
+function tickGeo(Lo) {
+  const [, , w, h] = Lo.tick,
+    M = 22;
+  if (!Lo.port) {
+    const iw = 418;
+    return { id: [M, 8, iw, h - 18], cells: [M + iw + 18, 8, w - 2 * M - iw - 18 - 104, h - 18], cnt: [w - M, h / 2] };
+  }
+  return { id: [M, 10, 560, 58], cells: [M, 80, w - 2 * M, h - 92], cnt: [w - M, 39] };
 }
 
 // seven-segment number with '-' and '.' (seven() has neither); returns the width
@@ -151,20 +241,21 @@ function segNum(s, x, y, h, on, al = 'right') {
   return w;
 }
 // a temperature as the readouts show it: sign or a leading zero, three places and one decimal ("057.4", "-08.2")
-// the azimuth ruler's span across the picture: clear of the time code (left) and the LIVE tag (right)
-function azSpan(x, w, S) {
-  const lf = Math.max(12, S * 0.03),
-    a = x + Math.max(w * 0.22, S * 0.05 + lf * 7.4 + 16),
-    b = x + w - Math.max(w * 0.22, S * 0.05 + lf * 5.6);
-  return [a, Math.max(a + w * 0.2, b)];
-}
 const tfmt = v => (v < 0 ? '-' + pad(Math.min(99.9, -v).toFixed(1), 4) : pad(Math.min(999.9, v).toFixed(1), 5));
 
 EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
   const once = mkOnce(),
     pin = new URLSearchParams(location.search).get('v'),
     over = pin === 'over' || (pin !== 'lock' && chance(0.55)),
-    [pA, pB] = pick([[0, 1], [0, 1], [1, 0], [1, 0], [0, 2], [2, 1], [1, 2]]).map(i => PALS[i]),
+    [pA, pB] = pick([
+      [0, 1],
+      [0, 1],
+      [1, 0],
+      [1, 0],
+      [0, 2],
+      [2, 1],
+      [1, 2],
+    ]).map(i => PALS[i]),
     cam = 'IR-' + pad(ri(2, 19)),
     post = pick(['第3監視所', '外周 北', '第7区画', '第2観測点', '外輪 西']),
     az0 = rr(20, 330),
@@ -266,7 +357,8 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
             g = (v - y2[i]) / (1 - y2[i]),
             rd = Math.abs(gx - g0);
           if (rd < RDW) t = rd < 0.018 && Math.floor(zg * 0.9) % 2 ? 19 : 27 + 0.8 * gnz(gx * 8, zg * 8);
-          else t = 9 + 14 * g + 2.6 * cellv(Math.floor(gx * 1.1 + 100), Math.floor(zg * 0.7)) + 1.2 * gnz(gx * 3, zg * 3);
+          else
+            t = 9 + 14 * g + 2.6 * cellv(Math.floor(gx * 1.1 + 100), Math.floor(zg * 0.7)) + 1.2 * gnz(gx * 3, zg * 3);
         }
         base[j * rw + i] = t;
       }
@@ -317,7 +409,9 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
     // the transformer yard: three boxes, the bushings hottest
     for (let k = 0; k < 3; k++) {
       const x0 = yard.x + k * 0.036;
-      put(x0, x0 + 0.024, yard.v - 0.03, yard.v, (t, u, w) => (w < 0.18 && (u < 0.3 || u > 0.7) ? 49.5 + k * 0.4 : 44 + k));
+      put(x0, x0 + 0.024, yard.v - 0.03, yard.v, (t, u, w) =>
+        w < 0.18 && (u < 0.3 || u > 0.7) ? 49.5 + k * 0.4 : 44 + k
+      );
     }
     // a car parked on the road, its engine still warm
     {
@@ -392,8 +486,9 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
     const k = X.getTransform().a;
     let rw = Math.max(32, Math.round((fw * k) / 2.2)),
       rh = Math.max(18, Math.round((fh * k) / 2.2));
-    if (rw * rh > 210000) {
-      const s = Math.sqrt(210000 / (rw * rh));
+    // (the picture is full-bleed, so the cap is higher than when it was a window on the board)
+    if (rw * rh > 280000) {
+      const s = Math.sqrt(280000 / (rw * rh));
       rw = Math.round(rw * s);
       rh = Math.round(rh * s);
     }
@@ -410,8 +505,28 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
       // the sensor's boil: a smooth noise field, read at four offsets (one per drawing on twos)
       nw = rw + 64,
       noise = new Float32Array(nw * (rh + 32));
-    for (let j = 0; j < rh + 32; j++) for (let i = 0; i < nw; i++) noise[j * nw + i] = 0.45 * gnz(i * 0.16 + 7, j * 0.16 + 3);
-    F = { key, rw, rh, asp, n, base, mn, mx, comp: new Float32Array(n), cv, g, img, px: new Uint32Array(img.data.buffer), noise, nw, hist: new Uint32Array(NB + 1), ck: -1, pk: '' };
+    for (let j = 0; j < rh + 32; j++)
+      for (let i = 0; i < nw; i++) noise[j * nw + i] = 0.45 * gnz(i * 0.16 + 7, j * 0.16 + 3);
+    F = {
+      key,
+      rw,
+      rh,
+      asp,
+      n,
+      base,
+      mn,
+      mx,
+      comp: new Float32Array(n),
+      cv,
+      g,
+      img,
+      px: new Uint32Array(img.data.buffer),
+      noise,
+      nw,
+      hist: new Uint32Array(NB + 1),
+      ck: -1,
+      pk: '',
+    };
     return F;
   }
   // one lump of the source: an irregular radial bump (angular harmonics), its hot core drawn over what is there
@@ -510,13 +625,13 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
     F.g.putImageData(F.img, 0, 0);
   }
 
-  /* ---------- static layer: everything that does not move, with a hole for the picture ---------- */
+  /* ---------- static layer: everything that does not move, laid over the picture ---------- */
   let lay = null,
     layKey = '';
   function staticLayer(Lo) {
     const c = X.canvas,
       m = X.getTransform(),
-      key = [c.width, c.height, W, H, E.id, m.a, m.e, m.f].join('|');
+      key = [c.width, c.height, W, H, E.id, m.a, m.e, m.f, fontKey()].join('|');
     if (lay && key === layKey) return lay;
     lay ||= document.createElement('canvas');
     if (lay.width !== c.width || lay.height !== c.height) {
@@ -525,11 +640,8 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
     }
     const g = lay.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, lay.width, lay.height);
+    g.clearRect(0, 0, lay.width, lay.height);
     g.setTransform(m);
-    const [fx, fy, fw, fh] = Lo.feed;
-    g.clearRect(fx, fy, fw, fh);
     const back = retarget(g, W, H);
     try {
       drawStatic(Lo);
@@ -539,49 +651,82 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
     layKey = key;
     return lay;
   }
-  function drawStatic(Lo) {
+  const WC = '#fff8ee'; // the camera's own marks
+  // a floating card: a hard shadow, the dark body, the frame, a solid tab with the English name, the Japanese after it
+  function card([x, y, w, h], en, jp, TB) {
     const ac = A('a');
-    // header: the THERMAL plate, the Japanese title, the camera box
+    FR(x + 7, y + 7, w, h, 'rgba(0,0,0,.55)');
+    FR(x, y, w, h, 'rgba(4,2,0,.86)');
+    SR(x + 1.5, y + 1.5, w - 3, h - 3, ac, 3);
+    const ef = fB(en, w * 0.6, TB * 0.64, 900, 0.9),
+      tw = MW(en, ef) * 0.9 + 26;
+    FR(x, y, tw, TB, ac);
+    T(en, x + 13, y + TB * 0.55, ef, '#000', 'left', 'middle', 0.9);
+    if (jp) TS(jp, x + tw + 12, y + TB * 0.55, fM(jp, w - tw - 24, TB * 0.6), ac, 0.4, 'left', 'middle');
+    FR(x, y + TB, w, 2, ac);
+  }
+  // the cards' insides
+  const rdRows = Lo => {
+      const [x, y, w, h] = Lo.rd,
+        y0 = y + Lo.TB + 4,
+        rh = (h - Lo.TB - 8) / 3;
+      return [0, 1, 2].map(i => [x + 12, y0 + i * rh, w - 24, rh]);
+    },
+    rdCell = ([x, y, w, h], ps) => {
+      const lw = Math.min(w * 0.36, 128),
+        lh = Math.min(h * 0.32, 30 * ps),
+        dh = Math.min(h * 0.6, (w - lw - 30 * ps) / 2.9);
+      return { lw, lh, dh, vx: x + w - 26 * ps, vy: y + (h - dh) / 2 + h * 0.04 };
+    },
+    camGeo = Lo => {
+      const [x, y, w, h] = Lo.cam,
+        ps = Lo.ps,
+        kh = 42 * ps,
+        fh = 24 * ps,
+        y0 = y + Lo.TB + 6,
+        ry = y0 + kh + 4;
+      return { x, y, w, h, kh, y0, ry, rh: (y + h - fh - 6 - ry) / 5, fy: y + h - fh / 2 - 6, fh };
+    },
+    histGeo = Lo => {
+      const [x, y, w, h] = Lo.hist,
+        ps = Lo.ps;
+      return { gx: x + 16, gy: y + Lo.TB + 14, gw: w - 32, gh: h - Lo.TB - 14 - 34 * ps };
+    },
+    scaleGeo = Lo => {
+      const [x, y, w, h] = Lo.scale,
+        ps = Lo.ps,
+        px = x + 18,
+        pw = w - 36,
+        ow = pw / (NB + 1.6),
+        bw = (pw - ow - 10) / NB,
+        by = y + Lo.TB + 40 * ps,
+        bh = Math.min(48 * ps, h - Lo.TB - 40 * ps - 66 * ps);
+      return { px, pw, ow, bw, by, bh, ox: px + NB * bw + 10, ly: y + h - 20 * ps };
+    };
+  const RD = [
+    ['MAX', '最高温度'],
+    ['MIN', '最低温度'],
+    ['SPOT', '測定点'],
+  ];
+  function drawStatic(Lo) {
+    const ac = A('a'),
+      { TB, ps, lf, fs } = Lo,
+      FW = Lo.full[2],
+      FH = Lo.full[3];
+    /* the camera's own marks, in the clear picture between the cards */
     {
-      const [x, y, w, h] = Lo.head,
-        bw = w * (Lo.port ? 0.42 : 0.34),
-        t1 = 'THERMAL';
-      FR(x, y, bw, h, ac);
-      T(t1, x + bw / 2, y + h * 0.54, fB(t1, bw * 0.9, h * 0.86, 900, 0.8), '#000', 'center', 'middle', 0.8);
-      const jx = x + bw + 20,
-        jw = w * 0.76 - bw - 36,
-        j1 = '熱画像監視',
-        j2 = 'INFRARED IMAGING // LWIR 8-14µm';
-      TS(j1, jx, y + h * 0.36, fM(j1, jw, h * 0.44), ac, 1, 'left', 'middle');
-      T(j2, jx, y + h * 0.8, fC(j2, jw, h * 0.24), ac, 'left', 'middle');
-      const bx = x + w * 0.79,
-        bw2 = w * 0.21;
-      SR(bx, y + 2, bw2 - 2, h - 4, ac, 3);
-      T(cam, bx + 14, y + h * 0.27, fB(cam, bw2 * 0.4, h * 0.3, 900), ac, 'left', 'middle');
-      if (bw2 > 250) TS(post, bx + bw2 - 14, y + h * 0.27, fM(post, bw2 * 0.44, h * 0.24), ac, 0.5, 'right', 'middle');
-    }
-    // the picture's frame and the camera's own overlay
-    {
-      const [x, y, w, h] = Lo.feed,
-        wc = '#fff8ee',
-        s = Math.min(w, h);
-      SR(x - 2, y - 2, w + 4, h + 4, ac, 3);
-      brackets(x + 10, y + 10, w - 20, h - 20, s * 0.06, wc, 2.5);
+      const cx = FW / 2,
+        cy = FH / 2;
       // azimuth along the top, elevation down the left
-      const fs = Math.max(11, s * 0.026);
-      const [a0, a1] = azSpan(x, w, s);
-      ruler(a0, y + s * 0.075, a1 - a0, false, 20, wc, i => {
-        const a = Math.round(az0 + (i - 2) * 6 + 360) % 360;
-        return pad(a, 3);
-      }, fs);
-      ruler(x + s * 0.11, y + h * 0.24, h * 0.52, true, 16, wc, i => String((2 - i) * 3), fs, 4);
+      const [a0, a1, ay] = Lo.az;
+      ruler(a0, ay, a1 - a0, false, 20, WC, i => pad(Math.round(az0 + (i - 2) * 6 + 360) % 360, 3), fs);
+      const [ex, ey, el] = Lo.el;
+      ruler(ex, ey, el, true, 16, WC, i => String((2 - i) * 3), fs, 4);
       // the reticle: a broken cross with a centre ring
-      X.strokeStyle = wc;
+      X.strokeStyle = WC;
       X.lineWidth = 2;
-      const cx = x + w / 2,
-        cy = y + h / 2,
-        a = s * 0.025,
-        b = s * 0.09;
+      const a = 16 * ps,
+        b = 58 * ps;
       L(cx - b, cy, cx - a, cy);
       L(cx + a, cy, cx + b, cy);
       L(cx, cy - b, cx, cy - a);
@@ -593,39 +738,49 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
         L(cx + k * b * 1.6, cy - a * 0.5, cx + k * b * 1.6, cy + a * 0.5);
         L(cx - a * 0.5, cy + k * b * 1.6, cx + a * 0.5, cy + k * b * 1.6);
       }
-      const lf = Math.max(12, s * 0.03);
-      lbox(cam + '  ' + 'CH-A', x + s * 0.05, y + h - s * 0.05 - lf * 1.45, lf, wc);
-      lbox('FOV 24.0°  GAIN AUTO', x + w - s * 0.05, y + h - s * 0.05 - lf * 1.45, lf, wc, false, 'right');
-      lbox('LIVE', x + w - s * 0.05, y + s * 0.05, lf, wc, false, 'right');
+      const [f0, f1, fy] = Lo.foot;
+      lbox(cam + '  ' + 'CH-A', f0, fy, lf, WC);
+      lbox('FOV 24.0°  GAIN AUTO', f1, fy, lf, WC, false, 'right');
+      lbox('LIVE', Lo.live[0], Lo.live[1], lf, WC, false, 'right');
     }
-    // the band scale's frame and titles
+    /* the ticker's strip and ident */
     {
-      const [x, y, w, h] = Lo.scale;
-      SR(x, y, w, h, ac, 2);
-      T('TEMP', x + w / 2, y + 22, FB(20, 900), ac, 'center', 'middle');
-      TS('温度', x + w / 2, y + 48, FM(20), ac, 0.5, 'center', 'middle');
-      T('°C', x + w / 2, y + h - 18, FB(18, 800), ac, 'center', 'middle');
+      const th = Lo.tick[3],
+        tg = tickGeo(Lo),
+        [ix, iy, iw, ih] = tg.id,
+        kw = Lo.port ? 250 : 196,
+        j = '熱画像監視',
+        e = 'THERMAL';
+      FR(0, 0, FW, th, '#000');
+      FR(0, th - 3, FW, 3, ac);
+      if (Lo.port) FR(22, 73, FW - 44, 1.5, A('a', 0.5));
+      FR(ix, iy, kw, ih, ac);
+      TS(j, ix + kw / 2, iy + ih * 0.54, fM(j, kw * 0.88, ih * 0.74), '#000', 1, 'center', 'middle');
+      T(e, ix + kw + 16, iy + ih * 0.54, fB(e, iw - kw - 16, ih * 0.92, 900, 0.84), ac, 'left', 'middle', 0.84);
+      T('STEP 段階', tg.cnt[0], tg.cnt[1] - 13 * ps, FB(12 * ps, 900), A('a', 0.8), 'right', 'middle');
     }
-    // side panel frames and labels
+    /* the cards */
+    // top left: the readouts
+    card(Lo.rd, 'TEMPERATURE', '温度測定', TB);
+    rdRows(Lo).forEach((r, i) => {
+      const [x, y, w, h] = r,
+        g = rdCell(r, ps),
+        lf2 = fB(RD[i][0], g.lw - 16, g.lh * 0.74, 900);
+      if (i) {
+        X.strokeStyle = A('a', 0.45);
+        X.lineWidth = 1;
+        L(x, y, x + w, y);
+      }
+      if (i === 2) {
+        FR(x, y + 7, MW(RD[i][0], lf2) + 16, g.lh, ac);
+        T(RD[i][0], x + 8, y + 7 + g.lh / 2 + 1, lf2, '#000', 'left', 'middle');
+      } else T(RD[i][0], x, y + 7 + g.lh / 2 + 1, lf2, ac, 'left', 'middle');
+      TS(RD[i][1], x, y + h - g.lh * 0.62, fM(RD[i][1], g.lw * 1.05, g.lh * 0.62), ac, 0.5, 'left', 'middle');
+      T('°C', x + w, g.vy, FB(Math.min(18 * ps, g.lh * 0.66), 800), ac, 'right', 'top');
+    });
+    // top right: the camera, its clock and settings
     {
-      const P = sideParts(Lo.side),
-        RD = [
-          ['MAX', '最高温度'],
-          ['MIN', '最低温度'],
-          ['SPOT', '測定点'],
-        ];
-      P.rd.forEach(([x, y, w, h], i) => {
-        SR(x, y, w, h, ac, 2.5);
-        const lh = Math.min(h * 0.36, 34),
-          lw = Math.min(w * 0.34, 110);
-        if (i === 2) {
-          FR(x, y, lw, lh, ac);
-          T(RD[i][0], x + 10, y + lh / 2 + 1, fB(RD[i][0], lw - 20, lh * 0.72, 900), '#000', 'left', 'middle');
-        } else T(RD[i][0], x + 10, y + lh / 2 + 2, fB(RD[i][0], lw - 20, lh * 0.72, 900), ac, 'left', 'middle');
-        TS(RD[i][1], x + 10, y + h - lh * 0.55, fM(RD[i][1], lw * 1.1, lh * 0.6), ac, 0.5, 'left', 'middle');
-        T('°C', x + w - 10, y + lh / 2 + 2, FB(Math.min(18, lh * 0.6), 800), ac, 'right', 'middle');
-      });
-      const [ix, iy, iw, ih] = P.info,
+      const g = camGeo(Lo),
         rows = [
           ['PALETTE', '配色'],
           ['RANGE', '範囲'],
@@ -633,30 +788,41 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
           ['DIST', '距離'],
           ['AZ/EL', '方位'],
         ],
-        rh = ih / rows.length;
-      SR(ix, iy, iw, ih, ac, 2);
+        sub = 'INFRARED IMAGING // LWIR 8-14µm';
+      card(Lo.cam, cam, post, TB);
+      T('TIME', g.x + 14, g.y0 + g.kh * 0.34, FB(14 * ps, 900), ac, 'left', 'middle');
+      TS('時刻', g.x + 14, g.y0 + g.kh * 0.74, FM(13 * ps), ac, 0.3, 'left', 'middle');
       X.strokeStyle = A('a', 0.5);
       X.lineWidth = 1;
       rows.forEach(([en, jp], i) => {
-        const yy = iy + rh * (i + 0.5),
-          ef = fC(en, iw * 0.24, rh * 0.48);
-        if (i) L(ix + 8, iy + rh * i, ix + iw - 8, iy + rh * i);
-        T(en, ix + 10, yy, ef, ac, 'left', 'middle');
-        TS(jp, ix + 16 + MW(en, ef), yy, fM(jp, iw * 0.16, rh * 0.4), ac, 0.3, 'left', 'middle');
+        const yy = g.ry + g.rh * (i + 0.5),
+          ef = fC(en, g.w * 0.24, g.rh * 0.5);
+        L(g.x + 10, g.ry + g.rh * i, g.x + g.w - 10, g.ry + g.rh * i);
+        T(en, g.x + 14, yy, ef, ac, 'left', 'middle');
+        TS(jp, g.x + 20 + MW(en, ef), yy, fM(jp, g.w * 0.16, g.rh * 0.42), ac, 0.3, 'left', 'middle');
       });
-      const [hx, hy, hw, hh2] = P.hist;
-      SR(hx, hy, hw, hh2, ac, 2);
-      T('HISTOGRAM', hx + 10, hy + 16, FB(Math.min(16, hh2 * 0.14), 800), ac, 'left', 'middle');
-      TS('分布', hx + hw - 10, hy + 16, FM(Math.min(16, hh2 * 0.14)), ac, 0.4, 'right', 'middle');
+      FR(g.x + 10, g.y + g.h - g.fh - 6, g.w - 20, 1.5, A('a', 0.6));
+      T(sub, g.x + 14, g.fy, fC(sub, g.w - 28, g.fh * 0.62), A('a', 0.85), 'left', 'middle');
     }
-    // the status band's frame and plate
+    // bottom left: the histogram
     {
-      const [x, y, w, h] = Lo.foot,
-        lw = w * (Lo.port ? 0.2 : 0.14);
-      SR(x, y, w, h, ac, 3);
-      FR(x + 7, y + 7, lw, h - 14, ac);
-      T('STATUS', x + 7 + lw / 2, y + h * 0.36, fB('STATUS', lw * 0.8, h * 0.24, 900), '#000', 'center', 'middle');
-      TS('状況', x + 7 + lw / 2, y + h * 0.7, FM(Math.min(h * 0.26, lw * 0.35)), '#000', 0.6, 'center', 'middle');
+      const g = histGeo(Lo),
+        bw = g.gw / (NB + 1),
+        f = FB(13 * ps, 800),
+        ly = g.gy + g.gh + 8;
+      card(Lo.hist, 'HISTOGRAM', '分布', TB);
+      FR(g.gx, g.gy + g.gh, g.gw, 1.5, ac);
+      T('COLD 低', g.gx, ly, f, A('a', 0.85), 'left', 'top');
+      T('HOT 高', g.gx + NB * bw - 16 * ps, ly, f, A('a', 0.85), 'right', 'top');
+      T('OVR', g.gx + (NB + 0.5) * bw, ly, f, A('r'), 'center', 'top');
+    }
+    // bottom right: the band scale, laid flat
+    {
+      const [x, , w] = Lo.scale,
+        g = scaleGeo(Lo);
+      card(Lo.scale, 'TEMP SCALE', '温度目盛', TB);
+      T('OVR', g.ox + g.ow / 2, g.by - 17 * ps, FB(14 * ps, 900), A('r'), 'center', 'bottom');
+      T('°C', x + w - 18, g.ly, FB(18 * ps, 900), ac, 'right', 'middle');
     }
   }
 
@@ -666,128 +832,196 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
     [tDet, 'HEAT SOURCE DETECTED', '熱源探知', 'r'],
     [tDet + 1.2, 'TRACKING', '追尾中', 'a'],
   ];
-  if (over) PH.push([tAR, 'AUTO RANGE', 'レンジ切替', 'b'], [tAR + 0.9, 'TEMPERATURE RISING', '温度上昇', 'r'], [tOV, 'OVER RANGE', '測定限界突破', 'r']);
+  if (over)
+    PH.push(
+      [tAR, 'AUTO RANGE', 'レンジ切替', 'b'],
+      [tAR + 0.9, 'TEMPERATURE RISING', '温度上昇', 'r'],
+      [tOV, 'OVER RANGE', '測定限界突破', 'r']
+    );
   else PH.push([tLk, 'SOURCE LOCKED', '熱源捕捉', 'g']);
 
-  function status([x, y, w, h], lt, port) {
-    let i = PH.length - 1;
-    while (i > 0 && lt < PH[i][0]) i--;
-    const [t0, en, jp, k] = PH[i],
-      ovr = en === 'OVER RANGE',
-      // a phase comes in with one blank drawing; DETECTED flashes twice (4 anime frames a state, 3 Hz); OVER RANGE
-      // swaps red and black at 2.5 Hz (a large area)
-      blank = i > 0 && lt - t0 < 2 * AF,
-      hid = en === 'HEAT SOURCE DETECTED' && lt - t0 < 2 / 3 && !flip(lt - t0, 6),
-      inv = ovr && flip(lt - t0, 5),
-      lw = w * (port ? 0.2 : 0.14),
-      ex = x + lw + 30,
-      ew = w * 0.5;
-    if (inv) FR(x + lw + 12, y + 10, w - lw - 22, h - 20, A('r'));
-    if (!blank && !hid) {
-      const fs = fit(en, s => FB(s, 900), ew, h * 0.7, 0.84),
-        tw = MW(en, FB(fs, 900)) * 0.84,
-        jw = Math.min(x + w - 20 - ex - tw - 30, w * 0.24),
-        c = inv ? '#000' : A(k);
-      T(en, ex, y + h * 0.54, FB(fs, 900), c, 'left', 'middle', 0.84);
-      if (jw > 40) TS(jp, ex + tw + 30, y + h * 0.54, fM(jp, jw, h * 0.46), c, 1, 'left', 'middle');
-    }
-    T(pad(i + 1) + '/' + pad(PH.length), x + w - 16, y + h - 12, FB(Math.min(16, h * 0.17), 800), inv ? '#000' : A(k), 'right', 'alphabetic');
-  }
-
-  function scale([x, y, w, h], pal, hi, spot, ovOn) {
-    const sy0 = y + 66,
-      sy1 = y + h - 38,
-      ovh = 26,
-      bx = x + 10,
-      bw = 30,
-      by0 = sy0 + ovh + 8,
-      bh = (sy1 - by0) / NB;
-    // OVER swatch on top, then the bands, hottest at the top
-    FR(bx, sy0, bw, ovh, pal.ov[0]);
-    SR(bx, sy0, bw, ovh, A('a'), 1.5);
-    T('OVR', bx + bw + 6, sy0 + ovh / 2, FB(15, 800), A('r'), 'left', 'middle');
-    for (let b = 0; b < NB; b++) FR(bx, by0 + (NB - 1 - b) * bh, bw, bh + 0.5, pal.cols[b]);
-    SR(bx, by0, bw, NB * bh, A('a'), 1.5);
-    const f = FB(Math.min(16, bh * 1.2), 800);
-    for (let b = 0; b <= NB; b += 2) {
-      const yy = by0 + (NB - b) * bh,
-        v = Math.round(LO + ((hi - LO) * b) / NB);
-      FR(bx + bw, yy - 1, 6, 2, A('a'));
-      T(String(v), bx + bw + 9, yy, f, A('w'), 'left', 'middle');
-    }
-    // SPOT pointer: a triangle on the band edge; on the OVER swatch (flashing) once the reading is off the top
-    if (spot != null) {
-      const yy = spot >= hi ? sy0 + ovh / 2 : by0 + NB * bh * (1 - clamp((spot - LO) / (hi - LO), 0, 1)),
-        s = 9;
-      if (spot < hi || ovOn) {
-        X.fillStyle = A(spot >= hi ? 'r' : 'w');
-        X.beginPath();
-        X.moveTo(bx - 2, yy);
-        X.lineTo(bx - 2 - s * 1.4, yy - s);
-        X.lineTo(bx - 2 - s * 1.4, yy + s);
-        X.closePath();
-        X.fill();
+  const fitMemo = new Map(),
+    fitK = (s, ff, w, h, sx, tag) => {
+      const key = `${tag}|${s}|${Math.round(w)}|${Math.round(h)}|${E.id}|${fontKey()}`;
+      let v = fitMemo.get(key);
+      if (v == null) {
+        v = fit(s, ff, w, h, sx);
+        if (fitMemo.size > 200) fitMemo.clear();
+        fitMemo.set(key, v);
       }
+      return v;
+    };
+  /* the ticker: one cell a step. Passed steps keep their number and Japanese name in an outline; the step under way
+     is opened wide and lit (it comes in with one blank drawing; DETECTED flashes twice, 4 anime frames a state, 3 Hz;
+     OVER RANGE swaps red and black at 2.5 Hz); the steps to come are blank. */
+  function ticker(Lo, q) {
+    const g = tickGeo(Lo),
+      [cx, cy, cw, ch] = g.cells,
+      n = PH.length,
+      ps = Lo.ps;
+    let i = n - 1;
+    while (i > 0 && q < PH[i][0]) i--;
+    const [t0, en0] = PH[i],
+      gap = 8,
+      wc = (cw - gap * (n - 1)) * (Lo.port ? 0.44 : 0.46),
+      wo = (cw - gap * (n - 1) - wc) / (n - 1),
+      blank = i > 0 && q - t0 < 2 * AF,
+      hid = en0 === 'HEAT SOURCE DETECTED' && q - t0 < 2 / 3 && !flip(q - t0, 6),
+      inv = en0 === 'OVER RANGE' && flip(q - t0, 5),
+      nf = FB(Math.min(ch * 0.38, 20 * ps), 900),
+      my = cy + ch / 2;
+    let x = cx;
+    for (let j = 0; j < n; j++) {
+      const [, en, jp, k] = PH[j],
+        w = j === i ? wc : wo,
+        num = pad(j + 1);
+      if (j < i) {
+        SR(x + 1, cy + 1, w - 2, ch - 2, A('a', 0.65), 2);
+        TI(num, x + 8, my, nf, A('a', 0.65), 'left', 'middle');
+        const nw = MW(num, nf) + 16,
+          js = fitK(jp, z => FM(z), w - nw - 10, ch * 0.5, 1, 'tj');
+        if (js >= 10) TI(jp, x + nw, my, FM(js), A('a'), 'left', 'middle');
+      } else if (j === i) {
+        const on = !blank && !hid,
+          ink = inv ? A(k) : '#000';
+        if (on) FR(x, cy, w, ch, inv ? '#000' : A(k));
+        SR(x + 1.5, cy + 1.5, w - 3, ch - 3, A(k), 3);
+        if (on) {
+          // ▶, the number, the English and the Japanese
+          const z = ch * 0.22;
+          X.fillStyle = ink;
+          X.beginPath();
+          X.moveTo(x + 10, my - z);
+          X.lineTo(x + 10 + z * 1.3, my);
+          X.lineTo(x + 10, my + z);
+          X.closePath();
+          X.fill();
+          const nx = x + 18 + z * 1.3;
+          TI(num, nx, my, nf, ink, 'left', 'middle');
+          // both words as large as the cell allows, shrunk together to fit its width
+          const ex = nx + MW(num, nf) + 12,
+            room = x + w - 12 - ex,
+            key = `cur|${j}|${Math.round(room)}|${Math.round(ch)}|${E.id}|${fontKey()}`;
+          let fz = fitMemo.get(key);
+          if (!fz) {
+            const e0 = ch * 0.64,
+              j0 = ch * 0.56,
+              ew0 = MW(en, FB(e0, 900)) * 0.84,
+              jw0 = MW(jp, FM(j0)),
+              k2 = Math.min(1, room / (ew0 + 14 + jw0));
+            fz = [e0 * k2, j0 * k2, ew0 * k2];
+            fitMemo.set(key, fz);
+          }
+          TI(en, ex, my + 1, FB(fz[0], 900), ink, 'left', 'middle', 0.84);
+          TI(jp, ex + fz[2] + 14, my + 1, FM(fz[1]), ink, 'left', 'middle', 1, 0.8);
+        }
+      } else {
+        SR(x + 1, cy + 1, w - 2, ch - 2, A('a', 0.3), 1.5);
+        TI(num, x + 8, my, nf, A('a', 0.35), 'left', 'middle');
+      }
+      x += w + gap;
     }
+    TI(pad(i + 1) + '/' + pad(n), g.cnt[0], g.cnt[1] + 9 * ps, FB(26 * ps, 900), A(PH[i][3]), 'right', 'middle');
   }
 
-  function side(P, F, pal, hi, lt, s, spot, offTop) {
+  // the cards' changing parts
+  function readouts(Lo, F, hi, q, s, spot) {
     const mx = Math.max(F.mx, s.tp),
       vals = [
         [mx >= hi ? '---.-' : tfmt(mx), mx >= hi],
         [tfmt(F.mn), false],
         [spot == null ? '---.-' : spot >= hi ? '---.-' : tfmt(spot), spot != null && spot >= hi],
       ];
-    P.rd.forEach(([x, y, w, h], i) => {
+    rdRows(Lo).forEach((r, i) => {
       const [v, bad] = vals[i],
-        dh = Math.min(h * 0.46, w * 0.13),
+        g = rdCell(r, Lo.ps),
         col = bad ? A('r') : i === 2 ? A('b') : A('w');
-      if (bad && !flip(lt, 6)) return;
-      segNum(v, x + w - 12, y + h - dh - h * 0.14, dh, col);
+      if (bad && !flip(q, 6)) return;
+      segNum(v, g.vx, g.vy, g.dh, col);
     });
-    // settings rows
-    const [ix, iy, iw, ih] = P.info,
-      rh = ih / 5,
-      vf = Math.min(rh * 0.5, 20),
+  }
+  function camLive(Lo, F, pal, hi, q, s) {
+    const g = camGeo(Lo),
+      ps = Lo.ps,
+      chh = Math.min(g.kh * 0.72, (g.w - 120 * ps) / 4.7);
+    seven(clock(q), g.x + g.w - 14, g.y0 + (g.kh - chh) / 2, chh, A('w'), 'rgba(0,0,0,0)', 'right');
+    const vf = Math.min(g.rh * 0.56, 20 * ps),
       x = worldX(s.xn, F.asp),
       rows = [
         pal.en,
         `${LO} … ${hi}`,
         'ε ' + emis,
-        lt < tDet ? '---' : (3.4 - (s.y - HOR) * 6).toFixed(2) + ' km',
-        lt < tDet ? '---' : `${pad(((az0 + x * 30 + 360) % 360).toFixed(1), 5)} / ${(-(s.y - HOR) * 20).toFixed(1)}`,
+        q < tDet ? '---' : (3.4 - (s.y - HOR) * 6).toFixed(2) + ' km',
+        q < tDet ? '---' : `${pad(((az0 + x * 30 + 360) % 360).toFixed(1), 5)} / ${(-(s.y - HOR) * 20).toFixed(1)}`,
       ];
     rows.forEach((r, i) => {
-      const hot = (i === 0 && lt >= tPal && lt < tPal + 1) || (i === 1 && lt >= tAR && lt < tAR + 1);
-      T(r, ix + iw - 10, iy + rh * (i + 0.5), fB(r, iw * 0.46, vf, 800), hot && flip(lt, 12) ? A('r') : A('w'), 'right', 'middle');
+      const hot = (i === 0 && q >= tPal && q < tPal + 1) || (i === 1 && q >= tAR && q < tAR + 1);
+      T(
+        r,
+        g.x + g.w - 14,
+        g.ry + g.rh * (i + 0.5),
+        fB(r, g.w * 0.46, vf, 800),
+        hot && flip(q, 12) ? A('r') : A('w'),
+        'right',
+        'middle'
+      );
     });
-    // histogram: each band's share of the picture, coloured as the band
-    const [hx, hy, hw, hh2] = P.hist,
-      gx = hx + 10,
-      gy = hy + 32,
-      gw = hw - 20,
-      gh = hh2 - 42,
-      bw = gw / (NB + 1),
+  }
+  // histogram: each band's share of the picture, coloured as the band
+  function histLive(Lo, F, pal, offTop) {
+    const g = histGeo(Lo),
+      bw = g.gw / (NB + 1),
       tot = F.n || 1;
     for (let b = 0; b <= NB; b++) {
       const v = Math.sqrt(F.hist[b] / tot),
-        bh2 = Math.max(1, Math.min(1, v * 1.6) * gh);
-      FR(gx + b * bw + 1, gy + gh - bh2, bw - 2, bh2, b === NB ? (offTop ? pal.ov[0] : '#222') : pal.cols[b]);
+        bh = Math.max(1, Math.min(1, v * 1.6) * g.gh);
+      FR(g.gx + b * bw + 1, g.gy + g.gh - bh, bw - 2, bh, b === NB ? (offTop ? pal.ov[0] : '#222') : pal.cols[b]);
     }
-    FR(gx, gy + gh, gw, 1.5, A('a'));
+  }
+  // the band scale: the bands coldest at the left, the OVER swatch after them, values under, the SPOT pointer above
+  function scaleLive(Lo, pal, hi, spot, ovOn) {
+    const g = scaleGeo(Lo),
+      ps = Lo.ps,
+      ac = A('a');
+    for (let b = 0; b < NB; b++) FR(g.px + b * g.bw, g.by, g.bw + 0.5, g.bh, pal.cols[b]);
+    SR(g.px, g.by, NB * g.bw, g.bh, ac, 1.5);
+    FR(g.ox, g.by, g.ow, g.bh, pal.ov[0]);
+    SR(g.ox, g.by, g.ow, g.bh, ac, 1.5);
+    const f = FB(Math.min(15 * ps, g.bw * 0.9), 800);
+    for (let b = 0; b <= NB; b += 2) {
+      const xx = g.px + b * g.bw,
+        v = Math.round(LO + ((hi - LO) * b) / NB);
+      FR(xx - 1, g.by + g.bh, 2, 7 * ps, ac);
+      T(String(v), xx, g.by + g.bh + 9 * ps, f, A('w'), 'center', 'top');
+    }
+    const pf = FB(17 * ps, 900);
+    T(pal.en, g.px, g.ly, pf, ac, 'left', 'middle');
+    TS(pal.jp, g.px + MW(pal.en, pf) + 10, g.ly, FM(16 * ps), ac, 0.4, 'left', 'middle');
+    // SPOT pointer: a triangle over the band edge; on the OVER swatch (flashing) once the reading is off the top
+    if (spot != null && (spot < hi || ovOn)) {
+      const xx = spot >= hi ? g.ox + g.ow / 2 : g.px + NB * g.bw * clamp((spot - LO) / (hi - LO), 0, 1),
+        z = 9 * ps;
+      X.fillStyle = A(spot >= hi ? 'r' : 'w');
+      X.beginPath();
+      X.moveTo(xx, g.by - 2);
+      X.lineTo(xx - z, g.by - 2 - z * 1.4);
+      X.lineTo(xx + z, g.by - 2 - z * 1.4);
+      X.closePath();
+      X.fill();
+    }
   }
 
   /* ---------- the moving picture, drawn on twos into a layer of its own ---------- */
   /* Everything below changes only on the anime's twos (the source steps, the readouts, the boil, every flash), so
      a frame is drawn once per drawing into a full-size layer (the picture, the static layer over it, then the
-     overlays and readouts), and the display frames between are one copy of it. Drawn straight to the screen it
-     cost about half again as much a frame, most of it text. */
+     overlays, the cards' readouts and the ticker), and the display frames between are one copy of it. Drawn straight
+     to the screen it cost about half again as much a frame, most of it text. */
   let fr = null,
     frKey = '';
   function frameLayer(Lo, sl, q) {
     const c = X.canvas,
       m = X.getTransform(),
-      key = [c.width, c.height, W, H, E.id, m.a, m.e, m.f, q].join('|');
+      key = [c.width, c.height, W, H, E.id, m.a, m.e, m.f, q, fontKey()].join('|');
     if (fr && key === frKey) return fr;
     fr ||= document.createElement('canvas');
     if (fr.width !== c.width || fr.height !== c.height) {
@@ -795,8 +1029,11 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
       fr.height = c.height;
     }
     const g = fr.getContext('2d');
-    g.setTransform(m);
+    g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, fr.width, fr.height);
+    g.setTransform(m);
     const back = retarget(g, W, H);
     try {
       drawFrame(Lo, sl, q);
@@ -818,8 +1055,9 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
       tw = Math.round(q * 12),
       spot = found ? s.tp + (hash(tw * 1.37) - 0.5) * 0.4 : null,
       offTop = s.tp >= hi,
-      [fx, fy, fw, fh] = Lo.feed;
-    // the picture, under the static layer (which has a hole for it)
+      [fx, fy, fw, fh] = Lo.full,
+      lf = Lo.lf;
+    // the picture, full-bleed under everything
     composite(k);
     const pk = [k, tw & 3, pal.en, hi, offTop && ovOn].join('|');
     if (pk !== F.pk) {
@@ -836,21 +1074,25 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
     X.drawImage(sl, 0, 0);
     X.restore();
 
-    const S = Math.min(fw, fh),
-      wc = '#fff8ee',
-      lf = Math.max(12, S * 0.03);
-    // the camera overlay that moves: LIVE lamp, NUC, notices
+    // the camera's marks that move, kept off the cards and the ticker
+    X.save();
+    X.beginPath();
+    X.rect(fx, fy, fw, fh);
+    for (const r of [Lo.tick, Lo.rd, Lo.cam, Lo.hist, Lo.scale]) X.rect(r[0], r[1], r[2], r[3]);
+    X.clip('evenodd');
+    // the LIVE lamp, NUC, notices
     if (flip(q, 1)) {
+      const lw = MW('LIVE', FB(lf, 700)) + lf * 0.9;
       X.fillStyle = A('r');
       X.beginPath();
-      X.arc(fx + fw - S * 0.05 - lf * 4.3, fy + S * 0.05 + lf * 0.72, lf * 0.36, 0, Math.PI * 2);
+      X.arc(Lo.live[0] - lw - lf * 0.8, Lo.live[1] + lf * 0.72, lf * 0.36, 0, Math.PI * 2);
       X.fill();
     }
-    if (q >= tNuc && q < tNuc + 0.7) lbox('NUC', fx + fw / 2, fy + fh * 0.62, lf * 1.4, wc, shut, 'center');
+    if (q >= tNuc && q < tNuc + 0.7) lbox('NUC', fw / 2, fh * 0.62, lf * 1.4, WC, shut, 'center');
     if (q >= tPal && q < tPal + 1.6 && (q > tPal + 0.5 || flip(q - tPal, 12)))
-      lbox('PALETTE ▶ ' + pal.en, fx + fw - S * 0.05, fy + S * 0.05 + lf * 2, lf, 'b', false, 'right');
+      lbox('PALETTE ▶ ' + pal.en, Lo.note[0], Lo.note[1], lf, 'b', false, 'right');
     if (q >= tAR && q < tAR + 1.8 && (q > tAR + 0.5 || flip(q - tAR, 12)))
-      lbox(`AUTO RANGE ▶ ${LO}…${HI1}°C`, fx + fw - S * 0.05, fy + S * 0.05 + lf * 2, lf, 'b', false, 'right');
+      lbox(`AUTO RANGE ▶ ${LO}…${HI1}°C`, Lo.note[0], Lo.note[1], lf, 'b', false, 'right');
 
     // the tracking box: follows the source one drawing (two anime frames) late
     if (found && !shut) {
@@ -862,11 +1104,7 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
         lk = !over && q >= tLk ? Math.min(3, Math.floor((q - tLk) * 12 + 1e-6) + 1) : 0,
         hs = b.r * fh * (1.9 - lk * 0.22),
         intro = q - tDet < 0.4 && !flip(q - tDet, 12),
-        bc = lk ? A('r') : offTop ? A('r') : wc;
-      X.save();
-      X.beginPath();
-      X.rect(fx, fy, fw, fh);
-      X.clip();
+        bc = lk ? A('r') : offTop ? A('r') : WC;
       if (!intro) {
         brackets(bx - hs, by - hs, hs * 2, hs * 2, hs * 0.35, bc, lk === 3 ? 4 : 2.5);
         if (lk === 3) SR(bx - hs, by - hs, hs * 2, hs * 2, A('r'), 1.5);
@@ -874,20 +1112,20 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
         X.lineWidth = 1.5;
         L(bx - hs * 0.2, by, bx + hs * 0.2, by);
         L(bx, by - hs * 0.2, bx, by + hs * 0.2);
-        const tf = Math.max(11, S * 0.026),
+        const tf = lf * 0.86,
           tag = lk === 3 ? 'LOCK' : 'TGT-01';
-        lbox(tag, bx - hs, by - hs - tf * 1.6, tf, lk === 3 ? 'r' : wc, lk === 3, 'left');
+        lbox(tag, bx - hs, by - hs - tf * 1.6, tf, lk === 3 ? 'r' : WC, lk === 3, 'left');
         if (spot != null) {
           const tv = offTop ? 'OVER' : spot.toFixed(1) + '°C';
-          if (!offTop || ovOn) lbox(tv, bx - hs, by + hs + 4, tf, offTop ? 'r' : wc, offTop, 'left');
+          if (!offTop || ovOn) lbox(tv, bx - hs, by + hs + 4, tf, offTop ? 'r' : WC, offTop, 'left');
         }
       }
       // markers on the azimuth and elevation rulers
       X.fillStyle = A('b');
-      const ay = fy + S * 0.075 + 4,
-        ex2 = fx + S * 0.11 - 4,
-        m = S * 0.016,
-        [a0, a1] = azSpan(fx, fw, S);
+      const [a0, a1, ay0] = Lo.az,
+        [ex0, ey0, el] = Lo.el,
+        ay = ay0 + 4,
+        m = 10 * Lo.ps;
       if (bx > a0 && bx < a1) {
         X.beginPath();
         X.moveTo(bx, ay);
@@ -896,16 +1134,15 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
         X.closePath();
         X.fill();
       }
-      if (by > fy + fh * 0.24 && by < fy + fh * 0.76) {
+      if (by > ey0 && by < ey0 + el) {
         X.beginPath();
-        X.moveTo(ex2 + 6 + m * 1.5, by);
-        X.lineTo(ex2 + 6 + m * 3, by - m);
-        X.lineTo(ex2 + 6 + m * 3, by + m);
+        X.moveTo(ex0 + 14, by);
+        X.lineTo(ex0 + 14 + m * 1.5, by - m);
+        X.lineTo(ex0 + 14 + m * 1.5, by + m);
         X.closePath();
         X.fill();
       }
-      X.restore();
-      // the callout, at the corner away from the source, with a leader line to the box
+      // the callout, on the side away from the source, with a leader line to the box
       if (q >= tDet + 0.5 && !(q >= tOV)) {
         const lines =
             lk === 3
@@ -917,45 +1154,52 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
                   ['未確認熱源', 1],
                   ['UNIDENTIFIED HEAT SOURCE', 0.62],
                 ],
-          cf = Math.max(12, S * 0.036),
+          cf = lf * 1.2,
           left = bx > fx + fw / 2,
-          cx = left ? fx + S * 0.2 : fx + fw - S * 0.06,
-          cy = fy + fh * (Lo.port ? 0.16 : 0.2),
+          cx = left ? Lo.call[0] : Lo.call[1],
+          cy = Lo.call[2],
           [cw, ch] = mbox(lines, cx, cy, cf, lk === 3 ? 'r' : 'a', left ? 'left' : 'right');
         X.strokeStyle = lk === 3 ? A('r') : A('a');
         X.lineWidth = 2;
         L(left ? cx + cw : cx - cw, cy + ch, bx + (left ? -hs : hs), by - hs);
       }
     }
-    // OVER RANGE: a plate across the sky, swapping red and black at 2.5 Hz (a large area)
-    if (over && q >= tOV) {
-      const pw = Math.min(fw * 0.7, S * 1.2),
-        ph = Math.min(fh * 0.16, pw * 0.2),
-        px = fx + fw / 2 - pw / 2,
-        py = fy + fh * 0.3 - ph / 2,
-        inv = flip(q - tOV, 5),
-        c = inv ? '#000' : A('r');
-      FR(px, py, pw, ph, inv ? A('r') : 'rgba(0,0,0,.75)');
-      SR(px + 3, py + 3, pw - 6, ph - 6, inv ? '#000' : A('r'), 4);
-      const en = 'OVER RANGE',
-        jp = '測定限界突破',
-        ef = fit(en, z => FB(z, 900), pw * 0.56, ph * 0.72, 0.84);
-      T(en, px + pw * 0.05, py + ph / 2, FB(ef, 900), c, 'left', 'middle', 0.84);
-      TS(jp, px + pw * 0.95, py + ph / 2, fM(jp, pw * 0.34, ph * 0.42), c, 1, 'right', 'middle');
-      stripes(px + 8, py + ph - 14, pw - 16, 7, c, 7, tw * 4);
-    }
+    X.restore();
 
-    scale(Lo.scale, pal, hi, spot, ovOn);
-    side(sideParts(Lo.side), F, pal, hi, q, s, spot, offTop);
-    // the header clock
-    {
-      const [x, y, w, h] = Lo.head,
-        bx = x + w * 0.79,
-        bw = w * 0.21,
-        ch = Math.min(h * 0.38, (bw - 28) / 5.2);
-      seven(clock(q), bx + bw / 2, y + h * 0.5, ch, A('w'), 'rgba(0,0,0,0)', 'center');
+    // the cards' readouts and the ticker
+    readouts(Lo, F, hi, q, s, spot);
+    camLive(Lo, F, pal, hi, q, s);
+    histLive(Lo, F, pal, offTop);
+    scaleLive(Lo, pal, hi, spot, ovOn);
+    ticker(Lo, q);
+
+    // OVER RANGE: a plate cutting in across the sky, swapping red and black at 2.5 Hz (a large area)
+    if (over && q >= tOV) {
+      const port = Lo.port,
+        pw = port ? fw - 60 : Math.min(fw * 0.64, 1180),
+        ph = port ? 196 : 158,
+        px = fw / 2 - pw / 2,
+        py = Lo.plate - ph / 2,
+        inv = flip(q - tOV, 5),
+        c = inv ? '#000' : A('r'),
+        en = 'OVER RANGE',
+        jp = '測定限界突破';
+      FR(px + 9, py + 9, pw, ph, 'rgba(0,0,0,.6)');
+      FR(px, py, pw, ph, inv ? A('r') : 'rgba(0,0,0,.86)');
+      SR(px + 4, py + 4, pw - 8, ph - 8, c, 5);
+      if (!port) {
+        const es = fitK(en, z => FB(z, 900), pw * 0.56, ph * 0.66, 0.84, 'ov'),
+          js = fitK(jp, z => FM(z), pw * 0.33, ph * 0.4, 1, 'ovj');
+        TI(en, px + pw * 0.05, py + ph * 0.47, FB(es, 900), c, 'left', 'middle', 0.84);
+        TI(jp, px + pw * 0.95, py + ph * 0.47, FM(js), c, 'right', 'middle', 1, 1);
+      } else {
+        const es = fitK(en, z => FB(z, 900), pw * 0.86, ph * 0.44, 0.84, 'ov2'),
+          js = fitK(jp, z => FM(z), pw * 0.66, ph * 0.26, 1, 'ovj2');
+        TI(en, fw / 2, py + ph * 0.36, FB(es, 900), c, 'center', 'middle', 0.84);
+        TI(jp, fw / 2, py + ph * 0.72, FM(js), c, 'center', 'middle', 1, 1);
+      }
+      stripes(px + 10, py + ph - 20, pw - 20, 8, c, 8, tw * 4);
     }
-    status(Lo.foot, q, Lo.port);
   }
   const clock = t => `${pad(hh)}:${pad((mm + Math.floor((t + 7) / 60)) % 60)}:${pad(Math.floor(t + 7) % 60)}`;
 
@@ -976,10 +1220,9 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
       } else once('lk', lt >= tLk, () => sfx('lock'));
       if (found && !(lt >= tLk)) once('s' + k, k % 2 === 0, () => chatS('tick', false));
 
-      const [dw, dh, port] = space(),
-        Lo = layout(dw, dh, port),
-        [fx, fy, fw, fh] = Lo.feed;
-      field(fw, fh); // (sized from the design transform, so before any layer is drawn)
+      const [FW, FH, port] = space(),
+        Lo = layout(FW, FH, port);
+      field(FW, FH); // (sized from the design transform, so before any layer is drawn)
       const sl = staticLayer(Lo),
         fl = frameLayer(Lo, sl, quant(lt, 12));
       X.save();
@@ -987,9 +1230,15 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
       X.drawImage(fl, 0, 0);
       X.restore();
       // the time code counts every anime frame
-      const S = Math.min(fw, fh),
-        lf = Math.max(12, S * 0.03);
-      T(`${clock(lt)}:${pad(Math.floor(lt * 24) % 24)}`, fx + S * 0.05, fy + S * 0.05 + lf * 0.72, FB(lf * 1.15, 800), '#fff8ee', 'left', 'middle');
+      T(
+        `${clock(lt)}:${pad(Math.floor(lt * 24) % 24)}`,
+        Lo.tc[0],
+        Lo.tc[1],
+        FB(Lo.lf * 1.15, 800),
+        WC,
+        'left',
+        'middle'
+      );
       X.restore();
     },
   });

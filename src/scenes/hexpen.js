@@ -17,8 +17,11 @@ EV('hexpen', { tv: 2, eoe: 1.6, rb: 1.4 }, 'battle', () => {
     dur = 11,
     penOnly = chance(0.35);
 
+  // cells are sized from SH: H in landscape; on a portrait screen a picture no taller than 4:3 upright, so a phone
+  // still shows a wall of cells rather than a few giant ones
+  const SH = Math.min(H, W * 1.33);
   // hex wall: pointy-topped cells, ≈15 across a 4:3 picture (v2-S14)
-  const r = H * 0.052,
+  const r = SH * 0.052,
     dx = r * S3,
     dy = r * 1.5,
     hx = [],
@@ -31,9 +34,9 @@ EV('hexpen', { tv: 2, eoe: 1.6, rb: 1.4 }, 'battle', () => {
   // two riveted zig-zag seams in the right third, along column boundaries
   const seams = [0.72, 0.87].map(f => Math.round((W * f) / dx) * dx);
   // PENETRATING: tall cells ≈2.3 % × 13 % of a 4:3 frame, separator every 8 columns (v2-S16, v4-S41)
-  const cw = H * 0.031,
-    ch = H * 0.132,
-    sep = H * 0.036,
+  const cw = SH * 0.031,
+    ch = SH * 0.132,
+    sep = SH * 0.036,
     px = [],
     py = [],
     pw = [];
@@ -160,31 +163,21 @@ EV('hexpen', { tv: 2, eoe: 1.6, rb: 1.4 }, 'battle', () => {
       }
     }
     if (!lab) return;
-    // both labels cut by the frame edges, outline and text only
-    const fs = H * 0.062;
-    obox(
-      [
+    // both labels cut by the frame edges, outline and text only. Portrait: only the boxes run off the edges, the
+    // words stay whole, at the largest size whose box fits the width
+    const L1 = [
         ['PENETRATION', 1.2],
         ['BY FOREIGN A.T.FIELD', 0.95],
       ],
-      -fs * 0.95,
-      H * 0.06,
-      fs,
-      LAB,
-      'left'
-    );
-    obox(
-      [
+      L2 = [
         ['EVA-00', 1.05],
         ['A.T.FIELD IN OPERATION', 0.9],
         ['FIELD STRENGTH AT ABSOLUTE LEVEL', 0.5],
       ],
-      W + fs * 0.6,
-      H * 0.975 - fs * 3.55,
-      fs,
-      LAB,
-      'right'
-    );
+      por = W < H,
+      fs = por ? Math.min(SH * 0.062, (W * 0.97) / (Math.max(oboxW(L1), oboxW(L2)) - 0.3)) : H * 0.062;
+    obox(L1, -fs * (por ? 0.3 : 0.95), H * 0.06, fs, LAB, 'left');
+    obox(L2, W + fs * (por ? 0.3 : 0.6), H * 0.975 - fs * 3.55, fs, LAB, 'right');
   }
 
   function drawPen(sh, k, si) {
@@ -205,14 +198,22 @@ EV('hexpen', { tv: 2, eoe: 1.6, rb: 1.4 }, 'battle', () => {
     X.fillStyle = g;
     X.fill();
     if (k >= sh.hold && gone && gone < m.length && k % 3 === 0) chatS('blip', 420 + (gone / m.length) * 160);
-    // the right-hand stack of EVA-00 body-part boxes stays after the cells have gone
-    const bw = Math.min(H * 0.42, W * 0.36),
-      bh = H * 0.115,
-      bx = W - bw - H * 0.04,
+    // the right-hand stack of EVA-00 body-part boxes stays after the cells have gone. Portrait: a wider stack spread
+    // down the whole height (boxes 005–008 whole, 004 above the top edge), evenly unless PENETRATING, fitted to the
+    // width, needs a taller middle gap (gm); the other gaps (go) keep room for a LAYER pair at least
+    const por = W < H,
+      bw = por ? Math.min(W * 0.62, H * 0.42) : Math.min(H * 0.42, W * 0.36),
+      bh = por ? bw * 0.274 : H * 0.115,
+      bx = por ? W * 0.96 - bw : W - bw - H * 0.04,
       fs = bh * 0.3,
+      pfw = por ? Math.min(H * 0.2, (W * 0.92) / ((MW('PENETRATING', FC(100, 700)) * 0.82) / 100 + 0.5)) : 0,
+      room = H * 0.92 - bh * 4,
+      go = Math.max(bh * 0.9, Math.min(room / 3, (room - (pfw * 1.6) / 0.86) / 2)),
+      gm = room - go * 2,
+      boxY = i => (por ? H * 0.04 + (i - 1) * (bh + go) + (i > 2 ? gm - go : 0) : H * (-0.09 + 0.26 * i)),
       parts = ['CHEST', 'TORSO', 'ABDOMEN', 'PELVIS', 'THIGH'];
     for (let i = 0; i < 5; i++) {
-      const y = H * (-0.09 + 0.26 * i);
+      const y = boxY(i);
       FR(bx, y, bw, bh, 'rgba(20,3,0,.9)');
       X.strokeStyle = '#f08a30';
       X.lineWidth = Math.max(1.5, bh * 0.035);
@@ -226,19 +227,28 @@ EV('hexpen', { tv: 2, eoe: 1.6, rb: 1.4 }, 'battle', () => {
     // flash frame: LAYER pairs between the boxes, and the huge PENETRATING, both translucent over the cells
     X.globalAlpha = 0.85;
     for (let i = 0; i < 4; i++) {
-      const y = H * (0.065 + 0.26 * i),
+      if (por && i === 2) continue; // PENETRATING's gap
+      const y = por ? boxY(i) + bh + (go - bh * 0.42) / 2 : H * (0.065 + 0.26 * i),
         n = [1, 2, 4, 3][i];
       sbox('LAYER ' + n + ' : REAR', bx, y, bw * 0.48, bh * 0.42);
       sbox('LAYER ' + n + ' : FRONT', bx + bw * 0.52, y, bw * 0.48, bh * 0.42);
     }
-    // as large as the space left of the label stack allows
-    const p0 = H * 0.2,
-      w0 = MW('PENETRATING', FC(p0, 700)) * 0.82 + p0 * 0.5,
-      pf = p0 * Math.min(1, (bx - H * 0.1) / w0),
-      f = FC(pf, 700),
-      tw = MW('PENETRATING', f) * 0.82,
-      bx2 = Math.max(H * 0.04, bx - tw - pf * 0.5 - H * 0.06),
-      by = H * 0.5 - pf * 0.8;
+    // as large as the space left of the label stack allows (portrait: the width, and the stack's middle gap)
+    let pf, f, tw, bx2;
+    if (por) {
+      pf = Math.min(pfw, gm * 0.56);
+      f = FC(pf, 700);
+      tw = MW('PENETRATING', f) * 0.82;
+      bx2 = (W - tw - pf * 0.5) / 2;
+    } else {
+      const p0 = H * 0.2,
+        w0 = MW('PENETRATING', FC(p0, 700)) * 0.82 + p0 * 0.5;
+      pf = p0 * Math.min(1, (bx - H * 0.1) / w0);
+      f = FC(pf, 700);
+      tw = MW('PENETRATING', f) * 0.82;
+      bx2 = Math.max(H * 0.04, bx - tw - pf * 0.5 - H * 0.06);
+    }
+    const by = H * 0.5 - pf * 0.8;
     X.globalAlpha = sh.lab === 'v4' ? 1 : 0.7;
     if (sh.lab === 'v4') FR(bx2, by, tw + pf * 0.5, pf * 1.6, '#000');
     X.strokeStyle = '#fa9030';
@@ -268,6 +278,8 @@ function rrect(x, y, w, h, c) {
   X.arcTo(x, y, x + w, y, c);
   X.closePath();
 }
+// obox's width in units of fs
+const oboxW = lines => Math.max(...lines.map(s => MW(s[0], FB(100 * s[1], 800)) * 0.78)) / 100 + 1.1;
 // outlined label box with no fill (v2-S14), anchored at its left or right edge so the frame can crop it
 function obox(lines, x, y, fs, col, al) {
   const fo = lines.map(s => FB(fs * s[1], 800)),

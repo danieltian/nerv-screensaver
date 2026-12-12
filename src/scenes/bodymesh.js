@@ -468,18 +468,65 @@ EV('bodymesh', { tv: 1.6, eoe: 1.4, rb: 1.2 }, 'plan', () => {
     c.height = h;
     return c;
   };
-  // render one framing: frame unit → canvas px is (x - cx)·z + w/2, (y - cy)·z + h/2
+  /* render one framing: frame unit → canvas px is (x - cx)·z + w/2, (y - cy)·z + h/2.
+     Portrait (W < H): fitting the 1.78 × 1 frame's height to a tall screen zoomed right into the body (the wide
+     view showed a hip and a forearm). There the whole picture, bands included, turns about the canvas centre by
+     ang (chosen in build: from laying the wide frame's rising diagonal along the screen's, up to 12° steeper,
+     whichever shows the whole figure largest), and z sizes the close-ups as landscape's for the screen's diagonal;
+     the wide view (cx null) centres the whole figure and fits it to the screen. The cross grid stays upright. */
+  let port = W < H,
+    angP = 0;
+  // the size of the canvases the framings are painted on
+  const dims = () => {
+    const k = Math.min(1, 1600 / Math.max(1, W));
+    return [Math.max(2, Math.round(W * k)), Math.max(2, Math.round(H * k))];
+  };
+  // the figure's box on a canvas turned by ang: its centre in frame units, its width and height in frame units
+  const fitBox = ang => {
+    const c = Math.cos(ang),
+      s = Math.sin(ang);
+    let u0 = Infinity,
+      u1 = -Infinity,
+      v0 = Infinity,
+      v1 = -Infinity;
+    for (const it of items)
+      if (it.poly)
+        for (const [x, y] of it.poly) {
+          const u = x * c - y * s,
+            v = x * s + y * c;
+          u0 = Math.min(u0, u);
+          u1 = Math.max(u1, u);
+          v0 = Math.min(v0, v);
+          v1 = Math.max(v1, v);
+        }
+    const uc = (u0 + u1) / 2,
+      vc = (v0 + v1) / 2;
+    return { cx: uc * c + vc * s, cy: -uc * s + vc * c, du: u1 - u0, dv: v1 - v0 };
+  };
   const frame = (cx, cy, zoom) => {
-    const k = Math.min(1, 1600 / Math.max(1, W)),
-      w = Math.max(2, Math.round(W * k)),
-      h = Math.max(2, Math.round(H * k)),
+    const [w, h] = dims(),
       c = mk(w, h),
       S = mk(w, h), // shade: grey levels, painted back to front
       M = mk(w, h), // lines, painted back to front (each quad first erases what it covers)
       o = c.getContext('2d'),
       s = S.getContext('2d'),
       m = M.getContext('2d'),
-      z = Math.max(w / 1.78, h) * zoom,
+      ang = port ? angP : 0,
+      base = port ? Math.hypot(w, h) / Math.hypot(1.78, 1) : Math.max(w / 1.78, h),
+      fb = cx === null ? fitBox(ang) : null;
+    if (fb) {
+      ({ cx, cy } = fb);
+      zoom = Math.min((w * 0.94) / fb.du, (h * 0.94) / fb.dv) / base;
+    }
+    const z = base * zoom,
+      // half the extent, in the unturned picture, of what the turned canvas shows
+      ex = port ? (w / 2) * Math.abs(Math.cos(ang)) + (h / 2) * Math.abs(Math.sin(ang)) : w / 2,
+      ey = port ? (w / 2) * Math.abs(Math.sin(ang)) + (h / 2) * Math.abs(Math.cos(ang)) : h / 2,
+      turn = g => {
+        g.translate(w / 2, h / 2);
+        g.rotate(ang);
+        g.translate(-w / 2, -h / 2);
+      },
       px = x => (x - cx) * z + w / 2,
       py = y => (y - cy) * z + h / 2,
       // line weights grow more slowly than the picture in the close-ups
@@ -487,9 +534,9 @@ EV('bodymesh', { tv: 1.6, eoe: 1.4, rb: 1.2 }, 'plan', () => {
       ow = Math.max(1.3, (z / zoom) * 0.0042 * (0.5 + zoom / 2)),
       bands = (() => {
         // frame x where the band phase is 0, left of the canvas, then whole periods across it
-        const b0 = (Math.floor((-w / 2 / z + cx) / per + ph) - ph) * per,
+        const b0 = (Math.floor(((port ? -ex : -w / 2) / z + cx) / per + ph) - ph) * per,
           x0 = (b0 - cx) * z + w / 2,
-          np = Math.ceil((w - x0) / (per * z)) + 1,
+          np = Math.ceil(((port ? w / 2 + ex : w) - x0) / (per * z)) + 1,
           g = o.createLinearGradient(x0, 0, x0 + np * per * z, 0);
         for (let k = 0; k < np; k++)
           BANDS.forEach((c, i) => g.addColorStop(Math.min(1, (k + i / (BANDS.length - 1)) / np), c));
@@ -498,10 +545,22 @@ EV('bodymesh', { tv: 1.6, eoe: 1.4, rb: 1.2 }, 'plan', () => {
     m.strokeStyle = '#ff4630';
     m.fillStyle = '#000';
     m.lineCap = m.lineJoin = 'round';
+    if (port) {
+      turn(s);
+      turn(m);
+    }
     const pad = 8 / z;
     for (const it of items) {
       const [x0, y0, x1, y1] = it.b;
-      if (px(x1 + pad) < 0 || px(x0 - pad) > w || py(y1 + pad) < 0 || py(y0 - pad) > h) continue;
+      if (port) {
+        if (
+          px(x1 + pad) < w / 2 - ex ||
+          px(x0 - pad) > w / 2 + ex ||
+          py(y1 + pad) < h / 2 - ey ||
+          py(y0 - pad) > h / 2 + ey
+        )
+          continue;
+      } else if (px(x1 + pad) < 0 || px(x0 - pad) > w || py(y1 + pad) < 0 || py(y0 - pad) > h) continue;
       if (it.line) {
         m.lineWidth = ow;
         m.beginPath();
@@ -546,7 +605,12 @@ EV('bodymesh', { tv: 1.6, eoe: 1.4, rb: 1.2 }, 'plan', () => {
     o.filter = 'none';
     o.globalCompositeOperation = 'multiply';
     o.fillStyle = bands;
-    o.fillRect(0, 0, w, h);
+    if (port) {
+      o.save();
+      turn(o);
+      o.fillRect(w / 2 - ex, h / 2 - ey, ex * 2, ey * 2);
+      o.restore();
+    } else o.fillRect(0, 0, w, h);
     o.globalCompositeOperation = 'destination-in';
     o.drawImage(S, 0, 0);
     o.globalCompositeOperation = 'destination-over';
@@ -558,6 +622,7 @@ EV('bodymesh', { tv: 1.6, eoe: 1.4, rb: 1.2 }, 'plan', () => {
     o.drawImage(M, 0, 0);
     o.globalAlpha = 1;
     // node markers: small pale rings
+    if (port) turn(o);
     o.strokeStyle = '#f4f0b4';
     o.fillStyle = '#f4f0b4';
     o.lineWidth = Math.max(1, (z / zoom) * 0.0022 * (0.5 + zoom / 2));
@@ -574,14 +639,36 @@ EV('bodymesh', { tv: 1.6, eoe: 1.4, rb: 1.2 }, 'plan', () => {
     });
     return c;
   };
-  const wide = frame(0.89, 0.5, 1),
-    shots = [frame(rr(1.05, 1.25), rr(0.3, 0.4), rr(2, 2.3)), wide, frame(rr(0.55, 0.8), rr(0.6, 0.72), 2.1), wide],
+  // the close-ups' centres and zooms, chosen once; the framings are painted again if the screen turns
+  const c1 = [rr(1.05, 1.25), rr(0.3, 0.4), rr(2, 2.3)],
+    c2 = [rr(0.55, 0.8), rr(0.6, 0.72), 2.1],
     HOLD = 2.4,
     WIPE = 22 / 60;
+  let shots;
+  const build = () => {
+    port = W < H;
+    if (port) {
+      const [w, h] = dims(),
+        a0 = Math.atan2(1, 1.78) - Math.atan2(h, w);
+      let best = -1;
+      for (let d = 0; d <= 12; d += 2) {
+        const b = fitBox(a0 - d * deg),
+          q = Math.min(w / b.du, h / b.dv);
+        if (q > best) {
+          best = q;
+          angP = a0 - d * deg;
+        }
+      }
+    }
+    const wide = frame(port ? null : 0.89, 0.5, 1);
+    shots = [frame(...c1), wide, frame(...c2), wide];
+  };
+  build();
   return {
     dur: 11,
     draw(lt) {
       once('c', true, () => sfx('chatter'));
+      if (W < H !== port) build();
       const i = Math.floor(lt / (HOLD + WIPE)),
         t = lt - i * (HOLD + WIPE),
         cur = shots[i % shots.length],
@@ -595,14 +682,14 @@ EV('bodymesh', { tv: 1.6, eoe: 1.4, rb: 1.2 }, 'plan', () => {
           sx = (e / W) * cur.width;
         if (e < W) X.drawImage(nxt, sx, 0, nxt.width - sx, nxt.height, e, 0, W - e, H);
       }
-      // the fixed cross grid: 6 columns × 4 rows
+      // the fixed cross grid: 6 columns × 4 rows (portrait: transposed, 4 × 6)
       X.strokeStyle = '#80ff80';
       X.lineWidth = Math.max(1.5, W * 0.002);
       const cs = Math.min(W, H) * 0.028;
       for (let c = 0; c < 6; c++)
         for (let r = 0; r < 4; r++) {
-          const x = W * (0.078 + c * 0.178),
-            y = H * (0.18 + r * 0.237);
+          const x = port ? W * (0.18 + r * 0.237) : W * (0.078 + c * 0.178),
+            y = port ? H * (0.078 + c * 0.178) : H * (0.18 + r * 0.237);
           L(x - cs, y, x + cs, y);
           L(x, y - cs, x, y + cs);
         }

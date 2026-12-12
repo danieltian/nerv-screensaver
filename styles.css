@@ -301,8 +301,51 @@ body.nogear #gear {
   justify-content: center;
   gap: 10px;
   padding: 12px 0;
-  background: repeating-linear-gradient(-45deg, var(--c) 0 10px, #000 10px 20px);
+  position: relative;
+  background: #000;
   border-right: 3px solid var(--c);
+}
+/* the stripes, on a layer of their own so they can fade without the labels: they glide like a marquee (owner's
+   requests) in the labels' reading direction, up the column (OPTIONS reads upwards; across the top on a narrow
+   screen, left to right), and fade all the way out and back over 4 s. They are a 28 px square tile that repeats
+   without a seam (two stripes across its diagonal), moved by exactly one tile per loop: a gradient the size of the
+   column showed a seam where its copies met once it moved */
+#hud .hcol::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(-45deg, var(--c) 25%, #000 25% 50%, var(--c) 50% 75%, #000 75%) 0 0 / 28px 28px;
+  animation:
+    hcolUp 2s linear infinite,
+    hcolFade 4s ease-in-out infinite;
+}
+#hud .hcol > * {
+  position: relative;
+}
+@keyframes hcolUp {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 0 -28px;
+  }
+}
+@keyframes hcolRight {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 28px 0;
+  }
+}
+@keyframes hcolFade {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
 }
 #hud .hcol b {
   writing-mode: vertical-rl;
@@ -736,6 +779,47 @@ body.nogear #gear {
 #toast.on {
   opacity: 1;
 }
+/* the scene's name, bottom centre, when the arrow keys change the scene (2026-12-11): a number plate and the name,
+   cut on and off */
+#sceneToast {
+  position: fixed;
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  border: 2px solid var(--c);
+  background: rgba(0, 0, 0, 0.9);
+  color: var(--c);
+  font:
+    700 20px 'Archivo Narrow',
+    sans-serif;
+  letter-spacing: 0.1em;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 6;
+  max-width: calc(100vw - 32px);
+}
+#sceneToast .no {
+  background: var(--c);
+  color: #000;
+  padding: 6px 10px;
+  font:
+    18px 'Share Tech Mono',
+    monospace;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+}
+#sceneToast .nm {
+  padding: 6px 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#sceneToast.on {
+  opacity: 1;
+}
 /* the launch screen: drawn on the canvas by src/ui/standby.js (the owner's pick, "console"); #boot is a clear
    full-screen layer holding its two controls, transparent buttons laid over their drawn plates, and visually
    hidden text for screen readers */
@@ -772,7 +856,134 @@ body.nogear #gear {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* a narrow screen (a phone held upright): the options panel fills the width, its 設定 OPTIONS stripe runs across the
+   top instead of down the side, each row's section block becomes a header above its controls, the scene picker
+   takes the whole row, and the cycle slider names only its current stop (nine labels don't fit). The options tab
+   and the frame counter stay visible at the right edge. */
+@media (max-width: 640px) {
+  #hud {
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    right: calc(44px + env(safe-area-inset-right, 0px));
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-height: calc(100dvh - 16px);
+    grid-template-columns: minmax(0, 1fr);
+    border-width: 2px;
+  }
+  #hud .hcol {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border-right: 0;
+    border-bottom: 2px solid var(--c);
+  }
+  #hud .hcol::before {
+    animation-name: hcolRight, hcolFade;
+  }
+  #hud .hcol b,
+  #hud .hcol i {
+    writing-mode: horizontal-tb;
+    transform: none;
+  }
+  #hud .hcol b {
+    padding: 4px 8px;
+    font-size: 20px;
+  }
+  #hud .hcol i {
+    padding: 6px 7px;
+  }
+  #hud .hw {
+    padding: 8px 10px 10px;
+  }
+  #hud .hd {
+    gap: 8px;
+    font-size: 14px;
+  }
+  #hud .row .sec {
+    flex: 1 1 100%;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    width: auto;
+    padding: 4px 8px;
+  }
+  #hud .row .sec b {
+    writing-mode: horizontal-tb;
+    font-size: 15px;
+  }
+  #hud .row .sec i {
+    font-size: 9px;
+  }
+  #hud button,
+  #hud label.sel {
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  #hud .scn {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  #hud .scn #scBtn {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #hud .scn #scName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #hud .cyc {
+    width: 100%;
+    padding: 6px 7px 0;
+  }
+  #hud .cyc .tk button {
+    font-size: 0;
+  }
+  #hud .cyc .tk button.on {
+    font-size: 11px;
+  }
+  /* the end stops' labels sit inside the track's ends, their ticks still over the stop */
+  #hud .cyc .tk button.on:first-child {
+    transform: none;
+    left: 0;
+  }
+  #hud .cyc .tk button.on:first-child::before {
+    left: 7px;
+  }
+  #hud .cyc .tk button.on:last-child {
+    transform: translateX(-100%);
+    left: 100%;
+  }
+  #hud .cyc .tk button.on:last-child::before {
+    left: auto;
+    right: 6px;
+  }
+  #hud label.sel {
+    flex: 1 1 auto;
+  }
+  #hud label.sel input[type='range'] {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 80px;
+  }
+  #hud .note {
+    font-size: 12px;
+  }
+  #scList {
+    max-width: calc(100vw - 16px);
+  }
+  #scList li {
+    padding-right: 10px;
+  }
+  #scList li span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  #hud .hcol::before {
+    animation: none;
+  }
   #roll,
   #noise {
     animation: none;
@@ -783,6 +994,7 @@ body.capture #gear,
 body.capture #fps,
 body.capture #fpsG,
 body.capture #hud,
-body.capture #toast {
+body.capture #toast,
+body.capture #sceneToast {
   display: none !important;
 }

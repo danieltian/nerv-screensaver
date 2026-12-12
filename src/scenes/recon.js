@@ -1,15 +1,23 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { chance, clamp, flip, lerp, mkOnce, pad, pick, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS, fit } from '../core/type.js';
+import { FB, FC, FM, FT, MW, T, TS, fit, fontKey } from '../core/type.js';
 import { FR, L, SR, brackets, flickered, lbox, seven } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
 // a font fitted to maxW, at most maxS tall
-const fB = (s, maxW, maxS, w = 900, sx = 1) => FB(fit(s, z => FB(z, w), maxW, maxS, sx), w),
+const fB = (s, maxW, maxS, w = 900, sx = 1) =>
+    FB(
+      fit(s, z => FB(z, w), maxW, maxS, sx),
+      w
+    ),
   fM = (s, maxW, maxS) => FM(fit(s, z => FM(z), maxW, maxS)),
-  fC = (s, maxW, maxS) => FC(fit(s, z => FC(z, 700), maxW, maxS), 700);
+  fC = (s, maxW, maxS) =>
+    FC(
+      fit(s, z => FC(z, 700), maxW, maxS),
+      700
+    );
 
 const AF = 1 / 24,
   S0 = 32, // the widest view, km
@@ -68,8 +76,10 @@ const TARGETS = [
    image blown up, pixels and all), and the ×4 view's tiles arrive over the blow-up two an anime frame. Again for
    ×16, then ×64, which arrives raw (5-px blocks, every other line dark); ENHANCE resolves it block by block, row
    after row with a scan line, and the lock brackets close on the compound in four drawings: TARGET ACQUIRED /
-   目標捕捉 (the band swaps solid ↔ outline at 2.5 a second, then holds). The locator keeps the ×1 image with the
-   nested boxes of every zoom. Each view's raster is made a tile at a time as the tiles arrive (≈0.5 ms each) and
+   目標捕捉 (the status block swaps solid ↔ outline at 2.5 a second, then holds). The locator keeps the ×1 image with
+   the nested boxes of every zoom. Laid out on a side spine: a solid strip down the left edge carries the title (the
+   English rotated, the kanji stacked), the satellite, the UTC clock, the pass data and the status block; the image
+   fills the middle, the locator, zoom ladder and target card stand in a column alongside (geo). Each view's raster is made a tile at a time as the tiles arrive (≈0.5 ms each) and
    kept; the screen is one board layer whose parts are drawn into it again only when they change. */
 EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
   const once = mkOnce(),
@@ -537,42 +547,66 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
   }
 
   /* ---------- layout, in design units ---------- */
+  /* A side spine: a solid strip down the left edge carries the title (the English rotated along the outer edge,
+     the kanji stacked beside it), the satellite and pass, the UTC clock, the pass data and, at its foot, the status
+     block. The recon image fills the middle, with the locator, the zoom ladder and the target card in a column
+     alongside. Portrait: a narrower spine (title only); the image, then the status block, then the locator and the
+     ladder side by side, then the pass data (with the clock) and the target card. */
   function geo(dw, dh, port) {
     const M = 28,
       G = 18,
-      BH = 30,
-      hh2 = port ? 116 : 100,
-      bh = port ? 96 : 84,
-      head = [M, 22, dw - 2 * M, hh2],
-      band = [M, dh - 22 - bh, dw - 2 * M, bh],
-      y0 = 22 + hh2 + G,
-      y1 = dh - 22 - bh - G,
-      bw = dw - 2 * M;
-    let view, loc, lad, dat;
+      BH = 30;
+    let sp, view, loc, lad, tgr, dat, clk, band;
     if (!port) {
-      const vw = (bw - G) * 0.68,
-        rx = M + vw + G,
-        rw = dw - M - rx;
-      view = [M, y0, vw, y1 - y0];
-      const va = vw / (y1 - y0 - BH),
-        lh = Math.min((y1 - y0) * 0.38, (rw - 16) / va + BH + 16);
-      loc = [rx, y0, rw, lh];
-      lad = [rx, y0 + lh + G, rw, Math.min(190, (y1 - y0 - lh - G * 2) * 0.47)];
-      dat = [rx, lad[1] + lad[3] + G, rw, y1 - lad[1] - lad[3] - G];
+      const SW = clamp(dw * 0.16, 230, 290),
+        RW = clamp(dw * 0.19, 250, 340),
+        vx = SW + G + 8,
+        rx = dw - M - RW,
+        vw = rx - G - vx,
+        y0 = M,
+        y1 = dh - M,
+        va = vw / (y1 - y0 - BH),
+        lh = Math.min((y1 - y0) * 0.36, (RW - 16) / va + BH + 16),
+        ladH = Math.min(232, (y1 - y0 - lh - G * 2) * 0.5),
+        cx = 70,
+        cw = SW - cx - 16;
+      sp = { w: SW, ex: 10, ew: 46, cx, cw, kan: [cx, 22, cw, 316], sat: [cx, 350, cw, 58] };
+      clk = [cx, 420, cw, 56];
+      dat = [cx, 488, cw, 156];
+      band = [cx - 6, 656, cw + 12, dh - 22 - 656];
+      view = [vx, y0, vw, y1 - y0];
+      loc = [rx, y0, RW, lh];
+      lad = [rx, y0 + lh + G, RW, ladH];
+      tgr = [rx, lad[1] + ladH + G, RW, y1 - lad[1] - ladH - G];
     } else {
-      const bH = y1 - y0 - G,
-        vh = bH * 0.58,
-        cw = (bw - G) / 2,
-        ly = y0 + vh + G,
-        lH = y1 - ly;
-      view = [M, y0, bw, vh];
-      loc = [M, ly, cw, lH * 0.56];
-      lad = [M, ly + lH * 0.56 + G, cw, lH * 0.44 - G];
-      dat = [M + cw + G, ly, cw, lH];
+      const SW = 150,
+        x0 = SW + G + 6,
+        w = dw - M - x0,
+        bot = dh - M,
+        vh = Math.round((bot - M) * 0.44),
+        by = M + vh + G,
+        bh = 150,
+        y2 = by + bh + G,
+        h2 = Math.round((bot - y2 - G) * 0.5),
+        y3 = y2 + h2 + G,
+        lw = Math.round((w - G) * 0.55);
+      sp = { w: SW, ex: 10, ew: 46, cx: 66, cw: SW - 66 - 12, kan: [66, 22, SW - 78, 300], sat: null };
+      view = [x0, M, w, vh];
+      band = [x0, by, w, bh];
+      loc = [x0, y2, lw, h2];
+      lad = [x0 + lw + G, y2, w - lw - G, h2];
+      dat = [x0, y3, lw, bot - y3];
+      clk = [x0 + 12, y3 + BH + 6, lw - 24, 44];
+      tgr = [x0 + lw + G, y3, w - lw - G, bot - y3];
     }
     const img = [view[0] + 2, view[1] + BH, view[2] - 4, view[3] - BH - 2];
-    return { M, G, BH, head, band, view, loc, lad, dat, img, port };
+    return { M, G, BH, sp, band, view, loc, lad, tgr, dat, clk, img, port };
   }
+  // the spine's colour: the era's main colour, flat, at about 80 % (the CRT glow brightens a big flat area)
+  const spineC = () =>
+    `rgb(${rgb(E.a)
+      .map(v => Math.round(v * 0.82))
+      .join(',')})`;
   function bar(r, en, jp, BH, k = 'a') {
     FR(r[0], r[1], r[2], BH, A(k));
     const jf = fM(jp, r[2] * 0.3, BH * 0.72),
@@ -588,44 +622,146 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
     ['GRID', '中心座標'],
     ['GSD', '分解能'],
   ];
+  // the pass data's rows: in the spine (landscape, black on the strip) or in their own panel under the clock
   const datRows = g => {
     const [x, y, w, h] = g.dat,
-      top = y + g.BH + 4,
-      rh = (h - g.BH - 8) / DL.length;
-    return DL.map((d, i) => ({ x: x + 12, y: top + rh * (i + 0.5), w: w - 24, f: Math.min(rh * 0.52, 22, w / 14) }));
+      top = g.port ? y + g.BH + 56 : y + 26,
+      rh = (y + h - 6 - top) / DL.length,
+      px = g.port ? 12 : 0;
+    return DL.map((d, i) => ({
+      x: x + px,
+      y: top + rh * (i + 0.5),
+      w: w - px * 2,
+      f: Math.min(rh * 0.52, 22, w / (g.port ? 14 : 9.5)),
+    }));
   };
   function drawStatic(g, dw, dh) {
     FR(-dw, -dh, dw * 3, dh * 3, '#000');
-    const [hx, hy, hw, hH] = g.head,
-      bw = Math.min(hw * 0.27, hH * 2.9),
-      j = '衛星偵察';
-    FR(hx, hy, bw, hH, A('a'));
-    TS(j, hx + bw / 2, hy + hH * 0.54, fM(j, bw * 0.86, hH * 0.66), '#000', 2, 'center', 'middle');
-    const ex = hx + bw + 20,
-      rbw = g.port ? 0 : Math.min(hw * 0.22, 300),
-      ew = hw - bw - rbw - 40,
-      e = 'SATELLITE RECONNAISSANCE';
-    T(e, ex, hy + hH * 0.48, fB(e, ew, hH * 0.6, 900, 0.8), A('a'), 'left', 'middle', 0.8);
-    const sub = `RECON SAT ${sat} // PASS ${pass} // SENSOR PAN ${pal === 'false' ? 'FALSE COLOUR IR' : 'MONO'} // TARGET: ${tgt[0]}`;
-    T(sub, ex, hy + hH * 0.92, fC(sub, ew, hH * 0.17), A('a', 0.85), 'left', 'alphabetic');
-    if (rbw) {
-      const rx = hx + hw - rbw;
-      SR(rx + 1, hy + 2, rbw - 2, hH - 4, A('a'), 3);
-      T('UTC', rx + 14, hy + hH * 0.3, FB(hH * 0.17, 900), A('a'), 'left', 'middle');
-      T(date, rx + rbw - 14, hy + hH * 0.3, FT(hH * 0.17), A('a', 0.9), 'right', 'middle');
+    const { sp } = g,
+      sc = spineC();
+    // the spine, run on into the letterbox at the left, top and bottom
+    FR(-dw, -dh, sp.w + dw, dh * 3, sc);
+    FR(sp.w - 6, -dh, 6, dh * 3, '#000');
+    // the English, rotated, reading up the outer edge, with a rule beside it
+    {
+      const e = 'SATELLITE RECONNAISSANCE',
+        len = dh - 44;
+      X.save();
+      X.translate(sp.ex + sp.ew / 2, dh - 22);
+      X.rotate(-Math.PI / 2);
+      T(e, 0, 2, fB(e, len, sp.ew * 0.92, 900, 0.86), '#000', 'left', 'middle', 0.86);
+      X.restore();
+      FR(sp.ex + sp.ew + 4, 22, 3, dh - 44, '#000');
+    }
+    // the kanji, stacked
+    {
+      const [x, y, w, h] = sp.kan,
+        j = '衛星偵察',
+        fs = Math.min(w * 0.86, (h / 4) * 0.9),
+        f = FM(fs);
+      [...j].forEach((c, i) => TS(c, x + w / 2, y + (h / 4) * (i + 0.5), f, '#000', fs * 0.02, 'center', 'middle'));
+    }
+    const rule = y => FR(sp.cx, y, sp.cw, 3, '#000');
+    if (!g.port) {
+      // the satellite and the pass
+      const [x, y, w] = sp.sat;
+      rule(y - 10);
+      const a = `RECON SAT ${sat}`,
+        b = `PASS ${pass}  //  ${pal === 'false' ? 'FALSE COLOUR IR' : 'PAN MONO'}`;
+      T(a, x, y + 14, fB(a, w, 24, 900, 0.9), '#000', 'left', 'middle', 0.9);
+      T(b, x, y + 42, fC(b, w, 16), '#000', 'left', 'middle');
+      // the clock's frame, the pass data's heading and labels
+      const [, cy] = g.clk;
+      rule(cy - 6);
+      T('UTC', x, cy + 10, FB(15, 900), '#000', 'left', 'middle');
+      T(date, x + w, cy + 10, FT(15), '#000', 'right', 'middle');
+      const [, dy] = g.dat;
+      rule(dy - 4);
+      T('PASS DATA', x, dy + 12, FB(15, 900), '#000', 'left', 'middle');
+      TS('軌道情報', x + w, dy + 13, FM(15), '#000', 0.3, 'right', 'middle');
+    } else {
+      // portrait: the satellite and pass read up the spine under the kanji
+      const s = `RECON SAT ${sat}  //  PASS ${pass}  //  ${pal === 'false' ? 'FALSE COLOUR IR' : 'PAN MONO'}`,
+        [x, y, w, h] = sp.kan,
+        y0 = y + h + 24,
+        len = dh - 22 - y0;
+      rule(y + h + 8);
+      X.save();
+      X.translate(x + w / 2, dh - 22);
+      X.rotate(-Math.PI / 2);
+      T(s, 0, 0, fC(s, len, w * 0.5), '#000', 'left', 'middle');
+      X.restore();
+      bar(g.dat, 'PASS DATA', '軌道情報', g.BH);
+      const [cx, cy, cw] = g.clk;
+      T('UTC', cx, cy + 10, FB(15, 900), A('a'), 'left', 'middle');
+      T(date, cx + cw, cy + 10, FT(15), A('a', 0.9), 'right', 'middle');
     }
     bar(g.view, 'RECON IMAGE', '偵察画像', g.BH);
     bar(g.loc, 'LOCATOR', '位置', g.BH);
     bar(g.lad, 'ZOOM LEVEL', '倍率', g.BH);
-    bar(g.dat, 'PASS DATA', '軌道情報', g.BH);
+    bar(g.tgr, 'TARGET', '目標', g.BH);
+    const ink = g.port ? A('a') : '#000',
+      ink2 = g.port ? A('a', 0.7) : '#000';
     datRows(g).forEach((r, i) => {
-      T(DL[i][0], r.x, r.y, FB(r.f * 0.8, 900), A('a'), 'left', 'middle', 0.9);
+      T(DL[i][0], r.x, r.y, FB(r.f * 0.8, 900), ink, 'left', 'middle', 0.9);
       const ew = MW(DL[i][0], FB(r.f * 0.8, 900)) * 0.9;
-      TS(DL[i][1], r.x + ew + r.f * 0.4, r.y + r.f * 0.05, FM(r.f * 0.62), A('a', 0.7), 0.3, 'left', 'middle');
-      X.strokeStyle = A('a', 0.2);
+      TS(DL[i][1], r.x + ew + r.f * 0.4, r.y + r.f * 0.05, FM(r.f * 0.62), ink2, 0.3, 'left', 'middle');
+      X.strokeStyle = g.port ? A('a', 0.2) : 'rgba(0,0,0,.45)';
       X.lineWidth = 1;
       L(r.x, r.y + r.f * 1.05, r.x + r.w, r.y + r.f * 1.05);
     });
+  }
+  // the target card: what the pass is looking for, the sensor, and (from the lock) its state
+  function target(g, acq, hot) {
+    const [x, y, w, h] = g.tgr,
+      top = y + g.BH + 2;
+    FR(x + 4, top, w - 8, h - g.BH - 6, '#000');
+    const p = 14,
+      iw = w - p * 2,
+      jk = acq ? 'r' : 'a',
+      jh = Math.min((h - g.BH) * 0.34, 64);
+    // the target's kanji in a block, its name under it
+    FR(x + p, top + 10, iw, jh, A(jk, acq ? 1 : 0.85));
+    TS(tgt[1], x + w / 2, top + 10 + jh * 0.54, fM(tgt[1], iw * 0.86, jh * 0.72), '#000', 0.8, 'center', 'middle');
+    const ny = top + 10 + jh + 8,
+      rest = y + h - 8 - ny,
+      lines = [
+        [tgt[0], FB, 0.22, 'w'],
+        [`SENSOR ${pal === 'false' ? 'FALSE COLOUR IR' : 'PAN MONO'}`, FT, 0.13, 'a'],
+        [`RECON SAT ${sat} // PASS ${pass}`, FT, 0.13, 'a'],
+      ];
+    let yy = ny;
+    lines.forEach(([s, ff, k, c]) => {
+      const fs = Math.min(
+        rest * k,
+        fit(s, z => ff(z, 900), iw, 99)
+      );
+      T(s, x + p, yy + fs * 0.6, ff === FB ? FB(fs, 900) : ff(fs), A(c, 0.92), 'left', 'middle');
+      yy += fs * 1.35;
+    });
+    // its state, the last line of the card
+    const st = acq ? 'CONFIRMED' : 'UNCONFIRMED',
+      sh = Math.min(rest * 0.24, 30),
+      sy = y + h - 10 - sh;
+    if (sy > yy) {
+      if (acq && hot) FR(x + p, sy, iw, sh, A('r'));
+      else SR(x + p + 0.5, sy + 0.5, iw - 1, sh - 1, A(acq ? 'r' : 'a', acq ? 1 : 0.5), 1.5);
+      T(
+        st,
+        x + w / 2,
+        sy + sh * 0.54,
+        FB(
+          Math.min(
+            sh * 0.62,
+            fit(st, z => FB(z, 900), iw * 0.86, 99)
+          ),
+          900
+        ),
+        acq && hot ? '#000' : A(acq ? 'r' : 'a', acq ? 1 : 0.6),
+        'center',
+        'middle'
+      );
+    }
   }
 
   /* ---------- per anime frame ---------- */
@@ -824,12 +960,15 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
           brackets(bx, by, bw, bh, Math.min(40, bw * 0.28), A('r'), 5);
           if (acq) {
             SR(bx + 6, by + 6, bw - 12, bh - 12, A('w'), 1.5);
+            // the callouts beside the box, or (a narrow image with no room either side) under it or over it
             const right = bx + bw + 260 < ix + iw,
-              lx = right ? bx + bw + 14 : bx - 14,
-              al = right ? 'left' : 'right';
-            lbox('TARGET ACQUIRED', lx, by, 26, 'r', true, al);
-            lbox(tgt[1], lx, by + 44, 20, 'r', false, al, 'rgba(0,0,0,.75)');
-            lbox(tgt[0], lx, by + 78, 18, 'r', false, al, 'rgba(0,0,0,.75)');
+              side = right || bx - 274 > ix,
+              lx = !side ? clamp(bx, ix + 10, ix + iw - 270) : right ? bx + bw + 14 : bx - 14,
+              ly = side ? by : by + bh + 118 < iy + ih ? by + bh + 12 : by - 116,
+              al = right || !side ? 'left' : 'right';
+            lbox('TARGET ACQUIRED', lx, ly, 26, 'r', true, al);
+            lbox(tgt[1], lx, ly + 44, 20, 'r', false, al, 'rgba(0,0,0,.75)');
+            lbox(tgt[0], lx, ly + 78, 18, 'r', false, al, 'rgba(0,0,0,.75)');
           }
         }
       }
@@ -939,38 +1078,7 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
       T(st, x + w - 18, yy + rh / 2, FB(f * 0.72, 900), c, 'right', 'middle', 0.9);
     }
   }
-  function data(g, k) {
-    const [cx, cy] = Ck(k),
-      vals = [
-        `${alt.toFixed(0)} km / ${incl.toFixed(1)}°`,
-        `${sun.toFixed(1)}°`,
-        `${pad(cloud)} %`,
-        `${(E0 + cx).toFixed(2)} ${(N0 - cy).toFixed(2)}`,
-        `${fmtGsd(k)} m`,
-      ];
-    datRows(g).forEach((r, i) => {
-      FR(r.x + r.w * 0.42, r.y - r.f * 0.62, r.w * 0.58, r.f * 1.24, '#000');
-      T(
-        vals[i],
-        r.x + r.w,
-        r.y,
-        FT(Math.min(r.f * 1.05, fit(vals[i], FT, r.w * 0.52, 99))),
-        A('w', 0.92),
-        'right',
-        'middle'
-      );
-    });
-  }
-  function clock(g, sec) {
-    const [hx, hy, hw, hH] = g.head,
-      rbw = Math.min(hw * 0.22, 300),
-      rx = hx + hw - rbw,
-      clk = `${pad(Math.floor(sec / 3600) % 24)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
-      dh = Math.min(hH * 0.4, (rbw - 28) / 5.3);
-    FR(rx + 6, hy + hH * 0.44, rbw - 12, hH * 0.5, '#000');
-    seven(clk, rx + rbw - 14, hy + hH * 0.48, dh, A('w'), 'rgba(0,0,0,0)', 'right');
-  }
-  // the status band: what it says at lt (also its key) and its drawing
+  // the status: what it says at lt (also its key)
   function bandState(lt, k, zp, r) {
     if (lt >= tAcq) return { fin: true, inv: lt - tAcq > 1.2 || flip(lt - tAcq, 5) };
     const n = tilesDue(k, lt, r),
@@ -985,40 +1093,99 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
     else [m, mj] = ['SEARCHING', '探索中'];
     return { m, mj, on: prog == null ? 0 : Math.round(prog * 40) };
   }
+  function data(g, k) {
+    const [cx, cy] = Ck(k),
+      vals = [
+        `${alt.toFixed(0)} km / ${incl.toFixed(1)}°`,
+        `${sun.toFixed(1)}°`,
+        `${pad(cloud)} %`,
+        `${(E0 + cx).toFixed(2)} ${(N0 - cy).toFixed(2)}`,
+        `${fmtGsd(k)} m`,
+      ];
+    datRows(g).forEach((r, i) => {
+      FR(r.x + r.w * 0.42, r.y - r.f * 0.62, r.w * 0.58, r.f * 1.24, g.port ? '#000' : spineC());
+      T(
+        vals[i],
+        r.x + r.w,
+        r.y,
+        FT(Math.min(r.f * 1.05, fit(vals[i], FT, r.w * 0.56, 99))),
+        g.port ? A('w', 0.92) : '#000',
+        'right',
+        'middle'
+      );
+    });
+  }
+  // the UTC clock: black segments on the spine (landscape), white in the pass-data panel (portrait)
+  function clock(g, sec) {
+    const [x, y, w, h] = g.clk,
+      clk = `${pad(Math.floor(sec / 3600) % 24)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
+      dh = Math.min(h - 24, (w - 4) / 5.3);
+    FR(x - 2, y + 20, w + 4, h - 20, g.port ? '#000' : spineC());
+    seven(clk, x + w, y + 22, dh, g.port ? A('w') : '#000', g.port ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,.14)', 'right');
+  }
+  /* the status block: at the foot of the spine (landscape), under the image (portrait). A black block with
+     STATUS 偵察状況 at its head, the state in its lines (split at the //), its kanji, and a row of progress cells;
+     TARGET ACQUIRED / 目標捕捉 fills it red, swapping solid ↔ outline at 2.5 a second, then holds solid */
   function band(g, b) {
     const [x, y, w, h] = g.band,
       kk = b.fin ? 'r' : 'a',
-      c = b.inv ? '#000' : A(kk);
-    FR(x - 2, y - 2, w + 4, h + 4, b.inv ? A(kk) : '#000');
+      c = b.inv ? '#000' : A(kk),
+      wide = w > h * 2.4;
+    FR(x, y, w, h, b.inv ? A(kk) : '#000');
     SR(x + 1.5, y + 1.5, w - 3, h - 3, A(kk), 3);
-    SR(x + 8, y + 8, w - 16, h - 16, b.inv ? '#000' : A(kk), 2);
+    SR(x + 7, y + 7, w - 14, h - 14, b.inv ? '#000' : A(kk), 1.5);
+    // the head: a tab with STATUS, the kanji beside it (a column at the left in the wide portrait block)
+    const hw = wide ? Math.min(w * 0.2, 170) : w - 14,
+      hh = wide ? h - 14 : Math.min(h * 0.17, 38);
+    FR(x + 7, y + 7, hw, hh, A(kk));
+    if (wide) {
+      T('STATUS', x + 7 + hw / 2, y + h * 0.37, fB('STATUS', hw * 0.8, h * 0.2), '#000', 'center', 'middle');
+      TS('偵察状況', x + 7 + hw / 2, y + h * 0.67, fM('偵察状況', hw * 0.8, h * 0.2), '#000', 0.6, 'center', 'middle');
+    } else {
+      T('STATUS', x + 16, y + 7 + hh / 2, fB('STATUS', hw * 0.45, hh * 0.6), '#000', 'left', 'middle');
+      TS('偵察状況', x + w - 16, y + 7 + hh / 2, fM('偵察状況', hw * 0.4, hh * 0.62), '#000', 0.5, 'right', 'middle');
+    }
+    const px = wide ? x + hw + 26 : x + 18,
+      pw = wide ? w - hw - 44 : w - 36,
+      top = wide ? y + 14 : y + 7 + hh + 10,
+      bot = y + h - 14;
     if (b.fin) {
-      const e = 'TARGET ACQUIRED',
-        j = '目標捕捉',
-        fs = fit(e, s => FB(s, 900), w * 0.58, h * 0.66, 0.84),
-        tw = MW(e, FB(fs, 900)) * 0.84,
-        jw = w - tw - 110;
-      T(e, x + 36, y + h * 0.54, FB(fs, 900), c, 'left', 'middle', 0.84);
-      if (jw > 40) TS(j, x + 70 + tw, y + h * 0.54, fM(j, jw, h * 0.56), c, 1.5, 'left', 'middle');
+      const j = '目標捕捉',
+        lines = wide ? ['TARGET ACQUIRED'] : ['TARGET', 'ACQUIRED'],
+        jh = (bot - top) * (wide ? 0.44 : 0.36),
+        eh = ((bot - top) * (wide ? 0.44 : 0.56)) / lines.length;
+      TS(j, px, top + jh * 0.55, fM(j, pw, jh * 0.86), c, 1.5, 'left', 'middle');
+      lines.forEach((s, i) =>
+        T(s, px, top + jh + eh * (i + 0.55), fB(s, pw, eh * 0.84, 900, 0.84), c, 'left', 'middle', 0.84)
+      );
       return;
     }
-    const lw = Math.min(w * 0.16, 200);
-    FR(x + 8, y + 8, lw, h - 16, A(kk));
-    T('STATUS', x + 8 + lw / 2, y + h * 0.36, fB('STATUS', lw * 0.8, h * 0.24), '#000', 'center', 'middle');
-    TS('偵察状況', x + 8 + lw / 2, y + h * 0.69, fM('偵察状況', lw * 0.8, h * 0.24), '#000', 0.6, 'center', 'middle');
-    const px = x + lw + 30,
-      pw = w - lw - 50,
-      fs = fit(b.m, s => FB(s, 900), pw * 0.6, h * 0.4, 0.86),
-      tw = MW(b.m, FB(fs, 900)) * 0.86;
-    T(b.m, px, y + h * 0.42, FB(fs, 900), A(kk), 'left', 'middle', 0.86);
-    TS(b.mj, px + tw + 24, y + h * 0.42, fM(b.mj, Math.max(10, pw - tw - 40), h * 0.36), A(kk), 1, 'left', 'middle');
-    // a progress row of cells under the message
+    // the state, a line per part, its kanji under (beside, when wide), then the progress cells
+    const parts = b.m.split(' // '),
+      cellH = Math.min((bot - top) * 0.12, 16),
+      ah = bot - top - cellH - 10,
+      lh = Math.min((ah * (wide ? 0.62 : 0.5)) / parts.length, wide ? 40 : 34),
+      fs = Math.min(...parts.map(s => fit(s, z => FB(z, 900), wide ? pw * 0.66 : pw, lh * 0.86, 0.86)));
+    parts.forEach((s, i) => T(s, px, top + lh * (i + 0.5), FB(fs, 900), A(kk), 'left', 'middle', 0.86));
+    const jy = wide ? top + (lh * parts.length) / 2 : top + lh * parts.length + (ah - lh * parts.length) / 2,
+      jx = wide ? px + pw : px;
+    TS(
+      b.mj,
+      jx,
+      jy,
+      fM(b.mj, wide ? pw * 0.3 : pw, wide ? lh * parts.length * 0.7 : Math.min(ah - lh * parts.length, 40) * 0.86),
+      A(kk),
+      1,
+      wide ? 'right' : 'left',
+      'middle'
+    );
     const N = 40,
-      cw = pw / N;
+      cw = pw / N,
+      cy = bot - cellH;
     for (let i = 0; i < N; i++) {
       const cx = px + i * cw;
-      if (i < b.on) FR(cx + 1.5, y + h * 0.66, cw - 3, h * 0.16, A(kk));
-      else SR(cx + 2, y + h * 0.66 + 0.5, cw - 4, h * 0.16 - 1, A(kk, 0.3), 1);
+      if (i < b.on) FR(cx + 1, cy, cw - 2, cellH, A(kk));
+      else SR(cx + 1.5, cy + 0.5, cw - 3, cellH - 1, A(kk, 0.3), 1);
     }
   }
 
@@ -1047,7 +1214,7 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
 
       const c = X.canvas,
         af = Math.floor(lt * 24),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${document.fonts ? document.fonts.status : ''}`;
+        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
       /* Everything is on the anime-frame grid, so everything lives in the board: the frames and labels (drawn once
          a size), the view and the panels round it (locator, zoom ladder, pass data, clock, band), each drawn into
          it again only when what it shows has changed. A frame is one copy of the board. */
@@ -1071,10 +1238,11 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
           dirty('loc', `${ls.n}|${ls.bx.join('')}|${ls.acq}|${r.key}`, () => locator(g, ls, lt, r));
           dirty('lad', `${k}|${zp != null}|${hot}|${lt >= tE0}|${lt >= tAcq}`, () => ladder(g, lt, k, zp, hot));
           dirty('dat', kv, () => data(g, kv));
-          if (!g.port) {
-            const sec = utc0 + Math.floor(af / 24);
-            dirty('clk', sec, () => clock(g, sec));
-          }
+          const sec = utc0 + Math.floor(af / 24),
+            acq = lt >= tAcq,
+            tHot = acq && (lt - tAcq > 1.2 || flip(lt - tAcq, 5));
+          dirty('clk', sec, () => clock(g, sec));
+          dirty('tgt', `${acq}|${tHot}`, () => target(g, acq, tHot));
           dirty('band', b.fin ? `F${b.inv}` : `${b.m}|${b.on}`, () => band(g, b));
           dirty('view', viewKey(lt, r), () => view(g, lt, af, r));
           board.af = af;

@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { TAU, clamp, n1, pad, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, T, fit } from '../core/type.js';
+import { FB, FC, FM, T, fit, fontKey } from '../core/type.js';
 import { FR, blink } from '../core/draw.js';
 import { SEELE_LINES } from '../core/vocab.js';
 import { sfx } from '../audio/sfx.js';
@@ -23,7 +23,7 @@ EV('seele', { tv: 1, eoe: 3, rb: 2 }, 'organ', () => {
     sprKey = '';
   const sprites = R => {
     const d = X.canvas.width / W,
-      key = [d, Math.round(R), E.id, document.fonts ? document.fonts.status : ''].join('|');
+      key = [d, Math.round(R), E.id, fontKey()].join('|');
     if (spr && sprKey === key) return spr;
     const one = (s, f, lw) => {
       const c = document.createElement('canvas'),

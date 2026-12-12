@@ -14,6 +14,11 @@ const AMB = '#a04c04', // deep amber #e8800f, drawn darker because the CRT glow 
   // into the amber once the CRT glow had lifted it
   INK = '#1c0500',
   DIG = '#2a0900'; // the data digits
+// portrait (W < H): side by side, the two panels came out a third of a phone's height; there they stack, in a
+// 780 × 1600 design space, with A.D.2000 above A.D.2015
+const PW = 780,
+  PH = 1600,
+  scaleNow = () => (W < H ? Math.min(W / PW, H / PH) : Math.min(W / 1600, H / 900));
 
 EV('multinom', { tv: 1.8, eoe: 1.4, rb: 1 }, 'plan', () => {
   const once = mkOnce(),
@@ -40,7 +45,7 @@ EV('multinom', { tv: 1.8, eoe: 1.4, rb: 1 }, 'plan', () => {
     f += hd;
   }
   // three noise cels (heavy ≈14 %, medium ≈6 %, heavy ≈10 % of the area), built once at screen resolution
-  const s = Math.min(W / 1600, H / 900),
+  const s = scaleNow(),
     cw = Math.max(2, Math.round(DW * s)),
     ch = Math.max(2, Math.round(DH * s)),
     px = Math.max(1, Math.round(s * 2)),
@@ -63,7 +68,14 @@ EV('multinom', { tv: 1.8, eoe: 1.4, rb: 1 }, 'plan', () => {
     draw(lt) {
       FR(0, 0, W, H, '#060511');
       once('c', true, () => sfx('chatter'));
-      DS();
+      const port = W < H,
+        ft = FT(port ? 22 : 18);
+      if (port) {
+        const s = scaleNow();
+        X.save();
+        X.translate((W - PW * s) / 2, (H - PH * s) / 2);
+        X.scale(s, s);
+      } else DS();
       const af = Math.floor(lt * 24),
         late = lt > nzT,
         // later in the shot the tables redraw on every frame and the bursts come more often (v2-S07 #201–206)
@@ -74,11 +86,11 @@ EV('multinom', { tv: 1.8, eoe: 1.4, rb: 1 }, 'plan', () => {
         cel = Math.floor(hash(af * 2.71 + sd) * 3);
       if (late) once('n', true, () => sfx('ng'));
       for (let p = 0; p < 2; p++) {
-        const x = 60 + p * 760,
-          y = 150,
+        const x = port ? 30 : 60 + p * 760,
+          y = port ? 120 + p * 785 : 150,
           w = 720,
           h = 660;
-        T(p ? 'A.D.2015' : 'A.D.2000', x + w / 2, 95, FB(60, 800), '#c81e14', 'center', 'middle', 0.82);
+        T(p ? 'A.D.2015' : 'A.D.2000', x + w / 2, y - 55, FB(60, 800), '#c81e14', 'center', 'middle', 0.82);
         X.fillStyle = AMB;
         X.beginPath();
         X.moveTo(x, y);
@@ -99,8 +111,8 @@ EV('multinom', { tv: 1.8, eoe: 1.4, rb: 1 }, 'plan', () => {
         X.closePath();
         X.fill();
         T(p ? 'REALTIME DATA' : 'STORED DATA', x + 575, y + 23, FB(28, 800), '#ffe8c8', 'center', 'middle', 0.85);
-        T('PHYSICAL PHENOMENON', x + 40, y + 82, FC(20, 700), INK, 'left', 'middle');
-        T('DIMENSIONAL DISTORTION', x + 390, y + 82, FC(20, 700), INK, 'left', 'middle');
+        T('PHYSICAL PHENOMENON', x + 40, y + 82, FC(port ? 23 : 20, 700), INK, 'left', 'middle');
+        T('DIMENSIONAL DISTORTION', x + 390, y + 82, FC(port ? 23 : 20, 700), INK, 'left', 'middle');
         X.strokeStyle = INK;
         X.lineWidth = 2;
         L(x + 370, y + 98, x + 370, y + h - 20);
@@ -109,8 +121,8 @@ EV('multinom', { tv: 1.8, eoe: 1.4, rb: 1 }, 'plan', () => {
         const t2 = p ? tabs[(ti + 3) % tabs.length] : tb;
         t2.r.forEach((r, i) => {
           const yy = y + 122 + t2.y0 + i * t2.gap;
-          T(r, x + 392, yy, FT(18), DIG, 'left', 'middle');
-          if (t2.l[i]) T(t2.l[i], x + 40, yy, FT(18), DIG, 'left', 'middle');
+          T(r, x + 392, yy, ft, DIG, 'left', 'middle');
+          if (t2.l[i]) T(t2.l[i], x + 40, yy, ft, DIG, 'left', 'middle');
         });
         // a single-frame burst of speckle noise over the data area
         if (burst) X.drawImage(cels[(cel + p) % 3], x + 10, y + 104, DW, DH);

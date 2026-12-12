@@ -11,7 +11,7 @@ import { makeDash } from '../dash/layout.js';
 import { GL } from '../render/crt.js';
 import { advance, go, startDash, startEvent } from '../app.js';
 import { $, bCrt, bMus, bPause, bSnd, eraL, hud, hudEra, vol } from './dom.js';
-import { SCN, goScene, scnI } from './scene-picker.js';
+import { SCN, goScene, scnI, stepScene } from './scene-picker.js';
 
 export let idleT,
   gearHidden = false,
@@ -72,7 +72,8 @@ const CYCS = [0, 5, 10, 15, 20, 30, 45, 60, 120],
   CYCL = ['NATURAL', '5 S', '10 S', '15 S', '20 S', '30 S', '45 S', '60 S', '2 MIN'],
   cycR = $('cycR'),
   cycT = $('cycT');
-const cycText = v => (v ? `every ${CYCL[CYCS.indexOf(v)].replace(' S', ' seconds').replace('2 MIN', '2 minutes')}` : 'natural timing');
+const cycText = v =>
+  v ? `every ${CYCL[CYCS.indexOf(v)].replace(' S', ' seconds').replace('2 MIN', '2 minutes')}` : 'natural timing';
 export function cycUI() {
   const i = Math.max(0, CYCS.indexOf(state.cyc));
   cycR.value = String(i);
@@ -252,7 +253,7 @@ addEventListener('drop', e => {
     musFromFiles(fl);
     return;
   }
-  toast('DROP SPENDING TIME IN PREPARATION.MP3 TO LOAD THE MUSIC');
+  toast('DROP BOTH MP3s TO LOAD THE MUSIC');
 });
 document.addEventListener('visibilitychange', () => {
   if (!AU.C) return;
@@ -276,11 +277,15 @@ addEventListener('keydown', e => {
     if (!hud.hidden) closeHud();
     return;
   }
-  if (k === ' ' || k === 'arrowright' || k === 'n') {
+  if (k === ' ' || k === 'n') {
     if (tg !== 'BUTTON' || k !== ' ') {
       e.preventDefault();
       if (!state.trans) advance();
     }
+  } else if (k === 'arrowright' || k === 'arrowleft') {
+    e.preventDefault();
+    stepScene(k === 'arrowright' ? 1 : -1);
+    return; // stepScene wakes the HUD's idle timer itself
   } else if (k === 'e') cycleEra();
   else if (k === 'f') toggleFs();
   else if (k === 'c') toggleCrt();

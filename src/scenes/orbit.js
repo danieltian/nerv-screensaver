@@ -1,21 +1,25 @@
 import { H, W, X, retarget } from '../core/canvas.js';
 import { TAU, chance, fbm, flip, hash, mkOnce, pad, pick, quant, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TS, fit } from '../core/type.js';
+import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
 import { FR, L, SR, brackets, flickered, lbox, mbox, seven } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
-/* Orbital tracking (軌道追跡 / 落下予測). Not in the reference videos: an original screen in the monitors' vocabulary.
-   Left, a side view in the plane of the track: the curve of the Earth's limb with altitude shells, longitude
-   spokes and two known satellites on their orbits; an unidentified object's radar fixes plot one every 3 anime
-   frames as it sinks, and once there is a solution a dashed projected descent line runs ahead of the last fix to
-   the surface, inside a 99 % cone that narrows with every solution. Right, the impact area in plan: an invented
-   coast under a lat/long grid, with the nested 50/90/99 % impact ellipses, which jump smaller and closer at each
-   new solution (hard steps, a 4-frame two-cel flash on the update) until the solution is fixed and the refined
-   impact point gets its crosshair and callout. Readouts: ALT, VEL, ERROR RADIUS, OBS and a seven-segment T-IMPACT
-   counting down. The static layers (both panels' grids, the map, the labels) are drawn once per size into an
-   offscreen canvas; only the track, the ellipses and the readouts are drawn each frame. */
+/* Orbital tracking (軌道追跡 / 落下予測). Not in the reference videos: an original screen in the monitors' vocabulary,
+   laid out as overlay cards: the side view in the plane of the track fills the screen edge to edge, and the other
+   instruments float over its corners as framed cards; the title and the state run along the top edge as a ticker.
+   The plot: the curve of the Earth's limb with altitude shells, longitude spokes and two known satellites on their
+   orbits; an unidentified object's radar fixes plot one every 3 anime frames as it sinks, and once there is a
+   solution a dashed projected descent line runs ahead of the last fix to the surface, inside a 99 % cone that
+   narrows with every solution. The cards: IMPACT PREDICTION, the impact area in plan (an invented coast under a
+   lat/long grid with the nested 50/90/99 % impact ellipses, which jump smaller and closer at each new solution in
+   hard steps, a 4-frame two-cel flash on the update, until the solution is fixed and the refined impact point gets
+   its crosshair and callout); ORBITAL ELEMENTS of each solution; TRACK DATA (ALT, VEL, ERROR RADIUS, OBS,
+   SOLUTION); and the seven-segment T-IMPACT counting down. The ticker: 軌道追跡 ORBITAL TRACKING, the state chip
+   (TRACKING / COMPUTING ORBIT / SOLUTION FIXED), the target and the MAGI fit scrolling on twos, and the fit's
+   live numbers. The plot and the cards' still parts are drawn once per size into an offscreen layer; the track, the
+   ellipses, the readouts and the ticker are drawn each frame, the plot's moving parts clipped round the cards. */
 const DUR = 12.5,
   T_ACQ = 0.5, // the first radar fix
   OBS_HZ = 8, // one fix every 3 anime frames
@@ -24,7 +28,7 @@ const DUR = 12.5,
   NSOL = 6,
   T_FIX = T_SOL + NSOL * SOL_DT + 0.15, // the solution is fixed: crosshair and callout
   TOP_KM = 2000, // the plot's altitude range
-  RE_K = 1.2, // Earth radius in panel widths: the limb spans ±asin(0.5/1.2) ≈ ±24.6°
+  RE_K = 1.2, // Earth radius in screen widths: the limb spans ±asin(0.5/1.2) ≈ ±24.6°
   TH_MAX = Math.asin(0.5 / RE_K),
   P50 = 1,
   P90 = 1.823, // 2-D normal: radius ratios for 50 / 90 / 99 % (√(−2 ln(1−p)))
@@ -41,7 +45,7 @@ const TARGETS = [
 EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
   const once = mkOnce(),
     dir = chance(0.5) ? 1 : -1, // the object travels east (1) or west
-    s0 = -dir * rr(0.6, 0.7), // where the track enters (in units of the limb's half-span), just inside the panel
+    s0 = -dir * rr(0.6, 0.7), // where the track enters (in units of the limb's half-span), just inside the screen
     sI = dir * rr(0.22, 0.5), // where it comes down
     alt0 = rr(1550, 1800), // km at the entry point
     q = rr(1.5, 1.9), // the curve's shape: level at first, steepening near the end
@@ -68,18 +72,20 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     })),
     phi = rr(-0.7, 0.7) + (chance(0.5) ? 0 : Math.PI / 2), // ground track bearing on the map
     ecc = rr(0.42, 0.58), // ellipse semi-minor / semi-major
-    // the impact point on the map (fractions of the map panel)
+    // the impact point on the map (fractions of the map's drawing area)
     ix = rr(0.4, 0.6),
     iy = rr(0.42, 0.62),
     seed = rr(0, 90),
     coast = rr(0, TAU), // which side the sea is on
     drop = ri(0, 2),
-    orbs = [ri(380, 480), ri(700, 900), ri(1150, 1400)].filter((_, i) => i !== drop).map((a, i) => ({
-      alt: a,
-      name: ORBITERS[(ri(0, 6) + i * 3) % ORBITERS.length],
-      ph: rr(0, 2.4),
-      v: rr(0.08, 0.14) * (chance(0.5) ? 1 : -1),
-    })),
+    orbs = [ri(380, 480), ri(700, 900), ri(1150, 1400)]
+      .filter((_, i) => i !== drop)
+      .map((a, i) => ({
+        alt: a,
+        name: ORBITERS[(ri(0, 6) + i * 3) % ORBITERS.length],
+        ph: rr(0, 2.4),
+        v: rr(0.08, 0.14) * (chance(0.5) ? 1 : -1),
+      })),
     T0 = rr(11 * 60, 48 * 60), // T-IMPACT at the start of the showing, s
     v0 = rr(7.3, 7.7),
     sR = rr(-0.35, 0.1) * dir, // the radar site on the limb
@@ -87,6 +93,8 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     // the orbit the fits converge on: perigee under the surface, so it comes down
     el = { apo: alt0 + rr(60, 240), peri: -rr(40, 420), inc: rr(28, 62), raan: rr(0, 360), argp: rr(0, 360) },
     elErr = Array.from({ length: NSOL }, (_, k) => Array.from({ length: 5 }, () => rr(-1, 1) * 0.55 ** k)),
+    // the ticker's scrolling line
+    tick = `${tg[1]}  //  TRACK No.${trk}  //  ${tg[0]}  //  MAGI ORBIT DETERMINATION  //  BATCH LEAST SQUARES  //  ${radar}  //  `,
     cache = {};
 
   // altitude (km) along the nominal track, u in 0..1 (0 = entry, 1 = impact)
@@ -94,37 +102,61 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
   // limb position of a fix
   const sAt = u => s0 + (sI - s0) * u;
 
-  /* ---------- layout ---------- */
+  /* ---------- layout ----------
+     Landscape: the ticker along the top; the map card in the top corner on the side the object is heading for (the
+     track is low there), the elements card in the other top corner (the plot's scale keeps the entry under it), the
+     track-data card and the T-IMPACT card in the bottom corners, over the Earth. Portrait: the elements and the map
+     side by side at the top, the track data over a full-width T-IMPACT card at the foot. */
   function geo() {
     const land = W >= H * 1.15,
-      s = (land ? Math.min(W, H * 1.6) : Math.min(W * 1.45, H)) / 100,
-      m = s * 1.6,
-      hh = s * 7.4,
-      top = m + hh,
-      bot = H - m - s * 2.6;
-    let Lp, Mp, Rp;
+      s = land ? Math.min(W, H * 1.6) / 100 : Math.min(W / 48, H / 86),
+      m = s * 1.2,
+      th = land ? s * 3.4 : s * 6.2,
+      bh = s * 2.3,
+      plus = w => (dir > 0 ? W - m - w : m), // a card's x on the side the object is heading for
+      minus = w => (dir > 0 ? m : W - m - w),
+      eRow = s * 1.85,
+      rRow = s * 2.5,
+      eh = bh + eRow * 6 + s * 0.8,
+      rh = bh + rRow * 5 + s * 0.6;
+    let Ep, Mp, Rp, Tp;
     if (land) {
-      const lw = (W - m * 3) * 0.6,
-        bx = m * 2 + lw,
-        bw = W - bx - m,
-        mh = Math.min(bw * 0.82, (bot - top) * 0.58);
-      Lp = { x: m, y: top, w: lw, h: bot - top };
-      Mp = { x: bx, y: top, w: bw, h: mh };
-      Rp = { x: bx, y: top + mh + m, w: bw, h: bot - top - mh - m };
+      const mw = Math.min(W * 0.3, H * 0.6),
+        mh = Math.min(H * 0.44, mw * 0.8),
+        ew = Math.min(W * 0.25, s * 25),
+        rw = Math.min(W * 0.27, s * 28),
+        tw = Math.min(W * 0.23, s * 25),
+        tH = bh + (tw - s * 1.8) / 4.75 + s * 2.2;
+      Mp = { x: plus(mw), y: th + m, w: mw, h: mh };
+      Ep = { x: minus(ew), y: th + m, w: ew, h: eh };
+      Rp = { x: minus(rw), y: H - m - rh, w: rw, h: rh };
+      Tp = { x: plus(tw), y: H - m - tH, w: tw, h: tH };
     } else {
-      const av = bot - top - m * 2;
-      Lp = { x: m, y: top, w: W - m * 2, h: av * 0.4 };
-      Mp = { x: m, y: top + av * 0.4 + m, w: W - m * 2, h: av * 0.37 };
-      Rp = { x: m, y: Mp.y + Mp.h + m, w: W - m * 2, h: av * 0.23 };
+      const aw = W - m * 3,
+        ew = aw * 0.47,
+        mw = aw - ew,
+        mh = Math.min(H * 0.26, mw * 1.05),
+        tw = W - m * 2,
+        tH = bh + Math.min((tw - s * 1.8) / 4.75, H * 0.1) + s * 2.2,
+        ty = H - m - tH;
+      Mp = { x: plus(mw), y: th + m, w: mw, h: mh };
+      Ep = { x: minus(ew), y: th + m, w: ew, h: Math.min(eh, mh) };
+      Tp = { x: m, y: ty, w: tw, h: tH };
+      Rp = { x: minus(aw * 0.6), y: ty - m - rh, w: aw * 0.6, h: rh };
     }
-    const Re = Lp.w * RE_K,
-      ex = Lp.x + Lp.w / 2,
-      apex = Lp.y + Lp.h * 0.83,
+    const cards = [Ep, Mp, Rp, Tp],
+      Re = W * RE_K,
+      ex = W / 2,
+      apex = land ? H * 0.7 : Rp.y - s * 7,
       ey = apex + Re,
-      kpx = (Lp.h * 0.83 - s * 3.6) / TOP_KM;
-    return { land, s, m, hh, top, bot, Lp, Mp, Rp, Re, ex, ey, kpx };
+      // the entry point (at most 1,850 km up) sits under the elements card
+      yl = ey - Re * Math.cos(0.7 * TH_MAX),
+      kpx = Math.max(0.01, Math.min((yl - Ep.y - Ep.h - s * 1.5) / 1850, (apex - th - s * 2) / TOP_KM));
+    return { land, s, m, th, bh, Ep, Mp, Rp, Tp, cards, Re, ex, ey, kpx, eRow, rRow };
   }
-  // limb plot: (position along the limb, altitude km) → screen
+  const inCard = (g, x, y, pad = 0) =>
+    g.cards.some(c => x > c.x - pad && x < c.x + c.w + pad && y > c.y - pad && y < c.y + c.h + pad);
+  // plot: (position along the limb, altitude km) → screen
   const LP = (g, sv, alt) => {
     const th = sv * TH_MAX,
       r = g.Re + alt * g.kpx;
@@ -135,24 +167,22 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
   const kmpx = g => spanKm / g.Mp.w;
   const llOf = (g, x, y) => {
     const k = kmpx(g),
-      cx = g.Mp.x + g.Mp.w * ix,
-      cy = g.Mp.y + g.Mp.h * iy;
-    return [latC - ((y - cy) * k) / 111, lonC + ((x - cx) * k) / (111 * Math.cos((latC * Math.PI) / 180))];
+      { Ix, Iy } = mapG(g);
+    return [latC - ((y - Iy) * k) / 111, lonC + ((x - Ix) * k) / (111 * Math.cos((latC * Math.PI) / 180))];
   };
   const pxOfLL = (g, la, lo) => {
     const k = kmpx(g),
-      cx = g.Mp.x + g.Mp.w * ix,
-      cy = g.Mp.y + g.Mp.h * iy;
-    return [cx + ((lo - lonC) * 111 * Math.cos((latC * Math.PI) / 180)) / k, cy - ((la - latC) * 111) / k];
+      { Ix, Iy } = mapG(g);
+    return [Ix + ((lo - lonC) * 111 * Math.cos((latC * Math.PI) / 180)) / k, Iy - ((la - latC) * 111) / k];
   };
 
   // the map's drawing area, the impact point, and each solution's 99 % semi-major axis and centre (px)
   const mapG = g => {
-    const { Mp } = g,
-      bh = g.s * 2.3,
+    const { Mp, bh } = g,
       mw = Mp.w - 2,
-      mh = Mp.h - bh - 1;
-    return { mx0: Mp.x + 1, my0: Mp.y + bh, mw, mh, nm: Math.min(mw, mh), Ix: Mp.x + Mp.w * ix, Iy: Mp.y + Mp.h * iy };
+      mh = Mp.h - bh - 1,
+      my0 = Mp.y + bh;
+    return { mx0: Mp.x + 1, my0, mw, mh, nm: Math.min(mw, mh), Ix: Mp.x + 1 + mw * ix, Iy: my0 + mh * iy };
   };
   const a99 = (g, so) => mapG(g).nm * 0.5 * so.sz;
   const ctr = (g, so) => {
@@ -166,7 +196,7 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
   function layer(g) {
     const c = X.canvas,
       // the web fonts may still be loading on the first frames: build again once they are in
-      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${document.fonts ? document.fonts.status : ''}`;
+      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
     if (cache.k !== key) {
       const o = cache.c || document.createElement('canvas');
       o.width = c.width;
@@ -185,48 +215,33 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     return cache.c;
   }
   function drawStatic(g) {
-    const { s } = g;
-    header(g);
+    FR(0, 0, W, H, E.bg);
     limbStatic(g);
     mapStatic(g);
+    elStatic(g);
     readStatic(g);
-    // footer rule with ticks
-    const fy = g.bot + s * 1.3;
-    X.strokeStyle = A('a', 0.55);
-    X.lineWidth = 1;
-    L(g.m, fy, W - g.m, fy);
-    for (let i = 0; i <= 80; i++) {
-      const x = g.m + ((W - g.m * 2) * i) / 80;
-      L(x, fy, x, fy - s * (i % 10 ? 0.35 : 0.8));
-    }
+    tickStatic(g);
   }
-  function header(g) {
-    const { s, m, hh } = g,
-      jf = hh * 0.78;
-    TS('軌道追跡', m, m + jf * 0.92, FM(jf), A('a'), jf * 0.03, 'left', 'alphabetic', 0.94);
-    const x1 = m + MW('軌道追跡', FM(jf)) * 0.94 + s * 1.6,
-      ef = fit('ORBITAL TRACKING', z => FB(z, 900), Math.max(10, W - x1 - m - s * 20), hh * 0.46, 0.9);
-    T('ORBITAL TRACKING', x1, m + hh * 0.46, FB(ef, 900), A('a'), 'left', 'alphabetic', 0.9);
-    FR(x1, m + hh * 0.56, Math.min(W - x1 - m, s * 60), Math.max(1.5, s * 0.22), A('a'));
-    const sub = `${tg[1]}  //  TRACK No.${trk}  //  ${tg[0]}`;
-    T(sub, x1, m + hh * 0.82, FC(Math.min(s * 1.5, fit(sub, z => FC(z, 700), W - x1 - m, 99)), 700), A('a', 0.85));
-  }
-  function bar(r, title, jp, g) {
-    const { s } = g,
-      bh = s * 2.3;
-    FR(r.x, r.y, r.w, bh, A('a'));
-    const f = FB(bh * 0.62, 900);
+  // a card: translucent black, a filled title bar, a frame with a second hairline outside it
+  function card(r, title, jp, g, k = 'a') {
+    const { s, bh } = g,
+      o = s * 0.35;
+    FR(r.x, r.y, r.w, r.h, 'rgba(0,0,0,.86)');
+    FR(r.x, r.y, r.w, bh, A(k));
+    const f = FB(bh * 0.62, 900),
+      jf = FM(bh * 0.7),
+      tw = MW(title, f) * 0.92;
     T(title, r.x + s * 0.7, r.y + bh * 0.54, f, '#000', 'left', 'middle', 0.92);
-    TS(jp, r.x + r.w - s * 0.7, r.y + bh * 0.56, FM(bh * 0.7), '#000', bh * 0.02, 'right', 'middle');
-    SR(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, A('a', 0.7), Math.max(1, s * 0.12));
-    return bh;
+    if (tw + MW(jp, jf) + s * 2.4 < r.w)
+      TS(jp, r.x + r.w - s * 0.7, r.y + bh * 0.56, jf, '#000', bh * 0.02, 'right', 'middle');
+    SR(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, A(k, 0.8), Math.max(1, s * 0.14));
+    SR(r.x - o, r.y - o, r.w + o * 2, r.h + o * 2, A(k, 0.35), 1);
   }
   function limbStatic(g) {
-    const { s, Lp, Re, ex, ey, kpx } = g;
-    const bh = bar(Lp, 'TRAJECTORY PLOT  //  PLANE OF TRACK', '軌道面', g);
+    const { s, th, Re, ex, ey, kpx } = g;
     X.save();
     X.beginPath();
-    X.rect(Lp.x + 1, Lp.y + bh, Lp.w - 2, Lp.h - bh - 1);
+    X.rect(0, th, W, H - th);
     X.clip();
     // atmosphere: a flat band up to the entry interface
     X.fillStyle = A('c', 0.16);
@@ -243,15 +258,15 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     X.strokeStyle = A('a', 0.16);
     X.lineWidth = 1;
     X.beginPath();
-    for (let y = ey - Re; y < Lp.y + Lp.h; y += Math.max(3, s * 0.55)) {
-      X.moveTo(Lp.x, Math.round(y) + 0.5);
-      X.lineTo(Lp.x + Lp.w, Math.round(y) + 0.5);
+    for (let y = ey - Re; y < H; y += Math.max(3, s * 0.55)) {
+      X.moveTo(0, Math.round(y) + 0.5);
+      X.lineTo(W, Math.round(y) + 0.5);
     }
     X.stroke();
     X.restore();
     // altitude shells and longitude spokes
     X.lineWidth = 1;
-    for (let a = 200; a <= TOP_KM + 400; a += 200) {
+    for (let a = 200; a <= TOP_KM + 1200; a += 200) {
       X.strokeStyle = A('a', a % 1000 ? 0.18 : 0.38);
       X.beginPath();
       X.arc(ex, ey, Re + a * kpx, 0, TAU);
@@ -266,24 +281,19 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     const deg = Math.PI / 180,
       l0 = lonOf(0);
     for (let d = Math.ceil((l0 - 30) / 2) * 2; d <= l0 + 30; d += 2) {
-      const th = (d - l0) * deg,
+      const a = (d - l0) * deg,
         big = d % 10 === 0;
       X.strokeStyle = A('a', big ? 0.4 : 0.2);
       X.beginPath();
-      X.moveTo(ex + (Re - s * 1.2) * Math.sin(th), ey - (Re - s * 1.2) * Math.cos(th));
-      X.lineTo(ex + (Re + 2600 * kpx) * Math.sin(th), ey - (Re + 2600 * kpx) * Math.cos(th));
+      X.moveTo(ex + (Re - s * 1.2) * Math.sin(a), ey - (Re - s * 1.2) * Math.cos(a));
+      X.lineTo(ex + (Re + 3600 * kpx) * Math.sin(a), ey - (Re + 3600 * kpx) * Math.cos(a));
       X.stroke();
       if (d % 4 === 0) {
-        const r = Re - s * 2.4;
-        T(
-          `${d >= 0 ? d : -d}°${d >= 0 ? 'E' : 'W'}`,
-          ex + r * Math.sin(th),
-          ey - r * Math.cos(th),
-          FT(s * 1.05),
-          A('a', 0.75),
-          'center',
-          'middle'
-        );
+        const r = Re - s * 2.4,
+          x = ex + r * Math.sin(a),
+          y = ey - r * Math.cos(a);
+        if (!inCard(g, x, y, s * 2))
+          T(`${d >= 0 ? d : -d}°${d >= 0 ? 'E' : 'W'}`, x, y, FT(s * 1.05), A('a', 0.75), 'center', 'middle');
       }
     }
     // the limb itself
@@ -302,58 +312,81 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
       X.stroke();
     }
     X.setLineDash([]);
-    // altitude labels down the left edge, orbit names at the right
-    const lx = Lp.x + s * 0.8;
-    for (let a = 400; a <= TOP_KM; a += 400) {
-      const r = Re + a * kpx,
-        dx = lx - ex,
-        y = ey - Math.sqrt(Math.max(0, r * r - dx * dx));
-      if (y < Lp.y + bh + s) continue;
-      T(`${a}`, lx, y - s * 0.3, FT(s * 1.1), A('a', 0.85), 'left', 'bottom');
-      T('km', lx + MW(`${a}`, FT(s * 1.1)) + s * 0.25, y - s * 0.3, FT(s * 0.8), A('a', 0.6), 'left', 'bottom');
-    }
+    // altitude labels down the edge the object comes from, orbit names down the other; a label a card would
+    // cover (even in part) is left out
     const ry = (alt, x) => {
-      const r = Re + alt * kpx,
-        dx = x - ex;
-      return ey - Math.sqrt(Math.max(0, r * r - dx * dx));
-    };
-    const rx = Lp.x + Lp.w - s * 0.8;
-    T('ENTRY INTERFACE 120km', rx, ry(120, rx) - s * 0.4, FC(s * 1.05, 700), A('b', 0.85), 'right', 'bottom');
-    for (const o of orbs)
-      T(`${o.name}  ${o.alt}km`, rx, ry(o.alt, rx) - s * 0.4, FC(s * 1.05, 700), A('g', 0.9), 'right', 'bottom');
-    // scale notes, top left
-    T('ALT km', lx, Lp.y + bh + s * 1.6, FB(s * 1.1, 800), A('a', 0.8), 'left', 'middle');
-    T('VERT ×1.5', lx, Lp.y + bh + s * 3, FT(s * 0.95), A('a', 0.55), 'left', 'middle');
-    X.restore();
-    // the orbital elements box
-    const b = elBox(g);
-    if (b) {
-      FR(b.x, b.y, b.w, b.h, 'rgba(0,0,0,.8)');
-      SR(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, A('a', 0.75), Math.max(1, s * 0.12));
-      FR(b.x, b.y, b.w, b.rh, A('a', 0.85));
-      T('ORBITAL ELEMENTS', b.x + b.f * 0.5, b.y + b.rh * 0.55, FB(b.f, 900), '#000', 'left', 'middle', 0.9);
-      TS('軌道要素', b.x + b.w - b.f * 0.5, b.y + b.rh * 0.55, FM(b.f * 0.95), '#000', 0.3, 'right', 'middle');
-      EL.forEach((e, i) => {
-        const y = b.y + b.rh * (i + 1.55);
-        T(e, b.x + b.f * 0.5, y, FC(b.f * 0.95, 700), A('a', 0.9), 'left', 'middle');
-        X.strokeStyle = A('a', 0.22);
-        X.lineWidth = 1;
-        L(b.x + b.f * 0.5, y + b.rh * 0.45, b.x + b.w - b.f * 0.5, y + b.rh * 0.45);
-      });
+        const r = Re + alt * kpx,
+          dx = x - ex;
+        return ey - Math.sqrt(Math.max(0, r * r - dx * dx));
+      },
+      hid = (x, y, w) => y < th + s * 2 || inCard(g, x, y, s) || inCard(g, x + w, y, s) || inCard(g, x + w, y - s, s),
+      L0 = dir > 0;
+    let top = null;
+    for (let a = 400; a <= TOP_KM; a += 400) {
+      const x = L0 ? s * 0.8 : W - s * 0.8,
+        y = ry(a, x);
+      if (hid(x, y, (L0 ? 1 : -1) * s * 5)) continue;
+      const lf = FT(s * 1.1),
+        t = `${a}`;
+      T(t, x, y - s * 0.3, lf, A('a', 0.85), L0 ? 'left' : 'right', 'bottom');
+      T(
+        'km',
+        x + (L0 ? 1 : -1) * (MW(t, lf) + s * 0.25),
+        y - s * 0.3,
+        FT(s * 0.8),
+        A('a', 0.6),
+        L0 ? 'left' : 'right',
+        'bottom'
+      );
+      if (!top || y < top[1]) top = [x, y];
     }
+    // scale notes over the highest altitude label
+    if (top) {
+      T('ALT km', top[0], top[1] - s * 2.2, FB(s * 1.1, 800), A('a', 0.8), L0 ? 'left' : 'right', 'middle');
+      T('VERT ×1.5', top[0], top[1] - s * 3.6, FT(s * 0.95), A('a', 0.55), L0 ? 'left' : 'right', 'middle');
+    }
+    for (const [alt, t, k] of [
+      [120, 'ENTRY INTERFACE 120km', 'b'],
+      ...orbs.map(o => [o.alt, `${o.name}  ${o.alt}km`, 'g']),
+    ]) {
+      const x = L0 ? W - s * 0.8 : s * 0.8,
+        y = ry(alt, x) - s * 0.4,
+        f = FC(s * 1.05, 700);
+      if (!hid(x, y, (L0 ? -1 : 1) * MW(t, f))) T(t, x, y, f, A(k, 0.88), L0 ? 'right' : 'left', 'bottom');
+    }
+    // the radar site on the limb
+    const [rx, rY] = LP(g, sR, 0),
+      [rx2, ry2] = LP(g, sR, 70),
+      rd = s * 0.8;
+    X.fillStyle = A('g');
+    X.beginPath();
+    X.arc(rx2, ry2, rd, Math.PI * 0.15, Math.PI * 1.15, true);
+    X.closePath();
+    X.fill();
+    X.strokeStyle = A('g');
+    X.lineWidth = Math.max(1.5, s * 0.18);
+    L(rx, rY, rx2, ry2);
+    T(radar, rx2 + rd * 1.6, ry2 - rd * 0.6, FB(s * 1.05, 800), A('g'), 'left', 'bottom', 0.9);
+    X.restore();
   }
   const EL = ['SEMI-MAJOR AXIS', 'ECCENTRICITY', 'INCLINATION', 'R.A. ASC. NODE', 'ARG. OF PERIGEE', 'PERIGEE ALT'];
-  // the elements box sits high on the side the object is heading for (landscape panels only)
+  // the elements card's rows: label font size and row pitch
   function elBox(g) {
-    const { s, Lp } = g,
-      w = Math.min(Lp.w * 0.34, s * 24),
-      f = Math.min(s * 1.05, w / 17),
-      rh = f * 1.75,
-      h = rh * (EL.length + 1.1);
-    if (!g.land || w < s * 15 || h > Lp.h * 0.42) return null;
-    const x = dir > 0 ? Lp.x + Lp.w - s * 1.2 - w : Lp.x + s * 7,
-      y = Lp.y + s * 2.3 + s * 1.2;
-    return { x, y, w, h, rh, f };
+    const { s, Ep, bh } = g,
+      rh = Math.min(g.eRow, (Ep.h - bh - s * 0.8) / EL.length),
+      f = Math.min(s * 1.05, Ep.w / 17, rh * 0.62);
+    return { x: Ep.x, y: Ep.y, w: Ep.w, h: Ep.h, rh, f, y0: Ep.y + bh + s * 0.4 };
+  }
+  function elStatic(g) {
+    const b = elBox(g);
+    card(g.Ep, 'ORBITAL ELEMENTS', '軌道要素', g);
+    EL.forEach((e, i) => {
+      const y = b.y0 + b.rh * (i + 0.5);
+      T(e, b.x + b.f * 0.5, y, FC(b.f * 0.95, 700), A('a', 0.9), 'left', 'middle');
+      X.strokeStyle = A('a', 0.22);
+      X.lineWidth = 1;
+      L(b.x + b.f * 0.5, y + b.rh * 0.45, b.x + b.w - b.f * 0.5, y + b.rh * 0.45);
+    });
   }
   // the elements of solution k
   function elems(k) {
@@ -402,11 +435,8 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
   }
   function mapStatic(g) {
     const { s, Mp } = g;
-    const bh = bar(Mp, 'IMPACT PREDICTION', '落下予測', g),
-      x0 = Mp.x + 1,
-      y0 = Mp.y + bh,
-      w = Mp.w - 2,
-      h = Mp.h - bh - 1;
+    card(Mp, 'IMPACT PREDICTION', '落下予測', g);
+    const { mx0: x0, my0: y0, mw: w, mh: h } = mapG(g);
     X.save();
     X.beginPath();
     X.rect(x0, y0, w, h);
@@ -442,9 +472,7 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
           i = Math.min(gx - 1, fx | 0),
           tx = fx - i,
           n = j * (gx + 1) + i,
-          v =
-            (F[n] * (1 - tx) + F[n + 1] * tx) * (1 - ty) +
-            (F[n + gx + 1] * (1 - tx) + F[n + gx + 2] * tx) * ty,
+          v = (F[n] * (1 - tx) + F[n + 1] * tx) * (1 - ty) + (F[n + gx + 1] * (1 - tx) + F[n + gx + 2] * tx) * ty,
           al = v < 0 ? 0 : v < 0.18 ? 0.1 : v < 0.36 ? 0.17 : 0.26,
           o = (y * iw + x) * 4;
         im.data[o] = rgb[0];
@@ -513,12 +541,11 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     T('20km', sx + kb, sy - s * 0.3, FT(s * 0.9), A('w', 0.8), 'center', 'bottom');
     X.restore();
   }
-  // readout panel frame and labels
+  // the track-data card and the T-IMPACT card: frames and labels
   function readStatic(g) {
-    const { s, Rp } = g,
-      bh = bar(Rp, 'TRACK DATA', '観測値', g);
-    const L1 = rows(g, bh);
-    for (const r of L1) {
+    const { s } = g;
+    card(g.Rp, 'TRACK DATA', '観測値', g);
+    for (const r of rows(g)) {
       const ew = MW(r.en, FB(r.f, 800)) * 0.9 + s * 0.6,
         vw = MW(r.tpl, FT(r.f * 1.05)) + s * 0.8;
       T(r.en, r.x, r.y, FB(r.f, 800), A('a', 0.95), 'left', 'middle', 0.9);
@@ -528,9 +555,7 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
       X.lineWidth = 1;
       L(r.x, r.y + r.f * 0.85, r.x + r.w, r.y + r.f * 0.85);
     }
-    const tb = timerBox(g, bh);
-    T('T-IMPACT', tb.x, tb.y - tb.f * 0.2, FB(tb.f, 900), A('r'), 'left', 'bottom', 0.9);
-    TS('落下まで', tb.x + tb.w, tb.y - tb.f * 0.2, FM(tb.f * 0.9), A('r', 0.85), 0.3, 'right', 'bottom');
+    card(g.Tp, 'T-IMPACT', '落下まで', g, 'r');
   }
   // label, Japanese label, the widest value (the Japanese label is left out where it would meet the value)
   const RL = [
@@ -540,28 +565,45 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     ['OBS', '観測数', '000'],
     ['SOLUTION', '軌道解', '00 / 00'],
   ];
-  // the readout rows: left part of the panel (or the top, when the panel is narrow)
-  function rows(g, bh) {
-    const { s, Rp } = g,
-      side = Rp.w > Rp.h * 1.25,
+  function rows(g) {
+    const { s, Rp, bh } = g,
       x = Rp.x + s * 0.9,
-      w = side ? Rp.w * 0.5 - s * 1.6 : Rp.w - s * 1.8,
-      y0 = Rp.y + bh + s * 0.6,
-      hh = side ? Rp.h - bh - s * 1.2 : (Rp.h - bh) * 0.56,
-      rh = hh / RL.length,
+      w = Rp.w - s * 1.8,
+      y0 = Rp.y + bh + s * 0.3,
+      rh = (Rp.h - bh - s * 0.6) / RL.length,
       f = Math.min(rh * 0.5, s * 1.6, w / 11);
     return RL.map((r, i) => ({ en: r[0], jp: r[1], tpl: r[2], x, y: y0 + rh * (i + 0.5), w, f }));
   }
-  function timerBox(g, bh) {
-    const { s, Rp } = g,
-      side = Rp.w > Rp.h * 1.25,
-      x = side ? Rp.x + Rp.w * 0.5 + s * 0.4 : Rp.x + s * 0.9,
-      w = side ? Rp.w * 0.5 - s * 1.3 : Rp.w - s * 1.8,
-      yt = side ? Rp.y + bh : Rp.y + bh + (Rp.h - bh) * 0.56,
-      ht = side ? Rp.h - bh : (Rp.h - bh) * 0.44,
-      f = Math.min(s * 1.5, ht * 0.2),
-      dh = Math.min(ht - f * 2.6, w / 4.6);
-    return { x, y: yt + (ht - dh) / 2 + f * 0.6, w, h: dh, f };
+  // the ticker's parts: the filled title block, the state chip's place, the scrolling line's window, the live
+  // numbers at the right (portrait: a second line under the first)
+  function tickGeo(g) {
+    const { s, th, land } = g,
+      lh = land ? th : th * 0.54,
+      jf = FM(lh * 0.6),
+      ef = FB(lh * 0.42, 900),
+      bw = MW('軌道追跡', jf) + MW('ORBITAL TRACKING', ef) * 0.9 + s * 2.4,
+      cf = lh * 0.42,
+      cw = MW('COMPUTING ORBIT', FB(cf, 700)) + cf * 0.9 + s,
+      y2 = land ? 0 : lh,
+      h2 = land ? th : th - lh,
+      x2 = land ? bw + s * 0.8 + cw + s : 0,
+      nw = land ? s * 30 : W * 0.3;
+    return { lh, jf, ef, bw, cf, x2, y2, h2, sw: W - x2 - nw, nw };
+  }
+  function tickStatic(g) {
+    const { s, th } = g,
+      k = tickGeo(g);
+    FR(0, 0, W, th, '#000');
+    FR(0, th - Math.max(1.5, s * 0.16), W, Math.max(1.5, s * 0.16), A('a'));
+    FR(0, 0, k.bw, k.lh - Math.max(1.5, s * 0.16), A('a'));
+    TI('軌道追跡', s * 0.8, k.lh * 0.53, k.jf, '#000', 'left', 'middle', 1, k.lh * 0.02);
+    TI('ORBITAL TRACKING', s * 1.4 + MW('軌道追跡', k.jf), k.lh * 0.54, k.ef, '#000', 'left', 'middle', 0.9);
+    // the scrolling line's window: ticks above and below
+    X.strokeStyle = A('a', 0.45);
+    X.lineWidth = 1;
+    for (let x = k.x2 + s; x < k.x2 + k.sw; x += s * 1.6) {
+      L(x, k.y2 + s * 0.3, x, k.y2 + s * 0.3 + s * (Math.round(x / s) % 8 ? 0.3 : 0.6));
+    }
   }
 
   /* ---------- per frame ---------- */
@@ -569,7 +611,7 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     dur: DUR,
     draw(lt) {
       const g = geo(),
-        { s, Lp, Mp } = g;
+        { s, th, Mp } = g;
       X.drawImage(layer(g), 0, 0, W, H);
       once('in', true, () => sfx('stat'));
       once('rd', lt > 0.3, () => sfx('radio'));
@@ -585,12 +627,12 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
       if (ks >= 0) once('s' + ks, true, () => sfx('blip', 1800 + ks * 180));
       once('fix', fixed, () => sfx('lock'));
 
-      /* --- the limb plot --- */
-      const bh = s * 2.3;
+      /* --- the plot, clipped round the cards --- */
       X.save();
       X.beginPath();
-      X.rect(Lp.x + 1, Lp.y + bh, Lp.w - 2, Lp.h - bh - 1);
-      X.clip();
+      X.rect(0, th, W, H - th);
+      for (const c of g.cards) X.rect(c.x - s * 0.4, c.y - s * 0.4, c.w + s * 0.8, c.h + s * 0.8);
+      X.clip('evenodd');
       // satellites on their orbits, stepped on twos
       const q2 = quant(lt, 12);
       for (const o of orbs) {
@@ -683,9 +725,10 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
         for (const [x, y] of pts) X.rect(x - ps / 2, y - ps / 2, ps, ps);
         X.fill();
         const [nx, ny] = pts[n - 1];
-        if (flip(lt, 12)) brackets(nx - ps * 2.2, ny - ps * 2.2, ps * 4.4, ps * 4.4, ps * 1.1, A('w'), Math.max(1.5, s * 0.15));
-        // the target's tag follows the newest fix: ahead of it and above, unless that runs into the elements box
-        // or out of the panel, then below, then behind
+        if (flip(lt, 12))
+          brackets(nx - ps * 2.2, ny - ps * 2.2, ps * 4.4, ps * 4.4, ps * 1.1, A('w'), Math.max(1.5, s * 0.15));
+        // the target's tag follows the newest fix: ahead of it and above, unless that runs into a card or off the
+        // screen, then below, then behind
         const fs = s * 1.05,
           lines = [
             [tg[1], 1],
@@ -693,13 +736,12 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
           ],
           bw = Math.max(...lines.map(l => MW(l[0], FC(fs * l[1], 700)))) + fs * 1.1,
           bhh = fs * 1.85 * 1.18 + fs * 0.55,
-          eb = elBox(g),
           hit = (x, y) =>
-            x < Lp.x + 2 ||
-            x + bw > Lp.x + Lp.w - 2 ||
-            y < Lp.y + bh + 2 ||
-            y + bhh > Lp.y + Lp.h - 2 ||
-            (eb && x < eb.x + eb.w && x + bw > eb.x && y < eb.y + eb.h && y + bhh > eb.y);
+            x < 2 ||
+            x + bw > W - 2 ||
+            y < th + 2 ||
+            y + bhh > H - 2 ||
+            g.cards.some(c => x < c.x + c.w + s && x + bw > c.x - s && y < c.y + c.h + s && y + bhh > c.y - s);
         let pick0 = null;
         for (const [sd, up] of [
           [dir, true],
@@ -724,45 +766,43 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
           mbox(lines, bx, by, fs, 'r', 'left');
         }
       } else if (flip(lt, 4))
-        T('ACQUIRING', Lp.x + Lp.w / 2, Lp.y + Lp.h * 0.35, FB(s * 2.4, 900), A('r'), 'center', 'middle', 0.9);
-      // the radar site on the limb and its sightline to the newest fix
-      const [rx, ry] = LP(g, sR, 0),
-        [rx2, ry2] = LP(g, sR, 70),
-        rd = s * 0.8;
-      X.fillStyle = A('g');
-      X.beginPath();
-      X.arc(rx2, ry2, rd, Math.PI * 0.15, Math.PI * 1.15, true);
-      X.closePath();
-      X.fill();
-      X.strokeStyle = A('g');
-      X.lineWidth = Math.max(1.5, s * 0.18);
-      L(rx, ry, rx2, ry2);
-      T(radar, rx2 + rd * 1.6, ry2 - rd * 0.6, FB(s * 1.05, 800), A('g'), 'left', 'bottom', 0.9);
+        T('ACQUIRING', W / 2, th + (H - th) * 0.4, FB(s * 2.4, 900), A('r'), 'center', 'middle', 0.9);
+      // the radar's sightline to the newest fix
       if (n) {
-        const p = LP(g, sAt(last.u) + last.ds, altAt(last.u) + last.da),
+        const [rx2, ry2] = LP(g, sR, 70),
+          p = LP(g, sAt(last.u) + last.ds, altAt(last.u) + last.da),
           km = (Math.hypot(p[0] - rx2, p[1] - ry2) * 6378) / g.Re;
         X.setLineDash([s * 0.25, s * 0.35]);
         X.strokeStyle = A('g', 0.75);
         X.lineWidth = 1;
         L(rx2, ry2, p[0], p[1]);
         X.setLineDash([]);
-        T(`R ${fmt(km, 0)}km`, (rx2 + p[0]) / 2 + s * 0.5, (ry2 + p[1]) / 2, FT(s * 0.95), A('g', 0.9), 'left', 'middle');
+        T(
+          `R ${fmt(km, 0)}km`,
+          (rx2 + p[0]) / 2 + s * 0.5,
+          (ry2 + p[1]) / 2,
+          FT(s * 0.95),
+          A('g', 0.9),
+          'left',
+          'middle'
+        );
       }
       X.restore();
-      const eb = elBox(g);
-      if (eb) {
-        const v = ks >= 0 ? elems(ks) : null;
-        EL.forEach((_, i) => {
-          const y = eb.y + eb.rh * (i + 1.55),
-            f = FT(eb.f),
-            t = v ? v[i] : '---.---',
-            hot = fresh && flip(lt, 24);
-          if (hot) FR(eb.x + eb.w - eb.f * 0.4 - MW(t, f) - s * 0.3, y - eb.rh * 0.4, MW(t, f) + s * 0.4, eb.rh * 0.8, A('a'));
-          T(t, eb.x + eb.w - eb.f * 0.5, y, f, hot ? '#000' : A(i === 5 && v ? 'r' : 'w'), 'right', 'middle');
-        });
-      }
 
-      /* --- the impact map --- */
+      /* --- the elements card --- */
+      const eb = elBox(g),
+        v = ks >= 0 ? elems(ks) : null;
+      EL.forEach((_, i) => {
+        const y = eb.y0 + eb.rh * (i + 0.5),
+          f = FT(eb.f),
+          t = v ? v[i] : '---.---',
+          hot = fresh && flip(lt, 24);
+        if (hot)
+          FR(eb.x + eb.w - eb.f * 0.4 - MW(t, f) - s * 0.3, y - eb.rh * 0.4, MW(t, f) + s * 0.4, eb.rh * 0.8, A('a'));
+        T(t, eb.x + eb.w - eb.f * 0.5, y, f, hot ? '#000' : A(i === 5 && v ? 'r' : 'w'), 'right', 'middle');
+      });
+
+      /* --- the impact map card --- */
       const { mx0, my0, mw, mh, nm, Ix, Iy } = mapG(g);
       X.save();
       X.beginPath();
@@ -772,7 +812,12 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
       X.strokeStyle = A('r', 0.4);
       X.lineWidth = 1;
       X.setLineDash([s * 0.8, s * 0.5]);
-      L(Ix - Math.cos(phi) * nm * 2, Iy - Math.sin(phi) * nm * 2, Ix + Math.cos(phi) * nm * 2, Iy + Math.sin(phi) * nm * 2);
+      L(
+        Ix - Math.cos(phi) * nm * 2,
+        Iy - Math.sin(phi) * nm * 2,
+        Ix + Math.cos(phi) * nm * 2,
+        Iy + Math.sin(phi) * nm * 2
+      );
       X.setLineDash([]);
       if (!so) {
         if (flip(lt, 3))
@@ -795,7 +840,7 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
         const [cx, cy] = ctr(g, so),
           a = a99(g, so),
           rot = phi + so.rot,
-          el = (k, fill, stroke, lw) => {
+          ell = (k, fill, stroke, lw) => {
             X.beginPath();
             X.ellipse(cx, cy, (a * k) / P99, ((a * k) / P99) * ecc, rot, 0, TAU);
             if (fill) {
@@ -810,9 +855,9 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
           };
         const lw = Math.max(1.5, s * 0.2),
           inv = fresh && !flip(lt, 24);
-        el(P99, inv ? A('b', 0.35) : A('b', 0.08), A('b'), lw);
-        el(P90, inv ? A('a', 0.45) : A('a', 0.12), A('a'), lw);
-        el(P50, inv ? A('w', 0.8) : A('r', 0.55), A('r'), lw);
+        ell(P99, inv ? A('b', 0.35) : A('b', 0.08), A('b'), lw);
+        ell(P90, inv ? A('a', 0.45) : A('a', 0.12), A('a'), lw);
+        ell(P50, inv ? A('w', 0.8) : A('r', 0.55), A('r'), lw);
         // percentage tags along the semi-minor axis
         const nx = -Math.sin(rot),
           ny = Math.cos(rot),
@@ -851,32 +896,31 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
         X.stroke();
         if (on) {
           const [la, lo] = llOf(g, cx, cy),
-            right = cx < mx0 + mw * 0.55,
-            bx = right ? cx + r * 2.2 : cx - r * 2.2,
-            by = cy - s * 7.6 > my0 + s ? cy - s * 7.6 : cy + r * 1.8;
-          X.strokeStyle = A('r');
-          X.lineWidth = Math.max(1.5, s * 0.16);
-          L(cx + (right ? r : -r) * 0.72, cy - r * 0.72, bx, by + s * 2);
-          mbox(
-            [
+            lines = [
               ['落下予測地点', 1.2],
               ['IMPACT POINT', 1],
               [`${dms(la, 'N', 'S')} ${dms(lo, 'E', 'W')}`, 0.75],
               [`CEP ${fmt(a99(g, sols[NSOL - 1]) * kmpx(g) * 1000 * (P50 / P99), 0)} m`, 0.75],
             ],
-            bx,
-            by,
-            s * 1.3,
-            'r',
-            right ? 'left' : 'right'
-          );
+            // the callout goes on the side with more room, a size smaller where even that is too narrow
+            f0 = s * 1.3,
+            cw = Math.max(...lines.map(l => MW(l[0], l[1] > 1 ? FM(f0 * l[1], 900) : FC(f0 * l[1], 700)))) + f0 * 1.1,
+            rR = mx0 + mw - (cx + r * 2.2) - s * 0.4,
+            rL = cx - r * 2.2 - mx0 - s * 0.4,
+            right = rR >= rL,
+            fs = f0 * Math.min(1, Math.max(rR, rL) / cw),
+            bx = right ? cx + r * 2.2 : cx - r * 2.2,
+            by = cy - s * 7.6 > my0 + s ? cy - s * 7.6 : cy + r * 1.8;
+          X.strokeStyle = A('r');
+          X.lineWidth = Math.max(1.5, s * 0.16);
+          L(cx + (right ? r : -r) * 0.72, cy - r * 0.72, bx, by + s * 2);
+          mbox(lines, bx, by, fs, 'r', right ? 'left' : 'right');
         }
       }
       X.restore();
 
-      /* --- readouts --- */
-      const L1 = rows(g, bh),
-        alt = last ? altAt(last.u) + last.da : alt0 + 60,
+      /* --- the track-data card --- */
+      const alt = last ? altAt(last.u) + last.da : alt0 + 60,
         vel = v0 + (last ? 0.85 * last.u ** 2 + last.ds * 8 : 0),
         err = so ? ((a99(g, so) * P90) / P99) * kmpx(g) : null,
         val = [
@@ -886,40 +930,42 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
           pad(n, 3),
           ks < 0 ? 'NONE' : fixed ? 'FIXED' : `${pad(ks + 1, 2)} / ${pad(NSOL, 2)}`,
         ];
-      L1.forEach((r, i) => {
+      rows(g).forEach((r, i) => {
         const hot = (i === 2 || i === 4) && fresh && flip(lt, 24),
           f = FT(r.f * 1.05);
         if (hot) FR(r.x + r.w - MW(val[i], f) - s * 0.5, r.y - r.f * 0.62, MW(val[i], f) + s * 0.6, r.f * 1.24, A('a'));
         T(val[i], r.x + r.w - s * 0.2, r.y, f, hot ? '#000' : A(i === 4 && fixed ? 'r' : 'w'), 'right', 'middle');
       });
-      const tb = timerBox(g, bh),
-        rem = Math.max(0, T0 - quant(lt, 24)),
-        mm = Math.floor(rem / 60),
-        ss = Math.floor(rem % 60),
-        ff = Math.floor((rem % 1) * 100),
-        str = `${pad(mm)}:${pad(ss)}:${pad(ff)}`,
-        dw = seven(str, -9999, -9999, tb.h, '#000', '#000'),
-        dh = Math.min(tb.h, (tb.h * tb.w) / Math.max(1, dw));
-      seven(str, tb.x, tb.y + (tb.h - dh), dh, A('r'), A('r', 0.08));
 
-      // header: the status chip, top right
-      const st = fixed ? 'SOLUTION FIXED' : ks >= 0 ? 'COMPUTING ORBIT' : 'TRACKING',
-        cf = s * 1.5;
-      if (!fresh || flip(lt, 24)) lbox(st, W - g.m, g.m + g.hh * 0.14, cf, fixed ? 'r' : 'a', fixed || flip(lt, 2), 'right');
-      // footer: the fit's numbers
-      const rs = so ? (0.9 * 0.55 ** ks + 0.02 * hash(n)).toFixed(4) : '-.----';
-      T(
-        `MAGI ORBIT DETERMINATION // BATCH LEAST SQUARES // OBS ${pad(n, 3)} // RESIDUAL ${rs} // EPOCH ${pad(
-          Math.floor(lt * 24),
-          4
-        )}`,
-        g.m,
-        g.bot + s * 0.85,
-        FT(s * 0.95),
-        A('a', 0.75),
-        'left',
-        'bottom'
-      );
+      /* --- the T-IMPACT card --- */
+      const { Tp, bh } = g,
+        rem = Math.max(0, T0 - quant(lt, 24)),
+        str = `${pad(Math.floor(rem / 60))}:${pad(Math.floor(rem % 60))}:${pad(Math.floor((rem % 1) * 100))}`,
+        dh0 = Tp.h - bh - s * 2.2,
+        dw = seven(str, -9999, -9999, dh0, '#000', '#000'),
+        dh = Math.min(dh0, (dh0 * (Tp.w - s * 1.8)) / Math.max(1, dw));
+      seven(str, Tp.x + Tp.w / 2, Tp.y + bh + (Tp.h - bh - dh) / 2, dh, A('r'), A('r', 0.08), 'center');
+
+      /* --- the ticker: the state chip, the scrolling line, the fit's live numbers --- */
+      const k = tickGeo(g),
+        st = fixed ? 'SOLUTION FIXED' : ks >= 0 ? 'COMPUTING ORBIT' : 'TRACKING';
+      if (!fresh || flip(lt, 24))
+        lbox(st, k.bw + s * 0.8, (k.lh - k.cf * 1.45) / 2, k.cf, fixed ? 'r' : 'a', fixed || flip(lt, 2), 'left');
+      const tf = FT(Math.min(s * 1.1, k.h2 * 0.42)),
+        tw = MW(tick, tf),
+        off = (Math.floor(lt * 12) * s * 0.9) % tw,
+        ty = k.y2 + k.h2 * 0.56;
+      X.save();
+      X.beginPath();
+      X.rect(k.x2, k.y2, k.sw, k.h2);
+      X.clip();
+      for (let x = k.x2 + s - off; x < k.x2 + k.sw; x += tw) TI(tick, x, ty, tf, A('a', 0.85), 'left', 'middle');
+      X.restore();
+      const rs = so ? (0.9 * 0.55 ** ks + 0.02 * hash(n)).toFixed(4) : '-.----',
+        num = g.land
+          ? `OBS ${pad(n, 3)}  //  RESIDUAL ${rs}  //  EPOCH ${pad(Math.floor(lt * 24), 4)}`
+          : `OBS ${pad(n, 3)}  RES ${rs}`;
+      T(num, W - s * 0.8, ty, FT(Math.min(s * 1.05, k.h2 * 0.4)), A('w', 0.9), 'right', 'middle');
     },
   });
 });

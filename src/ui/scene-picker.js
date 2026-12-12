@@ -5,6 +5,7 @@ import { go, startDash, startEvent } from '../app.js';
 import { $ } from './dom.js';
 import { booted, wake } from './controls.js';
 import { buildPreviews } from './previews.js';
+import { sceneToast } from './toast.js';
 
 const SCENES = [
   ['dash', 'Monitors'],
@@ -80,6 +81,33 @@ const SCENES = [
   ['bulkhead', 'Bulkhead control'],
   ['turrets', 'Weapon systems'],
   ['lissajous', 'Sync oscilloscope'],
+  ['cityshift', 'City retraction'],
+  ['weather', 'Atmospheric data'],
+  ['comms', 'Communications'],
+  ['cardio', 'Pilot vital signs'],
+  ['horizon', 'Flight attitude'],
+  ['bakelite', 'Containment injection'],
+  ['cable', 'Umbilical cable'],
+  ['cipher', 'Decryption'],
+  ['freight', 'Freight elevators'],
+  ['teletype', 'Teleprinter'],
+  ['jamming', 'Electronic warfare'],
+  ['satlink', 'Satellite uplink'],
+  ['traffic', 'Traffic control'],
+  ['grid', 'Power grid'],
+  ['perimeter', 'Perimeter sensors'],
+  ['spectrum', 'Spectral analysis'],
+  ['chrono', 'Clock synchronization'],
+  ['airlock', 'Airlock cycle'],
+  ['crane', 'Gantry crane'],
+  ['vault', 'Vault locks'],
+  ['radiation', 'Radiation monitoring'],
+  ['lifesupport', 'Life support'],
+  ['tapelib', 'Tape library'],
+  ['analyzer', 'Logic analyzer'],
+  ['access', 'Access control'],
+  ['firesupp', 'Fire suppression'],
+  ['selftest', 'MAGI self-diagnostic'],
 ];
 // scene list: RANDOM, or lock the show to one scene (clicks, SPACE and the cycle timer then replay only that scene)
 export const SCN = [['random', 'Random'], ...SCENES],
@@ -132,6 +160,29 @@ function pickScene(i) {
   if (state.trans) state.scPend = SCN[scnI][0];
   else goScene(SCN[scnI][0]);
 }
+// the arrow keys (owner, 2026-12-11): the next or previous scene in this list from the one on screen, wrapping
+// round. During a cut it counts from the scene the cut is going to. With a scene picked, the pick moves with it; on
+// RANDOM the show jumps there and goes on at random afterwards. A toast at the bottom centre names it.
+let nav = null; // the last scene the arrows asked for, and the cut taking the show there
+export function stepScene(d) {
+  const n = SCENES.length,
+    sc = state.scene,
+    cur =
+      state.scPend ||
+      (nav && state.trans && state.trans === nav.tr ? nav.id : sc ? (sc.type === 'dash' ? 'dash' : sc.id) : null);
+  let i = SCENES.findIndex(s => s[0] === cur);
+  if (i < 0) i = d > 0 ? -1 : 0;
+  const j = (((i + d) % n) + n) % n,
+    [id, name] = SCENES[j];
+  sceneToast(j + 1, n, name);
+  if (scnI !== 0) pickScene(j + 1);
+  else {
+    wake();
+    if (state.trans) state.scPend = id;
+    else goScene(id);
+  }
+  nav = { id, tr: state.trans };
+}
 function setAct(i) {
   scAct = clamp(i, 0, SCN.length - 1);
   [...scList.children].forEach((li, k) => li.classList.toggle('act', k === scAct));
@@ -155,6 +206,8 @@ function openList() {
     scList.style.bottom = innerHeight - r.top + 'px';
   }
   scList.hidden = false;
+  // keep the list on screen: it can be wider than its button (long names), so place it by its own width
+  scList.style.left = Math.max(8, Math.min(r.left, innerWidth - scList.offsetWidth - 8)) + 'px';
   scBtn.setAttribute('aria-expanded', 'true');
   setAct(scnI);
   buildPreviews(ICONS);

@@ -11,8 +11,40 @@ import { EV } from './registry.js';
 const VP = [1.052, -0.22],
   T1 = [0.05, 0.39],
   B1 = [0.733, 1.598],
-  at = (P, f) => [(VP[0] + (P[0] - VP[0]) * f) * W, (VP[1] + (P[1] - VP[1]) * f) * H],
+  // portrait (a phone held upright): the same wall seen from a camera turned further up, so the LEVEL axis crosses
+  // the top of the screen and the scale runs down the right side, every tag and number inside the frame
+  PG = { VP: [1.14, -0.05], T1: [0.13, 0.27], B1: [0.531, 1.4] },
   edge = k => 1 / (1 + 0.22 * k); // slab boundaries, evenly spaced in depth
+// the geometry for this frame: landscape uses the constants above and sizes in H, exactly as before. Portrait uses PG,
+// sizes its type to the axis's length on screen (so neighbouring LEVEL tags stay apart) and turns the tags to the
+// angle the axis makes there.
+function geo() {
+  if (W >= H)
+    return {
+      at: (P, f) => [(VP[0] + (P[0] - VP[0]) * f) * W, (VP[1] + (P[1] - VP[1]) * f) * H],
+      vp: VP,
+      t1: T1,
+      b1: B1,
+      U: H,
+      gap: W * 0.0065,
+      rot: -0.33,
+      ks: 1,
+    };
+  const { VP: v, T1: t, B1: b } = PG,
+    dx = (v[0] - t[0]) * W,
+    dy = (t[1] - v[1]) * H,
+    U = Math.min(H, Math.hypot(dx, dy) * 1.1);
+  return {
+    at: (P, f) => [(v[0] + (P[0] - v[0]) * f) * W, (v[1] + (P[1] - v[1]) * f) * H],
+    vp: v,
+    t1: t,
+    b1: b,
+    U,
+    gap: U * 0.0116,
+    rot: -Math.atan2(dy, dx),
+    ks: 1.35, // the scale's numbers have room to spare down the right side
+  };
+}
 
 // v1-S45, v4-S06b–S07: a perspective wall of mint slabs receding to the upper right under a dashed orange LEVEL
 // axis. The lit run's front edge jumps like a VU meter: every field (v1) or every 1–2 anime frames (v4), in bursts
@@ -50,7 +82,8 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
         mint = rb ? '#5cf0ff' : field ? '#58faa4' : '#4ef8a0',
         or = '#e08030',
         red = '#d04020',
-        j = level(lt);
+        j = level(lt),
+        { at, vp: VP, t1: T1, b1: B1, U, gap, rot, ks } = geo();
       FR(0, 0, W, H, '#000');
       once('in', true, () => sfx('stat'));
       const bi = bursts.findIndex(b => b.t > lt);
@@ -72,7 +105,7 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
         const f = edge(k),
           p = at(T1, f),
           q = at(B1, f);
-        X.lineWidth = Math.max(1, W * 0.0065 * f);
+        X.lineWidth = Math.max(1, gap * f);
         X.beginPath();
         X.moveTo(p[0], p[1]);
         X.lineTo(q[0], q[1]);
@@ -83,7 +116,7 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
       for (let m = -2; m < 120; m += 2) {
         const p = at(T1, 1 / (1 + 0.11 * m)),
           q = at(T1, 1 / (1 + 0.11 * (m + 1.15)));
-        X.lineWidth = Math.max(1, (H * 0.005) / (1 + 0.11 * m));
+        X.lineWidth = Math.max(1, (U * 0.005) / (1 + 0.11 * m));
         X.beginPath();
         X.moveTo(p[0], p[1]);
         X.lineTo(q[0], q[1]);
@@ -93,7 +126,7 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
       for (let m = 0; m < 6; m++) {
         const f = 1 / (1.18 + 0.545 * m),
           p = at(T1, f),
-          s = f * H;
+          s = f * U;
         X.lineWidth = Math.max(1, s * 0.006);
         X.beginPath();
         X.moveTo(p[0] - s * 0.012, p[1] - s * 0.13);
@@ -101,7 +134,7 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
         X.stroke();
         X.save();
         X.translate(p[0] - s * 0.02, p[1] - s * 0.08);
-        X.rotate(-0.33);
+        X.rotate(rot);
         T('LEVEL', 0, 0, FB(s * 0.042, 700), red, 'right', 'middle');
         T(String(3 - m).padStart(2, '0') + '+', s * 0.035, -s * 0.004, FB(s * 0.06, 800), red, 'left', 'middle', 0.8);
         X.restore();
@@ -110,7 +143,7 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
       for (let k = 1; k < 26; k++) {
         const f = edge(k),
           q = at(B1, f),
-          s = f * H,
+          s = f * U,
           y = q[1];
         if (q[1] > H * 1.05) continue;
         const x = q[0];
@@ -121,7 +154,15 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
         X.lineTo(x + s * 0.04, y - s * 0.008);
         X.stroke();
         const v = 3 - k;
-        T(v > 0 ? '+' + v : v === 0 ? '±0' : String(v), x + s * 0.05, y, FB(s * 0.048, 800), red, 'left', 'middle');
+        T(
+          v > 0 ? '+' + v : v === 0 ? '±0' : String(v),
+          x + s * 0.05,
+          y,
+          FB(s * 0.048 * ks, 800),
+          red,
+          'left',
+          'middle'
+        );
       }
     },
   });

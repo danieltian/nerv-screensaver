@@ -1,50 +1,45 @@
 import { H, W, X } from '../core/canvas.js';
-import { chance, clamp, flip, lerp, mkOnce, pad, pick, ri, rr } from '../core/util.js';
+import { chance, clamp, flip, lerp, mkOnce, pad, pick, quant, ri, rr } from '../core/util.js';
 import { A } from '../core/era.js';
-import { FB, FC, FM, MW, TI, fit } from '../core/type.js';
+import { FB, FC, FM, FT, MW, T, TI, fit } from '../core/type.js';
 import { flickered, FR, SR, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
 // a font fitted to maxW, at most maxS tall
-const fB = (s, maxW, maxS, w = 800, sx = 1) => FB(fit(s, z => FB(z, w), maxW, maxS, sx), w),
+const fB = (s, maxW, maxS, w = 800, sx = 1) =>
+    FB(
+      fit(s, z => FB(z, w), maxW, maxS, sx),
+      w
+    ),
   fM = (s, maxW, maxS) => FM(fit(s, z => FM(z), maxW, maxS)),
-  fC = (s, maxW, maxS) => FC(fit(s, z => FC(z, 700), maxW, maxS), 700);
+  fC = (s, maxW, maxS) =>
+    FC(
+      fit(s, z => FC(z, 700), maxW, maxS),
+      700
+    );
 
 const AF = 1 / 24,
-  HU = 1.7; // a group header's height, in rows
+  NR = 6; // rows in a column: the largest group
 
-/* An adaptive design space: 900 units on the short side, the long side following the window's shape (clamped), so
-   the board fills 16:9, 4:3 and portrait windows instead of letterboxing one layout. X.restore() after. */
-function space() {
-  const a = W / H,
-    port = a < 1,
-    dw = port ? 900 : clamp(900 * a, 1200, 1900),
-    dh = port ? clamp(900 / a, 1200, 1800) : 900,
-    s = Math.min(W / dw, H / dh);
+// diagonal stripes of width s over every rectangle in rs, as one clip and one fill
+function hatch(rs, c, s) {
   X.save();
-  X.translate((W - dw * s) / 2, (H - dh * s) / 2);
-  X.scale(s, s);
-  return [dw, dh, port];
-}
-// split the groups, in order, into ncol columns with the smallest tallest column (5 groups: a handful of splits)
-function split(loads, ncol) {
-  let best = null;
-  const go = (i, cols) => {
-    if (cols.length === ncol - 1) {
-      const c = [...cols, i],
-        st = [0, ...c.slice(0, -1)],
-        cl = c.map((e, k) => loads.slice(st[k], e).reduce((a, b) => a + b, 0));
-      if (cl.some(v => v === 0)) return;
-      const m = Math.max(...cl);
-      if (!best || m < best.m) best = { m, st, en: c };
-      return;
+  X.beginPath();
+  for (const [x, y, w, h] of rs) X.rect(x, y, w, h);
+  X.clip();
+  X.fillStyle = c;
+  X.beginPath();
+  for (const [x, y, w, h] of rs)
+    for (let i = -h - ((x + y) % (s * 2)); i < w + h; i += s * 2) {
+      X.moveTo(x + i, y + h);
+      X.lineTo(x + i + s, y + h);
+      X.lineTo(x + i + s + h, y);
+      X.lineTo(x + i + h, y);
+      X.closePath();
     }
-    for (let j = (cols.length ? cols[cols.length - 1] : 0) + 1; j < loads.length; j++) go(loads.length, [...cols, j]);
-  };
-  if (ncol <= 1) return { m: loads.reduce((a, b) => a + b, 0), st: [0], en: [loads.length] };
-  go(loads.length, []);
-  return best;
+  X.fill();
+  X.restore();
 }
 // a chunky check mark in a w×w box
 function check(x, y, w, c) {
@@ -60,16 +55,22 @@ function check(x, y, w, c) {
   X.fill();
 }
 
-/* Restraint release board: an original screen in the 1995 monitors' vocabulary, not drawn after a reference shot.
-   Numbered lock bolts No.01–22/24 in five groups (SAFETY LOCK of 2–4, FIRST / SECOND / THIRD LOCK BOLTS of 6,
-   UMBILICAL BRIDGE of 2, which goes second in some showings), each a row: the number, a bolt drawn in its clamp, a
-   flat LOCKED bar, a tick box. The groups let go in order, a bolt every 3–5 anime frames: one white cel, then the pin
-   pulls back out of the clamp in three drawings on twos, the bar turns RELEASED and the tick drops in. A cleared
-   group's header flips between outline and solid green on every anime frame for half a second, then stays solid.
-   In about half the showings one bolt sticks (?v=stuck|clean pins it): its bar flashes ERROR, the band reads NOT
-   RELEASED (red, 2.5 Hz), then RETRY, and it goes. The board ends on the band's ALL RELEASED / 拘束具 全解除, the
-   title block turning green with it. Groups flow into as many columns as the window's shape allows; a short
-   column's leftover is a hatched SPARE block. */
+/* Restraint release board: an original screen in the 1995 monitors' vocabulary, not drawn after a reference shot,
+   laid out as columns filling the width (the sync board's tall columns of slanted bars):
+   - one tall column per lock group: SAFETY LOCK of 2–4, FIRST / SECOND / THIRD LOCK BOLTS of 6, UMBILICAL BRIDGE
+     of 2 (which goes second in some showings). The column head carries the group's name and its state as a block
+     (固定 LOCKED, 作動 blinking while it runs, 解除 once clear); a cleared head flips between outline and solid
+     green on every anime frame for half a second, then stays solid. Under it, a cell per numbered bolt No.01–22/24:
+     the number, the bolt in its clamp, a tick box, and a status bar that is hazard-striped red while LOCKED. A
+     short column's leftover is a hatched SPARE block.
+   - the groups let go in order, a bolt every 3–5 anime frames: one white cel, then the pin pulls back out of the
+     clamp in three drawings on twos, the bar turns solid RELEASED and the tick drops in;
+   - the last column is the sequence: its head the released count (seven-segment) out of the total, then the unit
+     and the elapsed clock, a cell per bolt down the column beside a hazard strip that marches while it runs. In
+     about half the showings one bolt sticks (?v=stuck|clean pins it): its bar flashes ERROR and the sequence column
+     shows NOT RELEASED (red, swapping solid and outline at 2.5 Hz), then RETRY, and it goes. The board ends with
+     the sequence column turning green, ALL RELEASED running up it and 拘束具 全解除 down it, and the title green;
+   - the title is small, at the top left corner, with a hazard strip running on from it. */
 EV('restraint', { tv: 1.4, eoe: 1, rb: 1.2 }, 'tension', () => {
   const once = mkOnce(),
     unit = pick(['00', '01', '02', '01']),
@@ -111,173 +112,277 @@ EV('restraint', { tv: 1.4, eoe: 1, rb: 1.2 }, 'tension', () => {
     tAll = gs[gs.length - 1].t1 + 0.3,
     stuck = bolts.find(b => b.tf != null);
 
-  // ---- parts, in design units ----
-  function title([x, y, w, h], lt) {
-    const fin = lt >= tAll,
-      k = fin ? 'g' : 'a',
-      bw = w * 0.34,
-      j = '拘束具 解除';
-    FR(x, y, bw, h, A(k));
-    TI(j, x + bw / 2, y + h * 0.54, fM(j, bw * 0.88, h * 0.66), '#000', 'center', 'middle', 1, 2);
-    const ex = x + bw + 20,
-      ew = w * 0.42,
-      e = 'RESTRAINT RELEASE';
-    TI(e, ex, y + h * 0.5, fB(e, ew, h * 0.62, 900, 0.8), A(k), 'left', 'middle', 0.8);
-    const sub = 'LOCK BOLT RELEASE SEQUENCE // CAGE ' + pad(cage);
-    TI(sub, ex, y + h * 0.92, fC(sub, ew, h * 0.18), A(k), 'left', 'alphabetic');
-    // unit tag and the elapsed clock
-    const tw = w - bw - ew - 40,
-      rx = x + w - tw;
-    if (tw < 60) return;
-    SR(rx, y + 2, tw - 2, h - 4, A(k), 3);
-    const tg = 'EVA-' + unit;
-    TI(tg, rx + tw / 2, y + h * 0.27, fB(tg, tw * 0.8, h * 0.28, 900), A(k), 'center', 'middle');
-    const f = Math.floor(lt * 24),
-      clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24);
-    seven(clk, rx + tw / 2, y + h * 0.5, Math.min(h * 0.38, (tw * 0.86) / 4.9), A('w'), 'rgba(0,0,0,0)', 'center');
+  /* ---------- layout ---------- */
+  // the title strip, then the columns: five groups and the sequence, in one row, or in two on a tall screen
+  function geo() {
+    const port = W < H,
+      m = Math.min(W, H) * 0.025,
+      gap = Math.max(4, m * 0.55),
+      th = port ? Math.min(H * 0.045, W * 0.09) : Math.min(H * 0.07, W * 0.045),
+      top = m + th + gap * 1.4,
+      bot = H - m,
+      cols = [];
+    const kinds = [...gs.map((g, gi) => gi), -1]; // -1: the sequence column
+    if (!port) {
+      const u = (W - m * 2 - gap * 5) / 5.85;
+      let x = m;
+      kinds.forEach(k => {
+        const w = k < 0 ? u * 0.85 : u;
+        cols.push({ k, r: [x, top, w, bot - top] });
+        x += w + gap;
+      });
+    } else {
+      const ch = (bot - top - gap * 1.6) / 2,
+        u = (W - m * 2 - gap * 2) / 3;
+      kinds.forEach((k, i) =>
+        cols.push({ k, r: [m + (i % 3) * (u + gap), top + Math.floor(i / 3) * (ch + gap * 1.6), u, ch] })
+      );
+    }
+    return { port, m, gap, th, top, cols };
   }
 
-  function header(g, [x, y, w, h], lt) {
-    const clr = lt >= g.t1,
-      solid = clr && (lt - g.t1 > 0.5 || flip(lt - g.t1, 24)),
-      run = lt >= g.t0 && !clr,
-      k = clr ? 'g' : 'a';
+  /* ---------- the title, small at the corner ---------- */
+  function title(g, lt) {
+    const { m, th, port } = g,
+      fin = lt >= tAll,
+      k = fin ? 'g' : 'a',
+      j = '拘束具 解除',
+      jf = fM(j, W * 0.3, th * 0.64),
+      bw = MW(j, jf) + th * 0.6;
+    FR(m, m, bw, th, A(k));
+    TI(j, m + bw / 2, m + th * 0.54, jf, '#000', 'center', 'middle', 1, 1);
+    const ex = m + bw + th * 0.3,
+      e = 'RESTRAINT RELEASE',
+      ef = fB(e, W * (port ? 0.42 : 0.24), th * 0.5, 900, 0.8);
+    TI(e, ex, m + th * 0.38, ef, A(k), 'left', 'middle', 0.8);
+    const sub = 'LOCK BOLT RELEASE SEQUENCE // CAGE ' + pad(cage),
+      ew = MW(e, ef) * 0.8;
+    TI(sub, ex, m + th * 0.82, fC(sub, Math.max(ew, W * 0.18), th * 0.24), A(k, 0.9), 'left', 'middle');
+    // a hazard strip runs on from it to the edge, marching on twos while the bolts let go
+    const sx = ex + Math.max(ew, MW(sub, fC(sub, Math.max(ew, W * 0.18), th * 0.24))) + th * 0.5,
+      run = lt >= gs[0].t0 && !fin;
+    if (W - m - sx > th) {
+      FR(sx, m + th * 0.3, W - m - sx, th * 0.4, '#000');
+      stripes(sx, m + th * 0.3, W - m - sx, th * 0.4, A(k, 0.85), th * 0.2, run ? quant(lt, 12) * th * 1.2 : 0);
+    }
+  }
+
+  /* ---------- a group's column ---------- */
+  const headH = ([, , w, h]) => Math.min(h * 0.2, w * 0.62);
+  function head(gr, [x, y, w, h], lt) {
+    const clr = lt >= gr.t1,
+      solid = clr && (lt - gr.t1 > 0.5 || flip(lt - gr.t1, 24)),
+      run = lt >= gr.t0 && !clr,
+      k = clr ? 'g' : 'a',
+      p = Math.max(3, w * 0.05);
     if (solid) FR(x, y, w, h, A('g'));
     else {
       SR(x + 1.5, y + 1.5, w - 3, h - 3, A(k), 3);
-      SR(x + 7, y + 7, w - 14, h - 14, A(k), 1.5);
+      SR(x + 6, y + 6, w - 12, h - 12, A(k), 1.5);
     }
-    const c = solid ? '#000' : A(k),
-      tw = w * 0.72;
-    TI(g.jp, x + 14, y + h * 0.38, fM(g.jp, tw, h * 0.36), c, 'left', 'middle', 1, 1);
-    TI(g.en, x + 14, y + h * 0.75, fC(g.en, tw, h * 0.24), c, 'left', 'middle');
-    // the group's state tag at the right
-    const tg = clr ? '解除' : run ? '作動' : '固定',
-      ts = Math.min(h * 0.26, (w - tw - 30) * 0.4),
-      tk = clr ? 'g' : run ? 'a' : 'r';
-    if (ts > 6 && (!run || flip(lt, 6))) {
-      const bw = ts * 2.5,
-        bx = x + w - 12 - bw,
-        by = y + h * 0.5 - ts * 0.75;
-      if (solid) SR(bx, by, bw, ts * 1.5, '#000', 2);
-      else FR(bx, by, bw, ts * 1.5, A(tk));
-      TI(tg, bx + bw / 2, by + ts * 0.78, FM(ts), '#000', 'center', 'middle', 1, 0.5);
+    const c = solid ? '#000' : A(k);
+    TI(gr.jp, x + p * 1.3, y + h * 0.24, fM(gr.jp, w - p * 2.6, h * 0.24), c, 'left', 'middle', 1, 1);
+    TI(gr.en, x + p * 1.3, y + h * 0.46, fC(gr.en, w - p * 2.6, h * 0.15), c, 'left', 'middle');
+    // the group's state, as a block across the foot of the head, with its released count
+    const nr = gr.b.filter(b => lt >= b.t).length,
+      tg = clr ? '解除' : run ? '作動' : '固定',
+      te = clr ? 'RELEASED' : run ? 'ACTIVE' : 'LOCKED',
+      tk = clr ? 'g' : run ? 'a' : 'r',
+      bx = x + p * 1.3,
+      by = y + h * 0.6,
+      bw = w - p * 2.6,
+      bh = h * 0.3;
+    if (!run || flip(lt, 6)) {
+      if (solid) SR(bx, by, bw, bh, '#000', 2);
+      else FR(bx, by, bw, bh, A(tk));
+      const ts = Math.min(bh * 0.7, bw * 0.2),
+        tw = MW(tg, FM(ts)),
+        ef = fB(te, bw * 0.42, ts * 0.62, 900),
+        ew = MW(te, ef),
+        cn = `${pad(nr)}/${pad(gr.n)}`,
+        cf = FT(Math.min(bh * 0.5, bw * 0.12));
+      TI(tg, bx + bh * 0.3, by + bh * 0.52, FM(ts), '#000', 'left', 'middle', 1, 0.5);
+      TI(te, bx + bh * 0.4 + tw, by + bh * 0.54, ef, '#000', 'left', 'middle');
+      if (bh * 0.9 + tw + ew + MW(cn, cf) < bw)
+        T(cn, bx + bw - bh * 0.25, by + bh * 0.54, cf, '#000', 'right', 'middle');
     }
   }
 
-  function row(b, [x, y, w, h], lt) {
+  // a bolt's cell; a LOCKED bar's rectangle goes on `hz`, to be hazard-striped with the others in one pass
+  function cell(b, [x, y, w, h], lt, hz) {
     const r = lt - b.t,
       rel = r >= 0,
       err = !rel && b.tf != null && lt >= b.tf,
       retry = err && lt >= b.tf + 0.55,
       white = rel && r < AF,
       kp = rel ? Math.min(3, Math.floor(r * 12) + 1) : 0, // pin drawings
-      nw = w * 0.18,
-      gw = w * 0.15,
-      cw = Math.min(h * 0.8, w * 0.1),
-      bx = x + nw + gw + 12,
-      bw = w - nw - gw - cw - 26,
-      ac = A('a');
+      ac = A('a'),
+      p = Math.max(2, w * 0.035),
+      lh = h * 0.48, // the upper line: number, bolt, tick
+      cw = Math.min(lh * 0.86, w * 0.16);
+    SR(x + 0.5, y + 0.5, w - 1, h - 1, A('a', 0.3), 1);
     // the number
-    const ns = Math.min(h * 0.62, fit('00', s => FB(s, 900), nw * 0.62, 99));
-    TI('No.', x + 2, y + h * 0.62, FB(ns * 0.42, 800), ac, 'left', 'alphabetic');
-    TI(pad(b.no), x + nw - 4, y + h * 0.5, FB(ns, 900), rel ? A('g') : A('w'), 'right', 'middle', 0.9);
+    const nf = Math.min(
+        lh * 0.8,
+        fit('00', s => FB(s, 900), w * 0.2, 99)
+      ),
+      nx = x + p + MW('No.', FB(nf * 0.38, 800)) + p * 0.4;
+    TI('No.', x + p, y + lh * 0.72, FB(nf * 0.38, 800), ac, 'left', 'alphabetic');
+    TI(pad(b.no), nx, y + lh * 0.56, FB(nf, 900), rel ? A('g') : A('w'), 'left', 'middle', 0.9);
     // the bolt: housing at left, clamp at right, the pin pulled back in three drawings
-    const gx = x + nw + 4,
-      gh = h * 0.7,
-      gy = y + (h - gh) / 2;
-    SR(gx, gy + gh * 0.18, gw * 0.4, gh * 0.64, ac, 2);
-    SR(gx + gw * 0.7, gy, gw * 0.28, gh, rel ? A('g') : ac, 2.5);
-    const pr = lerp(gx + gw * 0.92, gx + gw * 0.36, kp / 3);
-    const pc = rel ? A('g') : err && flip(lt, 12) ? A('w') : A('r');
-    FR(gx + gw * 0.06, gy + gh * 0.34, pr - gx - gw * 0.06, gh * 0.32, pc);
+    const gx = nx + MW('00', FB(nf, 900)) * 0.9 + p * 1.2,
+      gw = x + w - p * 2 - cw - gx,
+      gh = lh * 0.6,
+      gy = y + (lh - gh) / 2 + lh * 0.06;
+    if (gw > 10) {
+      SR(gx, gy + gh * 0.18, gw * 0.3, gh * 0.64, ac, 2);
+      SR(gx + gw * 0.76, gy, gw * 0.22, gh, rel ? A('g') : ac, 2.5);
+      const pr = lerp(gx + gw * 0.94, gx + gw * 0.36, kp / 3),
+        pc = rel ? A('g') : err && flip(lt, 12) ? A('w') : A('r');
+      FR(gx + gw * 0.05, gy + gh * 0.34, pr - gx - gw * 0.05, gh * 0.32, pc);
+    }
+    // the tick box
+    const cx = x + w - p - cw,
+      cy = y + (lh - cw) / 2 + lh * 0.06;
+    SR(cx, cy, cw, cw, rel ? A('g') : A('a', 0.6), 2);
+    if (rel && r >= AF * 2) check(cx + cw * 0.1, cy + cw * 0.08, cw * 0.84, A('g'));
     // the status bar
-    let fc = A('r'),
+    const bx = x + p,
+      by = y + lh + h * 0.04,
+      bw = w - p * 2,
+      bh = h - lh - h * 0.04 - p;
+    let fc = null,
       tc = '#000',
       word = 'LOCKED';
     if (white) [fc, word] = [A('w'), 'RELEASED'];
     else if (rel) [fc, word] = [A('g'), 'RELEASED'];
     else if (retry) [fc, word] = [flip(lt, 12) ? A('a') : null, 'RETRY'];
     else if (err) [fc, word] = [flip(lt, 12) ? A('r') : null, 'ERROR'];
-    if (fc) FR(bx, y + h * 0.1, bw, h * 0.8, fc);
-    else {
-      SR(bx + 1.5, y + h * 0.1 + 1.5, bw - 3, h * 0.8 - 3, retry ? A('a') : A('r'), 3);
+    const ws = Math.min(
+      bh * 0.66,
+      fit('RELEASED', s => FB(s, 900), bw * 0.8, 99, 0.8)
+    );
+    if (fc) FR(bx, by, bw, bh, fc);
+    else if (err) {
+      SR(bx + 1.5, by + 1.5, bw - 3, bh - 3, retry ? A('a') : A('r'), 3);
       tc = retry ? A('a') : A('r');
+    } else {
+      // LOCKED: red hazard stripes, the word on a black chip
+      hz.push([bx, by, bw, bh]);
+      SR(bx + 1, by + 1, bw - 2, bh - 2, A('r'), 2);
+      const lw = MW('LOCKED', FB(ws, 900)) * 0.8 + ws * 0.8;
+      return () => {
+        FR(bx + bw / 2 - lw / 2, by + bh * 0.16, lw, bh * 0.68, '#000');
+        TI('LOCKED', bx + bw / 2, by + bh * 0.53, FB(ws, 900), A('r'), 'center', 'middle', 0.8);
+      };
     }
-    const ws = Math.min(h * 0.56, fit('RELEASED', s => FB(s, 900), bw * 0.88, 99, 0.8));
-    TI(word, bx + bw / 2, y + h * 0.53, FB(ws, 900), tc, 'center', 'middle', 0.8);
-    // the tick box
-    const cx = x + w - cw - 2,
-      cy = y + (h - cw) / 2;
-    SR(cx, cy, cw, cw, rel ? A('g') : A('a', 0.6), 2.5);
-    if (rel && r >= AF * 2) check(cx + cw * 0.1, cy + cw * 0.08, cw * 0.84, A('g'));
+    TI(word, bx + bw / 2, by + bh * 0.53, FB(ws, 900), tc, 'center', 'middle', 0.8);
+    return null;
   }
 
   function spare([x, y, w, h]) {
     stripes(x, y, w, h, A('a', 0.13), 12, 0);
     SR(x + 1.5, y + 1.5, w - 3, h - 3, A('a', 0.45), 2);
-    const s = Math.min(22, w * 0.08);
+    const s = Math.min(22, w * 0.09, h * 0.3);
     FR(x + 8, y + 8, s * 5.4, s * 1.5, '#000');
     TI('予備', x + 14, y + 8 + s * 0.8, FM(s), A('a', 0.6), 'left', 'middle', 1, 0.5);
     TI('SPARE', x + 14 + s * 2.3, y + 8 + s * 0.84, FB(s * 0.8, 800), A('a', 0.6), 'left', 'middle');
   }
 
-  function band([x, y, w, h], lt) {
+  /* ---------- the sequence column ---------- */
+  function sequence([x, y, w, h], hh, lt) {
     const fin = lt >= tAll,
       nRel = bolts.filter(b => lt >= b.t).length,
       err = stuck && lt >= stuck.tf && lt < stuck.t,
       retry = err && lt >= stuck.tf + 0.55,
       k = fin ? 'g' : err && !retry ? 'r' : 'a',
-      // ALL RELEASED comes in swapping solid and outline at 2.5 Hz for 1.2 s; the error message the same way
-      inv = fin ? lt - tAll > 1.2 || flip(lt - tAll, 5) : err && !retry && flip(lt - stuck.tf, 5),
-      lw = w * 0.15;
-    if (inv) FR(x, y, w, h, A(k));
-    SR(x + 1.5, y + 1.5, w - 3, h - 3, A(k), 3);
-    SR(x + 8, y + 8, w - 16, h - 16, inv ? '#000' : A(k), 2);
-    const c = inv ? '#000' : A(k);
-    if (fin) {
-      const e = 'ALL RELEASED',
-        j = '拘束具 全解除',
-        fs = fit(e, s => FB(s, 900), w * 0.56, h * 0.8, 0.84),
-        tw = MW(e, FB(fs, 900)) * 0.84,
-        jw = w - tw - 120;
-      TI(e, x + 40, y + h * 0.54, FB(fs, 900), c, 'left', 'middle', 0.84);
-      if (jw > 60) TI(j, x + 80 + tw, y + h * 0.54, fM(j, jw, h * 0.52), c, 'left', 'middle', 1, 1.5);
-      return;
-    }
-    FR(x + 8, y + 8, lw, h - 16, A(k));
-    TI('SEQUENCE', x + 8 + lw / 2, y + h * 0.36, fB('SEQUENCE', lw * 0.82, h * 0.22, 900), '#000', 'center', 'middle');
-    const jf = fM('解除手順', lw * 0.8, h * 0.24);
-    TI('解除手順', x + 8 + lw / 2, y + h * 0.7, jf, '#000', 'center', 'middle', 1, 0.6);
-    // count: released / total
-    const nh = h * 0.5,
-      cr = x + w - 24,
-      tot = '/' + pad(N);
-    TI(tot, cr, y + h * 0.76, FB(nh * 0.6, 900), A(k), 'right', 'alphabetic');
-    const ttw = MW(tot, FB(nh * 0.6, 900));
-    seven(pad(nRel), cr - ttw - 10, y + h * 0.26, nh, A('w'), 'rgba(0,0,0,0)', 'right');
-    const px = x + lw + 34,
-      pw = cr - ttw - nh * 1.4 - 40 - px;
-    if (err) {
-      const m = retry ? 'RETRY // BOLT No.' + pad(stuck.no) : 'BOLT No.' + pad(stuck.no) + ' NOT RELEASED',
-        mj = retry ? '再試行' : '解除不能',
-        fs = fit(m, s => FB(s, 900), pw * 0.7, h * 0.5, 0.86),
-        tw = MW(m, FB(fs, 900)) * 0.86;
-      if (!retry || flip(lt, 6)) {
-        TI(m, px, y + h * 0.54, FB(fs, 900), c, 'left', 'middle', 0.86);
-        TI(mj, px + tw + 24, y + h * 0.54, fM(mj, pw - tw - 30, h * 0.44), c, 'left', 'middle', 1, 1);
-      }
-      return;
-    }
-    // progress cells, one per bolt; a hazard strip under them while the sequence runs
-    const p = pw / N,
-      run = lt >= gs[0].t0;
+      run = lt >= gs[0].t0 && !fin,
+      p = Math.max(3, w * 0.06);
+    // head: SEQUENCE 解除手順, then the released count in seven segments
+    FR(x, y, w, hh, A(k));
+    TI('SEQUENCE', x + p, y + hh * 0.17, fB('SEQUENCE', w * 0.48, hh * 0.15, 900), '#000', 'left', 'middle');
+    TI('解除手順', x + w - p, y + hh * 0.17, fM('解除手順', w * 0.3, hh * 0.15), '#000', 'right', 'middle', 1, 0.6);
+    const tot = '/' + pad(N),
+      tf = FB(Math.min(hh * 0.26, w * 0.16), 900),
+      ttw = MW(tot, tf),
+      sh = Math.min(hh * 0.5, (w - p * 2 - ttw) / 1.4);
+    FR(x + p * 0.6, y + hh * 0.33, w - p * 1.2, hh * 0.6, '#000');
+    TI(tot, x + w - p, y + hh * 0.86, tf, A(k), 'right', 'alphabetic');
+    seven(pad(nRel), x + w - p - ttw - p * 0.5, y + hh * 0.38, sh, A('w'), 'rgba(0,0,0,0)', 'right');
+    // the body
+    const by = y + hh + Math.max(4, w * 0.04),
+      bh = y + h - by;
+    SR(x + 1.5, by + 1.5, w - 3, bh - 3, A(k), 3);
+    if (fin) return allReleased([x, by, w, bh], lt);
+    // the unit and the elapsed clock
+    const uf = Math.min(bh * 0.04, w * 0.14),
+      tg = 'EVA-' + unit;
+    TI(tg, x + p, by + p + uf * 0.6, FB(uf, 900), A(k), 'left', 'middle');
+    const f = Math.floor(lt * 24),
+      clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24),
+      ch = Math.min(uf * 1.3, (w - p * 2) / 4.9);
+    seven(clk, x + p, by + p + uf * 1.5, ch, A('w'), 'rgba(0,0,0,0)', 'left');
+    // a cell per bolt down the column, a hazard strip beside them
+    const cy0 = by + p + uf * 1.5 + ch + p,
+      ce = by + bh - p,
+      cwid = (w - p * 3) * 0.66,
+      sx = x + p * 2 + cwid,
+      sw = w - p * 3 - cwid,
+      ph = (ce - cy0) / N;
     for (let i = 0; i < N; i++) {
-      const cx = px + i * p;
-      if (i < nRel) FR(cx + 2, y + h * 0.2, p - 4, h * 0.4, A('g'));
-      else SR(cx + 3, y + h * 0.2 + 1, p - 6, h * 0.4 - 2, A('r', 0.8), 2);
+      const yy = cy0 + i * ph;
+      if (i < nRel) FR(x + p, yy + 1, cwid, ph - 2, A('g'));
+      else SR(x + p + 1, yy + 1.5, cwid - 2, ph - 3, A('r', 0.8), Math.min(2, ph * 0.12));
     }
-    if (run) stripes(px, y + h * 0.68, pw, h * 0.14, A('a'), 10, Math.floor(lt * 12) * 5);
+    FR(sx, cy0, sw, ce - cy0, '#000');
+    stripes(sx, cy0, sw, ce - cy0, A(k, run ? 0.9 : 0.4), sw * 0.5, run ? quant(lt, 12) * sw * 1.5 : 0);
+    // the stuck bolt: NOT RELEASED over the lower column, then RETRY
+    if (err) {
+      const inv = !retry && flip(lt - stuck.tf, 5),
+        ey = cy0 + (ce - cy0) * 0.52,
+        eh = (ce - cy0) * 0.44,
+        kk = retry ? 'a' : 'r';
+      FR(x + p * 0.5, ey, w - p, eh, inv ? A(kk) : '#000');
+      SR(x + p * 0.5 + 1.5, ey + 1.5, w - p - 3, eh - 3, A(kk), 3);
+      if (!retry || flip(lt, 6)) {
+        const c = inv ? '#000' : A(kk),
+          mj = retry ? '再試行' : '解除不能',
+          me = retry ? 'RETRY' : 'NOT RELEASED',
+          mw = w - p * 2.4;
+        TI(mj, x + w / 2, ey + eh * 0.24, fM(mj, mw, eh * 0.2), c, 'center', 'middle', 1, 1);
+        TI(me, x + w / 2, ey + eh * 0.5, fB(me, mw, eh * 0.16, 900, 0.86), c, 'center', 'middle', 0.86);
+        TI(
+          'BOLT No.' + pad(stuck.no),
+          x + w / 2,
+          ey + eh * 0.76,
+          fB('BOLT No.00', mw, eh * 0.14, 900),
+          c,
+          'center',
+          'middle'
+        );
+      }
+    }
+  }
+  // ALL RELEASED: the column comes in swapping solid and outline at 2.5 Hz for 1.2 s, then holds solid; the English
+  // runs up it and the Japanese down it, set vertically
+  function allReleased([x, y, w, h], lt) {
+    const inv = lt - tAll > 1.2 || flip(lt - tAll, 5),
+      c = inv ? '#000' : A('g');
+    if (inv) FR(x, y, w, h, A('g'));
+    SR(x + 6, y + 6, w - 12, h - 12, c, 2);
+    const e = 'ALL RELEASED',
+      j = '拘束具全解除',
+      cw = (w - 16) * 0.5,
+      ef = fit(e, s => FB(s, 900), h * 0.9, cw * 1.1, 0.84),
+      jf = Math.min(cw * 0.84, (h * 0.9) / j.length);
+    X.save();
+    X.translate(x + 8 + cw * 0.5, y + h / 2);
+    X.rotate(-Math.PI / 2);
+    T(e, 0, 0, FB(ef, 900), c, 'center', 'middle', 0.84);
+    X.restore();
+    const jx = x + w - 8 - cw * 0.5,
+      jy = y + h / 2 - (jf * j.length) / 2 + jf * 0.5;
+    [...j].forEach((ch, i) => TI(ch, jx, jy + i * jf, FM(jf), c, 'center', 'middle', 1, 1));
   }
 
   return flickered({
@@ -293,40 +398,33 @@ EV('restraint', { tv: 1.4, eoe: 1, rb: 1.2 }, 'tension', () => {
         once('retry', lt >= stuck.tf + 0.55, () => chatS('tick', false));
       }
       once('all', lt >= tAll, () => sfx('ok'));
-      const [dw, dh, port] = space(),
-        M = 36,
-        th = port ? 124 : 110,
-        bh = port ? 120 : 108,
-        head = [M, 26, dw - 2 * M, th],
-        bnd = [M, dh - 26 - bh, dw - 2 * M, bh],
-        by0 = 26 + th + 26,
-        bH = dh - 26 - bh - 26 - by0,
-        bW = dw - 2 * M,
-        gap = 22,
-        ncol = Math.min(gs.length, Math.max(2, Math.floor((bW + gap) / (228 + gap)))),
-        loads = gs.map(g => g.n + HU),
-        sp = split(loads, ncol),
-        cw = (bW - gap * (ncol - 1)) / ncol,
-        rh = Math.min(86, bH / sp.m);
-      title(head, lt);
-      for (let c = 0; c < ncol; c++) {
-        const x = M + c * (cw + gap);
-        let y = by0;
-        for (let gi = sp.st[c]; gi < sp.en[c]; gi++) {
-          const g = gs[gi];
-          header(g, [x, y, cw, rh * HU - 10], lt);
-          y += rh * HU;
-          for (const b of g.b) {
-            row(b, [x, y, cw, rh - 8], lt);
-            y += rh;
-          }
+      const g = geo(),
+        hz = [],
+        later = [];
+      title(g, lt);
+      const hh = Math.min(...g.cols.map(c => headH(c.r)));
+      for (const { k, r } of g.cols) {
+        if (k < 0) continue;
+        const gr = gs[k],
+          [x, y, w, h] = r,
+          gp = Math.max(3, h * 0.012),
+          rh = (h - hh - gp) / NR;
+        head(gr, [x, y, w, hh], lt);
+        let yy = y + hh + gp;
+        for (const b of gr.b) {
+          const f = cell(b, [x, yy, w, rh - gp], lt, hz);
+          if (f) later.push(f);
+          yy += rh;
         }
-        // a short column's leftover is a hatched SPARE block
-        const rest = by0 + bH - y;
-        if (rest > rh * 1.3) spare([x, y + 6, cw, rest - 6]);
+        if (y + h - yy > rh * 0.6) spare([x, yy, w, y + h - yy]);
       }
-      band(bnd, lt);
-      X.restore();
+      // every LOCKED bar's hazard stripes in one pass, then their words over them
+      if (hz.length) {
+        hatch(hz, A('r', 0.85), Math.max(3, Math.min(...hz.map(b => b[3])) * 0.22));
+        later.forEach(f => f());
+      }
+      const sc = g.cols.find(c => c.k < 0);
+      sequence(sc.r, hh, lt);
     },
   });
 });

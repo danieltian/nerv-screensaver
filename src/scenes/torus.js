@@ -1,6 +1,6 @@
 import { H, W, X } from '../core/canvas.js';
 import { TAU, clamp, lerp, mkOnce, quant } from '../core/util.js';
-import { FB, MW, T } from '../core/type.js';
+import { FB, MW, T, fit } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -76,10 +76,16 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
   };
 
   function draw(n, rot) {
-    // a 4:3 picture centred on the screen; the backdrop runs full bleed
-    const u = Math.min(H, W * 0.75),
-      x0 = (W - (u * 4) / 3) / 2,
-      y0 = (H - u) / 2,
+    /* a 4:3 picture centred on the screen; the backdrop runs full bleed.
+       Portrait (W < H): the 4:3 picture sat in the middle third, its callout past the right edge. There the ruler
+       and the "— 0" stub close in on the panel so that it can take the width (ruler to stub: 1.027 u); the callout
+       sits above the panel's top-right corner, larger; the backdrop's crosses go in rows above and below instead of
+       columns either side. The group (callout top to ruler foot, 1.2 u) is centred, with room for a row of crosses
+       above and below it (1.43 u in all). */
+    const port = W < H,
+      u = port ? Math.min((W * 0.96) / 1.027, (H * 0.94) / 1.43) : Math.min(H, W * 0.75),
+      x0 = port ? W / 2 - u * 0.6845 : (W - (u * 4) / 3) / 2,
+      y0 = port ? H / 2 - u * 0.429 : (H - u) / 2,
       cx = x0 + u * 0.68,
       cy = y0 + u * 0.514,
       Ro = u * 0.41,
@@ -87,7 +93,7 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
       Ri = u * 0.222,
       OR = '#ff7c1e',
       lw = Math.max(1, u * 0.004);
-    const bg = X.createLinearGradient(0, y0, 0, y0 + u);
+    const bg = port ? X.createLinearGradient(0, 0, 0, H) : X.createLinearGradient(0, y0, 0, y0 + u);
     bg.addColorStop(0, '#606a14');
     bg.addColorStop(0.4, '#2c5c1a');
     bg.addColorStop(0.75, '#24503e');
@@ -104,13 +110,25 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
       X.lineTo(x, y + s);
       X.stroke();
     };
-    for (let m = 0; cx - u * (0.62 + m * 0.36) > -u * 0.1; m++)
-      for (const y of [0.105, 0.375, 0.645, 0.9]) {
-        cross(cx - u * (0.62 + m * 0.36), y0 + y * u, u * 0.03, 'rgba(255,120,110,.85)');
-        if (m || y > 0.2) cross(cx + u * (0.6 + m * 0.36), y0 + y * u, u * 0.03, 'rgba(255,120,110,.85)');
-      }
-    const rx = x0 + u * 0.15,
-      fs = u * 0.022;
+    if (port) {
+      // rows above the callout and below the ruler, as far as the screen goes
+      const up = cy - u * 0.7 - u * 0.08,
+        dn = cy + u * 0.53 + u * 0.08;
+      for (let m = 0; m < 9; m++)
+        for (const x of [-0.405, -0.135, 0.135, 0.405]) {
+          if (up - m * u * 0.36 > u * 0.025) cross(cx + x * u, up - m * u * 0.36, u * 0.03, 'rgba(255,120,110,.85)');
+          if (dn + m * u * 0.36 < H - u * 0.025)
+            cross(cx + x * u, dn + m * u * 0.36, u * 0.03, 'rgba(255,120,110,.85)');
+        }
+    } else
+      for (let m = 0; cx - u * (0.62 + m * 0.36) > -u * 0.1; m++)
+        for (const y of [0.105, 0.375, 0.645, 0.9]) {
+          cross(cx - u * (0.62 + m * 0.36), y0 + y * u, u * 0.03, 'rgba(255,120,110,.85)');
+          if (m || y > 0.2) cross(cx + u * (0.6 + m * 0.36), y0 + y * u, u * 0.03, 'rgba(255,120,110,.85)');
+        }
+    // portrait: the ruler 0.05 u left of the panel, its numbers larger
+    const rx = port ? cx - u * 0.487 : x0 + u * 0.15,
+      fs = port ? u * 0.03 : u * 0.022;
     X.strokeStyle = OR;
     X.lineWidth = lw;
     X.beginPath();
@@ -120,10 +138,10 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
       X.lineTo(rx, y);
     }
     // the centre line: "0 —" on the left, "— 0" on the right, a tick top and bottom
-    X.moveTo(rx + u * 0.02, cy);
+    X.moveTo(rx + (port ? u * 0.026 : u * 0.02), cy);
     X.lineTo(cx - u * 0.437, cy);
     X.moveTo(cx + u * 0.445, cy);
-    X.lineTo(cx + u * 0.51, cy);
+    X.lineTo(cx + (port ? u * 0.49 : u * 0.51), cy);
     X.moveTo(cx, y0);
     X.lineTo(cx, y0 + u * 0.055);
     X.moveTo(cx, y0 + u * 0.962);
@@ -132,7 +150,7 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
     for (let i = -8; i <= 8; i++)
       if (i) T(String(Math.abs(i)), rx + u * 0.008, cy + i * u * 0.064, FB(fs, 800), OR, 'left', 'middle');
     T('0', rx + u * 0.004, cy, FB(fs, 800), OR, 'left', 'middle');
-    T('0', cx + u * 0.53, cy, FB(fs, 800), OR, 'left', 'middle');
+    T('0', cx + (port ? u * 0.5 : u * 0.53), cy, FB(fs, 800), OR, 'left', 'middle');
     // the panel
     const pl = cx - u * 0.437,
       pt = y0 + u * 0.069,
@@ -220,22 +238,37 @@ EV('torus', { tv: 1.6, eoe: 1.2, rb: 1 }, 'battle', () => {
       X.lineTo(cx + Math.cos(a) * Ri * 0.78, cy + Math.sin(a) * Ri * 0.78);
     }
     X.stroke();
-    const lf = FB(u * 0.021, 800),
-      lx = cx - u * 0.035,
-      lwid = MW('INNER TORUS REACTOR', lf);
-    T('INNER TORUS REACTOR', lx, cy + u * 0.016, lf, OR, 'left', 'middle');
-    FR(lx, cy + u * 0.03, lwid, Math.max(1, u * 0.003), OR);
-    T('active', lx + lwid, cy + u * 0.052, lf, OR, 'right', 'middle');
-    // callout over the panel's top-right corner
-    const bx = cx + u * 0.33,
-      by = y0 + u * 0.042,
-      bw = u * 0.33,
-      bh = u * 0.18;
+    // the core's label (portrait: a size larger, and moved left as far as it must be to end inside the core)
+    const lk = port ? 1.25 : 1,
+      lf = FB(u * 0.021 * lk, 800),
+      lwid = MW('INNER TORUS REACTOR', lf),
+      lx = port ? Math.min(cx - u * 0.035, cx + u * 0.205 - lwid) : cx - u * 0.035;
+    T('INNER TORUS REACTOR', lx, cy + u * 0.016 * lk, lf, OR, 'left', 'middle');
+    FR(lx, cy + u * 0.03 * lk, lwid, Math.max(1, u * 0.003), OR);
+    T('active', lx + lwid, cy + u * 0.052 * lk, lf, OR, 'right', 'middle');
+    // callout over the panel's top-right corner (portrait: above it, from just right of the centre tick to the
+    // right edge of the group, its lower edge just over the panel's)
+    const bx = port ? cx + u * 0.03 : cx + u * 0.33,
+      bw = port ? u * 0.485 : u * 0.33,
+      bh = port ? u * 0.24 : u * 0.18,
+      by = port ? cy - u * 0.43 - bh : y0 + u * 0.042,
+      f1 = port
+        ? Math.min(
+            u * 0.075,
+            fit('5th ANGEL:', z => FB(z, 800), bw - u * 0.04, 999, 0.9)
+          )
+        : u * 0.05,
+      f2 = port
+        ? Math.min(
+            u * 0.05,
+            fit('A.T.Field; extended', z => FB(z, 800), bw - u * 0.04, 999, 0.9)
+          )
+        : u * 0.033;
     FR(bx, by, bw, bh, '#000');
     X.strokeStyle = OR;
     X.lineWidth = Math.max(1.5, u * 0.005);
     X.strokeRect(bx, by, bw, bh);
-    T('5th ANGEL:', bx + u * 0.02, by + bh * 0.34, FB(u * 0.05, 800), OR, 'left', 'middle', 0.9);
-    T('A.T.Field; extended', bx + u * 0.02, by + bh * 0.74, FB(u * 0.033, 800), OR, 'left', 'middle', 0.9);
+    T('5th ANGEL:', bx + u * 0.02, by + bh * 0.34, FB(f1, 800), OR, 'left', 'middle', 0.9);
+    T('A.T.Field; extended', bx + u * 0.02, by + bh * 0.74, FB(f2, 800), OR, 'left', 'middle', 0.9);
   }
 });

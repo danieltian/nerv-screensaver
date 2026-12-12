@@ -1,5 +1,5 @@
 import { H, W, X } from '../core/canvas.js';
-import { chance, hash, mkOnce, pick, ri, rr, shuffle } from '../core/util.js';
+import { chance, clamp, hash, mkOnce, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FM, FT, MW, T, TS } from '../core/type.js';
 import { FR, banner, stripes } from '../core/draw.js';
@@ -62,6 +62,11 @@ const MINT = '#44b866',
     [[1, 1, 1], 5],
     [[0, 1, 1], 3],
   ];
+// the code variant's screen in frame units: landscape is v4-S32's 316×228 frame; portrait (a phone held upright) a
+// 264×366 frame with the headings and the CODE block above the MAGI figure rather than either side of it, and the
+// readouts larger. hx: heading x; code: x, y, size; file: x, y, line step, size; res: x, y, scale; cc: MAGI centre
+const CODE_L = { hx: [15, 208], code: [18, 58, 14], file: [18, 74, 8, 7.4], res: [240, 58, 1], cc: [158, 125] },
+  CODE_P = { hx: [15, 156], code: [18, 64, 20], file: [18, 86, 13, 11], res: [189, 58, 1.5], cc: [132, 260] };
 // hard blink with an on/off count in anime frames, counted from t0
 const blinkAF = (t, t0, on, off) => t >= t0 && Math.floor((t - t0) * 24) % (on + off) < on;
 const pickCombo = h => {
@@ -145,12 +150,38 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
     cPass = pass,
     cDec = tS + 0.6,
     endBanner = mode === 'code' ? cDec + 0.9 : hack ? H_END + 0.7 : decided + 1;
+  // the headings' sizes; portrait (a phone held upright) sets them larger, against the width
+  function hdim() {
+    const por = W < H,
+      nar = W < 760,
+      hf = por ? Math.min(H * 0.06, W * 0.11) : Math.min(H * 0.075, W * (nar ? 0.08 : 0.05));
+    return { por, nar, hf, cf: hf * 0.42, y0: H * 0.04 };
+  }
   function geo() {
+    if (W < H) {
+      // portrait: the trio as wide as the screen allows, stretched upright (ky) into the height under the headings
+      // (and the proposal, in the vote)
+      const { hf, cf, y0 } = hdim(),
+        top = y0 + hf * 1.95 + cf * (mode === 'vote' ? 11.2 : 6.6),
+        bot = H * 0.95,
+        S = Math.min(W * 0.72, (bot - top) / 0.76),
+        ky = clamp((bot - top) / (0.76 * S), 1, 1.7),
+        cx = W / 2,
+        cy = (top + bot) / 2 + 0.14 * S * ky;
+      return {
+        nar: true,
+        S,
+        ky,
+        cx,
+        cy,
+        box: BOXS.map(([x, y, w, h]) => [cx + x * S, cy + y * S * ky, w * S, h * S * ky]),
+      };
+    }
     const nar = W < 760,
       S = Math.min(W * (nar ? 0.76 : 0.66), H * (nar ? 0.8 : 1.06)),
       cx = W * (nar ? 0.5 : 0.56),
       cy = H * (nar ? 0.6 : 0.58);
-    return { nar, S, cx, cy, box: BOXS.map(([x, y, w, h]) => [cx + x * S, cy + y * S, w * S, h * S]) };
+    return { nar, S, ky: 1, cx, cy, box: BOXS.map(([x, y, w, h]) => [cx + x * S, cy + y * S, w * S, h * S]) };
   }
   function path(i, b) {
     const [bx, by, bw, bh] = b;
@@ -158,8 +189,8 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
     SHP[i].forEach(([u, v], k) => (k ? X.lineTo(bx + u * bw, by + v * bh) : X.moveTo(bx + u * bw, by + v * bh)));
     X.closePath();
   }
-  // one ep-13 panel: fill (null = unlit, black), optional dissolve blocks, dark name when lit
-  function panel(i, b, S, fill, dissolve) {
+  // one ep-13 panel: fill (null = unlit, black), optional dissolve blocks, dark name (nf: its size) when lit
+  function panel(i, b, S, fill, dissolve, nf = S * 0.052) {
     const [bx, by, bw, bh] = b;
     path(i, b);
     X.fillStyle = fill || '#000';
@@ -183,11 +214,11 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
         NM[i],
         bx + bw * 0.5,
         by + bh * (i ? 0.6 : 0.5),
-        FB(S * 0.052, 800),
+        FB(nf, 800),
         INK,
         'center',
         'middle',
-        bw / Math.max(bw, MW(NM[i], FB(S * 0.052, 800)) * 1.15)
+        bw / Math.max(bw, MW(NM[i], FB(nf, 800)) * 1.15)
       );
   }
   function bar(x, y, w, h) {
@@ -209,11 +240,9 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
   // headings, the CODE block, 決議; `a` = time since the shot began (boot build-up)
   function heads(a, cd, ex, mod, pri, word, kind, prop) {
     if (a < 5 * AF) return;
-    const nar = W < 760,
+    const { por, nar, hf, y0 } = hdim(),
       hx = W * 0.04,
-      rx = W * 0.96,
-      hf = Math.min(H * 0.075, W * (nar ? 0.08 : 0.05)),
-      y0 = H * 0.04;
+      rx = W * 0.96;
     TS('提訴', hx, y0 + hf, FM(hf), A('a'), hf * 0.02, 'left', 'alphabetic');
     bar(hx, y0 - hf * 0.12, hf * 2.3, hf * 0.12);
     bar(hx, y0 + hf * 1.2, hf * 2.3, hf * 0.16);
@@ -233,7 +262,14 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
           'middle'
         );
     });
-    if (prop && !nar && a > 0.5) {
+    if (prop && por && a > 0.5) {
+      // portrait has the room the narrow landscape lacks: the proposal under the CODE block, larger, fitted to the width
+      const f1 = FB(cf * 0.95, 800),
+        f0 = FM(cf * 1.05, 700),
+        mw = rx - hx;
+      T(prop[1], hx, y0 + hf * 1.95 + cf * 8.6, f1, A('w', 0.85), 'left', 'middle', Math.min(1, mw / MW(prop[1], f1)));
+      T(prop[0], hx, y0 + hf * 1.95 + cf * 10.1, f0, A('w', 0.85), 'left', 'middle', Math.min(1, mw / MW(prop[0], f0)));
+    } else if (prop && !nar && a > 0.5) {
       T(prop[1], hx, y0 + hf * 1.95 + cf * 8.4, FB(cf * 0.72, 800), A('w', 0.85), 'left', 'middle');
       T(prop[0], hx, y0 + hf * 1.95 + cf * 9.7, FM(cf * 0.82, 700), A('w', 0.85), 'left', 'middle');
     }
@@ -242,7 +278,7 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
   // the ep-13 frame: connector bars, MAGI, the three panels
   function layout(a, fills, diss) {
     if (a < 2 * AF) return;
-    const { S, cx, cy, box } = geo();
+    const { S, ky, cx, cy, box } = geo();
     X.strokeStyle = A('a');
     X.lineWidth = Math.max(4, S * 0.024);
     X.lineCap = 'butt';
@@ -256,11 +292,12 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
     X.lineTo(bl[0], bl[1]);
     X.moveTo(br[0], br[1]);
     X.lineTo(m1[0], m1[1]);
-    X.moveTo(cx - S * 0.2, cy + S * 0.17);
-    X.lineTo(cx + S * 0.2, cy + S * 0.17);
+    X.moveTo(cx - S * 0.2, cy + S * 0.17 * ky);
+    X.lineTo(cx + S * 0.2, cy + S * 0.17 * ky);
     X.stroke();
-    TS('MAGI', cx, cy + S * 0.07, FM(S * 0.05, 900), A('a'), S * 0.001, 'center', 'middle');
-    box.forEach((b, i) => panel(i, b, S, a >= 0.35 ? fills[i] : null, diss && diss[i]));
+    TS('MAGI', cx, cy + S * 0.07 * ky, FM(S * 0.05, 900), A('a'), S * 0.001, 'center', 'middle');
+    // (the upright portrait panels take a larger name, squeezed to the panel's width)
+    box.forEach((b, i) => panel(i, b, S, a >= 0.35 ? fills[i] : null, diss && diss[i], ky > 1 ? S * 0.068 : undefined));
   }
   return {
     dur: mode === 'code' ? endBanner + 2.6 : hack ? endBanner + 1.8 : endBanner + 2.6,
@@ -361,9 +398,12 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
   }
   // close-up on the bottom-left corner of a red CASPER: one cell blinks blue 5 on / 3 off, four times, then holds
   function drawClose(c) {
-    const { S, box } = geo(),
+    const { S, ky, box } = geo(),
       [bx, by, bw, bh] = box[1],
-      Z = (1.3 * W) / bw;
+      por = W < H,
+      // portrait: at least tall enough to fill the screen above the corner, and lines drawn as at a wider screen
+      Z = por ? Math.max((1.3 * W) / bw, (0.95 * H) / bh) : (1.3 * W) / bw,
+      lr = por ? W * 1.8 : W;
     X.save();
     X.translate(W * 0.18, H * 0.9);
     X.scale(Z, Z);
@@ -375,27 +415,31 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
     path(1, box[1]);
     X.clip();
     X.strokeStyle = '#300002';
-    X.lineWidth = (2.2 * W) / 1280 / Z;
+    X.lineWidth = (2.2 * lr) / 1280 / Z;
     closeCells.forEach(([u, v, w, h]) => X.strokeRect(bx + u * bw, by + v * bh, w * bw, h * bh));
     T(NM[1], bx + bw * 0.5, by + bh * 0.6, FB(S * 0.052, 800), INK, 'center', 'middle');
     const on = c >= 32 * AF || Math.floor(c * 24) % 8 < 5;
     once('cl' + Math.floor(c * 3), c < 32 * AF && on, () => sfx('tick'));
     once('hold', c >= 32 * AF, () => sfx('lock'));
-    FR(bx + 0.006 * bw, by + 0.935 * bh, 0.07 * bw, 0.058 * bh, on ? BLUE : '#000');
+    // the cell keeps its shape when portrait stretches the panel upright
+    if (ky === 1) FR(bx + 0.006 * bw, by + 0.935 * bh, 0.07 * bw, 0.058 * bh, on ? BLUE : '#000');
+    else FR(bx + 0.006 * bw, by + bh - (0.065 * bh) / ky, 0.07 * bw, (0.058 * bh) / ky, on ? BLUE : '#000');
     X.restore();
     path(1, box[1]);
     X.strokeStyle = A('a');
-    X.lineWidth = (2 * W) / 1280 / Z;
+    X.lineWidth = (2 * lr) / 1280 / Z;
     X.stroke();
     X.restore();
   }
   // v4-S32: framed square-panel screen; the lit set changes every anime frame, then settles on the vote
   function drawCode(lt) {
-    const h = Math.min(H * 0.82, (W * 0.92) / 1.386),
-      w = h * 1.386,
+    const por = W < H,
+      D = por ? CODE_P : CODE_L,
+      h = por ? Math.min((W * 0.92) / 264, (H * 0.86) / 366) * 366 : Math.min(H * 0.82, (W * 0.92) / 1.386),
+      w = por ? (h / 366) * 264 : h * 1.386,
       bx = (W - w) / 2,
-      by = H * 0.53 - h / 2,
-      u = h / 228,
+      by = por ? (H - h) / 2 : H * 0.53 - h / 2,
+      u = h / (por ? 366 : 228),
       P = (x, y) => [bx + x * u, by + y * u],
       OR = '#d8903a',
       n = Math.floor(lt * 24);
@@ -403,21 +447,21 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
     X.strokeStyle = OR;
     X.lineWidth = Math.max(1.5, 2 * u);
     X.strokeRect(bx, by, w, h);
-    const [ccx, ccy] = P(158, 125);
+    const [ccx, ccy] = P(...D.cc);
     X.beginPath();
     X.arc(ccx, ccy, 75 * u, 0, 7);
     X.stroke();
     TS('MAGI', ccx, ccy - 3 * u, FM(17 * u, 900), OR, u * 0.3, 'center', 'middle');
     if (lt >= 5 * AF) {
-      [15, 208].forEach((x, i) => {
+      D.hx.forEach((x, i) => {
         FR(...P(x, 8), 93 * u, 4 * u, TEAL);
         FR(...P(x, 43), 93 * u, 4 * u, TEAL);
         T(i ? '決議' : '提訴', ...P(x + 46.5, 27), FM(25 * u, 900), '#f0a830', 'center', 'middle');
       });
       ['FILE:MAGI_SYS', 'EXTENTION:2048', 'EX_MODE:ON', 'PRIORITY:A__'].forEach((s, i) => {
-        if (lt >= 8 * AF) T(s, ...P(18, 74 + i * 8), FT(7.4 * u), OR, 'left', 'middle');
+        if (lt >= 8 * AF) T(s, ...P(D.file[0], D.file[1] + i * D.file[2]), FT(D.file[3] * u), OR, 'left', 'middle');
       });
-      if (lt >= 7 * AF) T('CODE:132', ...P(18, 58), FB(14 * u, 800), OR, 'left', 'middle', 0.9);
+      if (lt >= 7 * AF) T('CODE:132', ...P(D.code[0], D.code[1]), FB(D.code[2] * u, 800), OR, 'left', 'middle', 0.9);
     }
     // vote state
     let lit;
@@ -458,17 +502,18 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
       X.restore();
     });
     if (lt >= 6 * AF) {
-      const [rx, ry] = P(240, 58),
+      const [rx, ry] = P(D.res[0], D.res[1]),
+        v = u * D.res[2],
         done = lt >= cDec,
         word = done ? (cPass ? '可決' : '否決') : '審議中',
-        bw = 40 * u * (done ? 0.8 : 1);
+        bw = 40 * v * (done ? 0.8 : 1);
       if (done) once('d', true, () => sfx('stamp'));
-      FR(rx + 40 * u - bw, ry, bw, 22 * u, done && cPass ? '#06122a' : '#3a0404');
+      FR(rx + 40 * v - bw, ry, bw, 22 * v, done && cPass ? '#06122a' : '#3a0404');
       X.strokeStyle = done && cPass ? BLUE : '#c01010';
-      X.lineWidth = Math.max(1, u);
-      X.strokeRect(rx + 40 * u - bw, ry, bw, 22 * u);
+      X.lineWidth = Math.max(1, v);
+      X.strokeRect(rx + 40 * v - bw, ry, bw, 22 * v);
       const wc = done && cPass ? BLUE : '#e02020';
-      T(word, rx + 40 * u - bw / 2, ry + 11.5 * u, FM(11 * u, 900), wc, 'center', 'middle');
+      T(word, rx + 40 * v - bw / 2, ry + 11.5 * v, FM(11 * v, 900), wc, 'center', 'middle');
     }
     if (lt >= endBanner && lt < endBanner + 2.6)
       banner(

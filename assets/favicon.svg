@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- the tab icon: a flat TV-orange hexagon on black, the alert walls' cell, with the LAUNCH plate's chevron cut
+       into it. tools/favicon.mjs renders the PNG copies from this file. -->
+  <rect width="64" height="64" fill="#000"/>
+  <polygon points="63,32 47.5,58.8 16.5,58.8 1,32 16.5,5.2 47.5,5.2" fill="#ff7b00"/>
+  <polygon points="20,15 33,15 46,32 33,49 20,49 33,32" fill="#000"/>
+</svg>

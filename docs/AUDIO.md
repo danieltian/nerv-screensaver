@@ -16,11 +16,20 @@ bed (mains hum, room tone, equipment fans) → sbus, fades with SOUND
 cues (sfx/*.wav, dry) → cue → sbus
 ```
 
-## Music: one track (since 2026-12-11)
+## Music: two tracks, one slow crossfader (since 2026-12-11)
 
-At the owner's request only *Spending Time In Preparation* plays now, looped (118.48871 → 16.1386 s, an 80 ms crossfade baked into the buffer), at gain 1.27. Each scene's mood sets only its level (the table below, with *tension* at 0.9 and every track column read as Spending Time), gliding with τ = 0.9 s. The rest of this section describes the earlier two-track engine, kept for the record.
+*Decisive Battle* and *Spending Time In Preparation* play at once, locked to the sample (see *Measured alignment*), and each scene's mood moves a crossfader between them. The owner found the original snap (0.1 s into Decisive Battle, below) jarring and had the music cut to Spending Time alone for a day, then asked for the crossfade back "in a way that's not so jarring".
 
-### The earlier engine: two tracks, one crossfader
+- **Which track:** the scene's mood, never random (the table below). `setMood(m)` at each scene; some scenes call `cue('db'|'st', level)` mid-scene.
+- **When it moves** (`SWITCH` in `music.js`, checked four times a second):
+  - **Hold, 3 s:** the scene must want the other track for 3 s first, so a short scene, or a quick alert between monitors, doesn't move it.
+  - **Crossfade, 6 s:** equal-power (`setValueCurveAtTime` with a sine for the incoming track and a cosine for the outgoing one), so the loudness holds steady through the middle: halfway, the gains are about 0.76 and 0.68.
+  - **Dwell, 20 s:** a track plays at least 20 s, counted from the end of the last crossfade (or the start of the music), before the next move.
+  - A level change on the playing track (quieter under the title cards) still glides with τ = 0.9 s. During a crossfade it waits for the crossfade to end.
+- **Phrase timing was tried and dropped:** the tempo is a steady 100.06 BPM, but the beat shifts by about a third of a beat between 60 and 80 s, and the bass doesn't mark a consistent downbeat, so changes can't be put on bar lines reliably.
+- **Fetching:** each file as a byte range, up to 0.8 s past its loop end: Decisive Battle (128 kb/s) its first 1,894,125 bytes, to 118.1 s; Spending Time (320 kb/s) its first 4,775,227, to 119.3 s. Both decode sample for sample like the whole files up to the loop end.
+
+### The first crossfader (until 2026-12-11)
 
 Both files are the same arrangement at the same tempo, measured at **100.04 BPM**. They play simultaneously, and each scene sets a target: `cue('db'|'st', level)`, or `setMood(m)` through `MOODMAP`.
 
@@ -62,7 +71,7 @@ The measurements were made offline in Python/numpy: onset envelopes plus wavefor
 
 Sources are tried in order:
 
-1. `fetch('music/…mp3')`, when served over HTTP (`npm start`).
+1. `fetch('music/…mp3')`, when served over HTTP (`npm start`), as byte ranges (above). Nothing after a loop's end ever plays, so the rest of each file is never downloaded: 1.2 MB less in all. A server that ignores the range sends the whole file, which works the same. If a file is ever replaced, `BYTES` in `music.js` must be measured again, like `LOOP`.
 2. Copies the viewer loaded via **LOAD THE TWO MP3s**, or dropped on the screen, stored in IndexedDB as `trk-db` / `trk-st`. Files are matched by name (`/decisive/i`, `/prep|spending/i`).
 3. Otherwise the settings panel shows **MUSIC FILES NOT FOUND** with the load button.
 
@@ -70,16 +79,25 @@ Sources are tried in order:
 
 The owner asked (2026-12-10) for the effects in the reference videos to replace the synthesized ones. Three of the four reference videos (v1 `-39XcJlXdIA`, v2 `brpKGTnkVdI`, v3 `G29_YdqecHw`) are fan-made sound redesigns of the NERV screens. v4 (Interfaces of NGE, upscaled) is left out, as asked.
 
+**The new set (2026-12-11).** The owner added three more clips (`videos/new set/1–3.mp4`, 18–22 s each): fan sound designs of the same kind. Clips 1 and 3 are one picture edit (15 shots) with two different sound designs; clip 2 is a second edit (26 shots), mostly our screens and a few character shots. Shot times come from picture-cut detection (`ffmpeg` scene scores, flashes inside a shot merged), checked against frame sheets. A shot that is one of our screens belongs to that scene; shots like the newer screens give those scenes sounds of their own for the first time (beam over a map → recon and orbit, a rangefinder view → thermal and horizon, targeting over the city → radar and capture, scans → cardio, the boot log → teletype, a record page → cipher, the base pattern → genetic). Character shots belong to no scene; their category, and that of shots unlike any existing cue, was set by sound: the median of seven nearest catalogued cues on nine measures (spectral centroid and its spread, flatness, transient rate, low and high energy, peakiness, envelope spread). 55 cues were cut (one, a static burst, was too quiet); the library is now 120 cues, 2.37 MB as Opus, and 48 scenes have cues of their own.
+
 **What the videos' audio is.** A dense, designed bed with no music: every shot has its own sound, which starts and stops on the picture cut (the spectrograms change exactly at the catalogue's cuts). So one shot gives one self-contained cue for the scene that draws it.
 
 **Extraction** (`node tools/sfx/extract.mjs --ref <folder> [--only id,…]`, or `NERV_REF` in place of `--ref`):
-- The cut list is `tools/sfx/cues.json`: 65 cues, one per shot, with the catalogue's start and end, the scenes (and variants) that draw the shot, and a category.
+- The cut list is `tools/sfx/cues.json`: 121 cues (65 from v1–v3, 56 from the new set), one per shot, with the catalogue's start and end, the scenes (and variants) that draw the shot, and a category.
 - Each video's audio trails its picture by a steady amount, measured as the median distance from each catalogue cut to the biggest change in the sound near it: v1 33 ms, v2 72 ms, v3 64 ms. Each cut is placed at catalogue time + lag, then snapped to the sharpest spectral edge within ±45 ms. (Searching wider picked internal changes, such as the end of the first ALERT horn instead of its start.)
 - Fades 3 ms in, 12 ms out. Level: RMS −18 dBFS, peak ≤ −1 dBFS, at most +12 dB of gain. A cue quieter than −45 dBFS is skipped (that dropped v1-S46c, the 0.13 s DELETE strobe).
-- Writes `sfx/<id>.wav` (44.1 kHz 16-bit stereo, about 13 MB in all) and `sfx/index.json`. `sfx/` is tracked in git and deployed to GitHub Pages, but not to the claude.ai copy.
+- Writes `sfx/<id>.wav` (44.1 kHz 16-bit stereo, about 12 MB in all) and `sfx/index.json`. `sfx/` is tracked in git and deployed to GitHub Pages, but not to the claude.ai copy.
+- Then encodes each cue as `sfx/<id>.ogg`, Ogg Opus at 128 kb/s (`tools/sfx/compress.mjs`, which can also be run alone), and records it in the index (`ogg`). GitHub Pages doesn't gzip audio, so the WAVs went out at full size: 12.2 MB. The Opus files total 1.28 MB. Decoded in the browser, each lines up with its WAV to within a sample, in length too, because Opus files carry their encoder delay, so beds still join and loop without a seam. The WAVs stay deployed as the fallback.
 
 **Playback** (`src/audio/cues.js`):
 - `cueLoad()` runs at audio start. Without `sfx/index.json` (the claude.ai copy) nothing changes.
+- **Loading order (2026-12-11):** everything used to download at once at LAUNCH, the music and all 65 WAVs together (17.9 MB), so the music waited on the effects. Now:
+  1. The music first, at high priority.
+  2. The index, then the cues of the scene on screen, at once and at high priority. A scene whose cues haven't arrived asks for them and starts its bed when they come.
+  3. Once the music is in (`musSettled`, or after 20 s at most), all the other cues in the background, four at a time at low priority.
+  - Each cue comes as Opus where the browser can play it (`canPlayType`), else as the WAV, which is also the fallback when a decode fails.
+  - On a throttled 4G connection (70 ms, 10 Mbps, DevTools throttling) the music was ready 7.7 s after LAUNCH instead of 15.4 s, and the first scene's bed after 3.7 s instead of 13.3 s.
 - **Scene bed** (owner's correction, 2026-12-10: the sound must last the whole scene, not under a second):
   - **Why a bed:** the videos cut every 0.5–2.4 s (median 1.1 s), so one shot's sound is far shorter than one of our scenes (6–13 s).
   - **Building it:** when a scene comes on, the previous scene's bed is cut (30 ms fade). The new scene's own cues are shuffled and joined end to end with 30 ms equal-power crossfades, up to six cues.
@@ -114,7 +132,20 @@ The categories were assigned from what each shot shows and its spectrogram, not 
 
 ## Effects: modal synthesis of mechanical parts
 
-This is the fallback set: it plays wherever no cue is loaded.
+This set plays wherever no cue is loaded (the claude.ai copy). Since 2026-12-11 it also plays alongside the cues: the owner asked to "combine some generated sound effects with the extracted ones for some variety … using the extracted sound effects for reference; in particular, there's a lack of mechanical sounds" (once the cues loaded, every scene's sound and event had been a cue, so the mechanisms never played).
+
+### With the cues (2026-12-11)
+
+- **Reference profile** (`tools/sfx/profile.mjs` → `src/audio/profile.js`, rerun by the extractor): for each category of cut effect, the energy in eight octave bands (63 Hz–8 kHz) against the library's median, the transients a second and the crest factor. The cues run at 7–11 transients a second. Alarms lean bright (+4 dB at 4 kHz), signals heavy (+5 dB at 63 Hz), stamps dark (−7 dB at 8 kHz), glitches thin and bright.
+- **Machinery under the beds** (`src/audio/machinery.js`): while a scene's bed of cues plays, synthesized mechanisms run under it, chosen, timed and coloured from the bed's categories:
+  - *what*: a pool per category (data → keys, disks, counters, printer, punch, stepper, floppy, tape; power → servo, relay, stepper, fan, valve, latch, ratchet; stamp → latches, relays, detents, plugs, toggles, ratchet; signal → servo, tape, stepper, disk, fan, detents; …);
+  - *how often*: an eighth of the category's transients a second (clamped to 0.4–1.6 a second), Poisson-timed;
+  - *how it sounds*: an EQ from the profile (a low shelf from the 63–250 Hz bands, a peak at the strongest 500 Hz–2 kHz band, a high shelf from 4–8 kHz, each within ±6 dB), so the machinery leans the way the bed's cues do;
+  - *how loud*: in the audio test its peaks sit 9–12 dB under the beds' (−18 to −22 dB against −7 to −13), and under the monitor wall's quiet bed it runs at 0.4 of that. It starts and stops with the bed.
+- **Events:** each `sfx()` name now plays its synthesized mechanism instead of a cut cue part of the time (`SYNTH` in `cues.js`): relays 75 %, keystrokes 70 %, chatter 60 %, ticks 55 %, counters, locks, approvals and the lift 50 %, down to 10–25 % for alarms, buzzers, radio and the creature. When the bed already carries the category, the bed still carries it.
+- **New mechanisms** (below): servo, stepper, hydraulic valve, ratchet, cooling fan, tape transport, card punch, each with its own `sfx()` name; `chatter` now also draws on the stepper, punch and tape.
+- **Mechanical-only screens** (`MECH_ONLY` in `cues.js`): the Teleprinter is a dot-matrix printer, and the owner asked that its sound be "mechanical only". It has no cues, no borrowed bed and no machinery layer, and while it is on, every event name plays its synthesized mechanism. Its sound is the printer, driven by the scene's own print schedule: the head homes, each line is printed (`printLine`: the pins fire only over the line's words, the carriage runs under them and knocks at the end, panned along the rail in the line's direction, at the line's speed), the platen feeds a line after each, a form feed runs the page up at the end; a jam stops the line, stalls the carriage and rings the printer's bell twice; ON LINE resumes and ends it.
+- **Decryption** doesn't take `n3-S04`: the owner heard a klaxon repeating in its background. That cue is a horn (partials near 880, 1320 and 2200 Hz), and in Decryption's 1.5 s bed it came round every loop; it stays with DELETED, whose shot it is. Without it the bed was a 0.7 s hum that still "carried" the data category, so Decryption's typing, ticks and counters stayed silent and the screen went nearly quiet; the owner wanted the klaxon gone, "not the rest". So its bed also takes the boot log's four cues (`ALSO` in `cues.js`: computer chatter with no sustained tone), about 4 s in all, and its wrong-key alarm stays.
 
 ### Method
 
@@ -157,6 +188,14 @@ Every effect is rendered once, at sound-on, into `AudioBuffer`s (`buildSmp`, abo
 | `knife` ×2 | knife switch: blade wipe, copper seat, slate panel, arc crackle |
 | `trip`, `arc`, `thump`, `clank` ×3 | breaker trip; arc with 100 Hz buzz; panel thump; steel gate clatter |
 | `lift` | freight lift: brake solenoid, brush motor winding up, gear mesh, shoe rumble, rail joints, brake set |
+| `servo` ×3 | small brush motor (rotor-gated noise) through a gear train whose teeth mesh as an impact train into the gearbox modes; accelerates, brakes, hits its end stop |
+| `stepper` ×3 | 18–60 steps, each the rotor snapping onto a detent (steel stator modes, body below), the rate rising and falling along the run |
+| `hydra` ×2 | hydraulic valve and ram: solenoid clunk, oil rushing (band noise with flutter), ram seating with a heavy thud, valve shutting |
+| `ratchet` ×3 | pawl dropping over 8–20 teeth, quick then slowing, with its scrape between |
+| `fan` ×2 | cooling fan spinning up or running down: air chopped by 5–9 blades, bearing ticks |
+| `tape` ×2 | tape transport: pinch roller, capstan motor and tape hiss, reel brakes |
+| `punch` ×2 | card punch: 12–26 die strikes at 15–25 a second, chads, the card sliding out to its stop |
+| `dmRun` ×2, `dmCarr`, `dmStop` ×3, `dmFeed` ×3, `dmFF` ×2, `dmHome` ×2, `dmStall` ×2, `dmBell` | the dot-matrix printer, one machine sharing its modes (needles, head, rubber platen, case, steppers, gears): 3 s of printing at 140 characters a second (9 columns a character and 2 blank, 1–9 pins a column), the carriage stepper (a seamless loop), the head reaching the end of a line and reversing, a line feed, a form feed with the tractor pins and paper, the head homing to its stop, a stall, a small bell. Everything outside the head uses damped parts (plastic, rubber-mounted: 2–7 cycles): the first version used the steel stator modes, which ring for up to half a second, and its line-end sounded "like dropping some metal balls down a metal tube" (owner). The reversal is now the motor braking (a dense growl) and the carriage's knock; feeds are a steady step buzz. Each falls 40 dB within 30–55 ms of its last hit (the stepper voice: 130 ms) |
 
 ### Effect names used by scenes (`sfx(name)`)
 
@@ -182,6 +221,8 @@ Every effect is rendered once, at sound-on, into `AudioBuffer`s (`buildSmp`, abo
 | `down` | breaker trip and spin-down |
 | `roar` | creature |
 | `launch` | freight lift and gate |
+| `servo`, `stepper`, `hydraulic`, `ratchet`, `fan`, `tape`, `punch` | the newer mechanisms (2026-12-11) |
+| `printLine(d, cps, runs, p0, p1)`, `lineFeed`, `formFeed`, `headHome`, `printJam`, `printOnline` | the Teleprinter's printer (always synthesized: they have no cue category) |
 | `relay` | one relay |
 
 - `chatS(name)` rate-limits repeated calls: 700 ms for chatter, 190 ms for anything else.

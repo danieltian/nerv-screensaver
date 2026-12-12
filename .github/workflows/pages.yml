@@ -37,6 +37,10 @@ jobs:
           # fail rather than deploy a site that silently lost its recordings
           test -f "_site/music/Decisive Battle.mp3" && test -f "_site/music/Spending Time In Preparation.mp3"
           test -f _site/sfx/index.json
+          # the effects as Opus (tools/sfx/compress.mjs), with the WAVs beside them as the fallback
+          grep -q '"ogg"' _site/sfx/index.json && ls _site/sfx/*.ogg > /dev/null
+          # the cache-busting version (tools/build-site.mjs): index.html loads the app from v/<hash>/
+          test -f _site/version.txt && test -f "_site/v/$(cat _site/version.txt)/src/main.js"
           echo "$(find _site -type f | wc -l) files, $(du -sh _site | cut -f1)"
 
       - uses: actions/upload-pages-artifact@v5

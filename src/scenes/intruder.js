@@ -1,6 +1,6 @@
 import { H, W, X } from '../core/canvas.js';
 import { clamp, hash, lerp, mkOnce, ri, rr } from '../core/util.js';
-import { FB, MW, T } from '../core/type.js';
+import { FB, FX, MW, T } from '../core/type.js';
 import { flickered, FR, mbox } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -76,108 +76,149 @@ EV('intruder', { tv: 2, eoe: 2.6, rb: 1 }, 'battle', () => {
     }
     return d;
   };
-  return flickered({
-    dur: 11,
-    draw(lt) {
-      FR(0, 0, W, H, '#000');
-      once('a', lt > 0.12, () => sfx('alarm'));
-      once('c' + Math.floor(lt / 1.6), true, () => chatS('chatter'));
-      const fs = Math.min(H * 0.03, W * 0.02),
-        f = Math.floor(lt * 24);
-      // partitions: soft-edged gradient bands, touching or split by thin black gaps
-      BANDS.forEach(([a, b, c]) => {
-        const x0 = a * W,
-          x1 = b * W,
-          g = X.createLinearGradient(x0, 0, x1, 0);
-        g.addColorStop(0, c[0]);
-        g.addColorStop(0.5, c[1]);
-        g.addColorStop(1, c[2]);
-        X.fillStyle = g;
-        X.fillRect(x0, 0, x1 - x0 + 0.5, H);
-      });
-      // a soft dark seam where neighbouring partitions meet
-      BANDS.slice(1).forEach(([a]) => {
-        const g = X.createLinearGradient(a * W - W * 0.012, 0, a * W + W * 0.012, 0);
-        g.addColorStop(0, 'rgba(0,0,0,0)');
-        g.addColorStop(0.5, 'rgba(0,0,0,.35)');
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        X.fillStyle = g;
-        X.fillRect(a * W - W * 0.012, 0, W * 0.024, H);
-      });
-      // the spear: steps up to the tip, then a needle; the needle tip shimmers on every anime frame
-      const g = track(GROW, lt),
-        tip = Math.max(0.23, track(TIP, lt) + (lt > 0.12 ? probeAt(f) : 0)),
-        sh = (hash(f * 1.93) - 0.5) * 0.012,
-        cy = H * yc;
-      X.save();
-      X.shadowColor = '#a01870';
-      X.shadowBlur = H * 0.018;
-      X.fillStyle = '#7a1354';
-      let x0 = 0.225;
-      for (const [x1, hh] of STEPS) {
-        if (tip <= x0) break;
-        const e = Math.min(x1, tip),
-          h = hh * g * H;
-        X.fillRect(x0 * W, cy - h, (e - x0) * W + 1, h * 2);
-        x0 = x1;
-      }
-      if (tip > x0) {
-        const h = H * 0.006 * g * (0.6 + hash(f * 4.1) * 0.8);
-        X.fillRect(x0 * W, cy - h, (tip + sh - x0) * W, h * 2);
-      }
-      X.restore();
-      // brighter core of the widest step
-      X.fillStyle = 'rgba(160,40,110,.3)';
-      X.fillRect(0.23 * W, cy - STEPS[0][1] * g * H * 0.6, (Math.min(tip, 0.35) - 0.23) * W, STEPS[0][1] * g * H * 1.2);
-      BANDS.slice(2).forEach(([a], i) => once('p' + i, tip > a + 0.01, () => chatS('ng')));
-      once('out', tip > 1, () => sfx('alarm'));
-      // labels
-      TAGS.forEach((x, i) =>
-        mbox(
-          [
-            ['PARTITION', 0.62],
-            ['#' + (i + 1), 0.8],
-          ],
-          x * W,
-          H * 0.1,
-          fs,
-          '#ff7a20',
-          'center'
-        )
-      );
-      const uf = Math.min(H * 0.045, W * 0.03);
-      X.save();
-      X.translate(W * 0.165, H * 0.54);
-      X.rotate(Math.PI / 2);
-      const uw = MW('UNIDENTIFIED INTRUDER', FB(uf, 800)) * 0.8 + uf;
-      X.strokeStyle = '#ff7a20';
-      X.lineWidth = Math.max(1.5, uf * 0.08);
-      X.strokeRect(-uw / 2, -uf * 0.75, uw, uf * 1.5);
-      T('UNIDENTIFIED INTRUDER', 0, uf * 0.05, FB(uf, 800), '#ff8a30', 'center', 'middle', 0.8);
-      X.restore();
-      // the alert box runs off the right edge (the T is cut, as in the reference)
-      const af = H * 0.13,
-        ax = W * 0.475,
-        ay = H * 0.785,
-        ak = clamp((W * 0.6) / MW('INTRUDER ALERT', FB(af, 900)), 0.4, 0.9);
-      T('SUBCOMPUTER #1', ax + af * 0.12, ay - af * 0.28, FB(af * 0.3, 800), '#ff8a30', 'left', 'middle', 0.85);
-      X.strokeStyle = '#ff7a20';
-      X.lineWidth = Math.max(2, af * 0.035);
-      X.strokeRect(ax, ay, W * 0.62, af * 1.12);
-      X.strokeRect(ax + af * 0.06, ay + af * 0.06, W * 0.62, af * 1.0);
-      X.save();
-      X.translate(ax + af * 0.14, ay + af * 0.6);
-      X.scale(ak, 1);
-      X.font = FB(af, 900);
-      X.textAlign = 'left';
-      X.textBaseline = 'middle';
-      // outlined letters over a dim orange body
-      X.fillStyle = 'rgba(150,50,10,.6)';
-      X.fillText('INTRUDER ALERT', 0, 0);
-      X.lineWidth = af * 0.045;
-      X.strokeStyle = '#ff7a20';
-      X.strokeText('INTRUDER ALERT', 0, 0);
-      X.restore();
+  return flickered(
+    {
+      dur: 11,
+      draw(lt) {
+        FR(0, 0, W, H, '#000');
+        once('a', lt > 0.12, () => sfx('alarm'));
+        once('c' + Math.floor(lt / 1.6), true, () => chatS('chatter'));
+        // on a portrait screen the spear is sized from the width (SH: H in landscape), and the labels are re-flowed
+        const por = W < H,
+          SH = Math.min(H, W * 1.2),
+          fs = Math.min(H * 0.03, W * 0.02),
+          f = Math.floor(lt * 24);
+        // partitions: soft-edged gradient bands, touching or split by thin black gaps
+        BANDS.forEach(([a, b, c]) => {
+          const x0 = a * W,
+            x1 = b * W,
+            g = X.createLinearGradient(x0, 0, x1, 0);
+          g.addColorStop(0, c[0]);
+          g.addColorStop(0.5, c[1]);
+          g.addColorStop(1, c[2]);
+          X.fillStyle = g;
+          X.fillRect(x0, 0, x1 - x0 + 0.5, H);
+        });
+        // a soft dark seam where neighbouring partitions meet
+        BANDS.slice(1).forEach(([a]) => {
+          const g = X.createLinearGradient(a * W - W * 0.012, 0, a * W + W * 0.012, 0);
+          g.addColorStop(0, 'rgba(0,0,0,0)');
+          g.addColorStop(0.5, 'rgba(0,0,0,.35)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          X.fillStyle = g;
+          X.fillRect(a * W - W * 0.012, 0, W * 0.024, H);
+        });
+        // the spear: steps up to the tip, then a needle; the needle tip shimmers on every anime frame
+        const g = track(GROW, lt),
+          tip = Math.max(0.23, track(TIP, lt) + (lt > 0.12 ? probeAt(f) : 0)),
+          sh = (hash(f * 1.93) - 0.5) * 0.012,
+          cy = H * yc;
+        X.save();
+        X.shadowColor = '#a01870';
+        X.shadowBlur = SH * 0.018;
+        X.fillStyle = '#7a1354';
+        let x0 = 0.225;
+        for (const [x1, hh] of STEPS) {
+          if (tip <= x0) break;
+          const e = Math.min(x1, tip),
+            h = hh * g * SH;
+          X.fillRect(x0 * W, cy - h, (e - x0) * W + 1, h * 2);
+          x0 = x1;
+        }
+        if (tip > x0) {
+          const h = SH * 0.006 * g * (0.6 + hash(f * 4.1) * 0.8);
+          X.fillRect(x0 * W, cy - h, (tip + sh - x0) * W, h * 2);
+        }
+        X.restore();
+        // brighter core of the widest step
+        X.fillStyle = 'rgba(160,40,110,.3)';
+        X.fillRect(
+          0.23 * W,
+          cy - STEPS[0][1] * g * SH * 0.6,
+          (Math.min(tip, 0.35) - 0.23) * W,
+          STEPS[0][1] * g * SH * 1.2
+        );
+        BANDS.slice(2).forEach(([a], i) => once('p' + i, tip > a + 0.01, () => chatS('ng')));
+        once('out', tip > 1, () => sfx('alarm'));
+        // labels: a tag at the top of each partition. Portrait: larger, in two staggered rows, kept on screen
+        const tf = por ? Math.min(W * 0.045, H * 0.03) : fs,
+          tw = por ? MW('PARTITION', FX('PARTITION', tf * 0.62, 700)) + tf * 1.1 : 0;
+        TAGS.forEach((x, i) =>
+          mbox(
+            [
+              ['PARTITION', 0.62],
+              ['#' + (i + 1), 0.8],
+            ],
+            por ? clamp(x * W, tw / 2 + 3, W - tw / 2 - 3) : x * W,
+            por ? H * 0.05 + (i % 2) * tf * 2.6 : H * 0.1,
+            tf,
+            '#ff7a20',
+            'center'
+          )
+        );
+        // the vertical label in the red column (portrait: as wide as the column allows, up to 0.62 H long)
+        const uf = por
+          ? Math.min(W * 0.085, (H * 0.62) / ((MW('UNIDENTIFIED INTRUDER', FB(100, 800)) * 0.8) / 100 + 1))
+          : Math.min(H * 0.045, W * 0.03);
+        X.save();
+        X.translate(W * (por ? 0.1125 : 0.165), H * 0.54);
+        X.rotate(Math.PI / 2);
+        const uw = MW('UNIDENTIFIED INTRUDER', FB(uf, 800)) * 0.8 + uf;
+        X.strokeStyle = '#ff7a20';
+        X.lineWidth = Math.max(1.5, uf * 0.08);
+        X.strokeRect(-uw / 2, -uf * 0.75, uw, uf * 1.5);
+        T('UNIDENTIFIED INTRUDER', 0, uf * 0.05, FB(uf, 800), '#ff8a30', 'center', 'middle', 0.8);
+        X.restore();
+        // outlined letters over a dim orange body
+        const word = (s, x, y, af, ak) => {
+          X.save();
+          X.translate(x, y);
+          X.scale(ak, 1);
+          X.font = FB(af, 900);
+          X.textAlign = 'left';
+          X.textBaseline = 'middle';
+          X.fillStyle = 'rgba(150,50,10,.6)';
+          X.fillText(s, 0, 0);
+          X.lineWidth = af * 0.045;
+          X.strokeStyle = '#ff7a20';
+          X.strokeText(s, 0, 0);
+          X.restore();
+        };
+        if (por) {
+          // portrait: INTRUDER over ALERT, as large as the partitions' width allows, both words whole; the double box
+          // starts past the red column (past the spear's tall base too, where the box would reach up to it) and still
+          // runs off the right edge
+          const m = MW('INTRUDER', FB(100, 900)) / 100,
+            fit = ax => Math.min(H * 0.1, (W * 0.97 - ax) / (m * 0.8 + 0.14)),
+            base = cy + STEPS[0][1] * GROW[GROW.length - 1][1] * SH,
+            ax = H * 0.93 - fit(W * 0.24) * 2.62 > base ? W * 0.24 : W * 0.36,
+            room = W * 0.97 - ax,
+            af = fit(ax),
+            ak = clamp((room - af * 0.14) / (m * af), 0.4, 0.9),
+            bh = af * 2.12,
+            ay = H * 0.94 - bh;
+          T('SUBCOMPUTER #1', ax + af * 0.12, ay - af * 0.3, FB(af * 0.34, 800), '#ff8a30', 'left', 'middle', 0.85);
+          X.strokeStyle = '#ff7a20';
+          X.lineWidth = Math.max(2, af * 0.035);
+          X.strokeRect(ax, ay, W, bh);
+          X.strokeRect(ax + af * 0.06, ay + af * 0.06, W, bh - af * 0.12);
+          word('INTRUDER', ax + af * 0.14, ay + af * 0.6, af, ak);
+          word('ALERT', ax + af * 0.14, ay + af * 1.55, af, ak);
+          return;
+        }
+        // the alert box runs off the right edge (the T is cut, as in the reference)
+        const af = H * 0.13,
+          ax = W * 0.475,
+          ay = H * 0.785,
+          ak = clamp((W * 0.6) / MW('INTRUDER ALERT', FB(af, 900)), 0.4, 0.9);
+        T('SUBCOMPUTER #1', ax + af * 0.12, ay - af * 0.28, FB(af * 0.3, 800), '#ff8a30', 'left', 'middle', 0.85);
+        X.strokeStyle = '#ff7a20';
+        X.lineWidth = Math.max(2, af * 0.035);
+        X.strokeRect(ax, ay, W * 0.62, af * 1.12);
+        X.strokeRect(ax + af * 0.06, ay + af * 0.06, W * 0.62, af * 1.0);
+        word('INTRUDER ALERT', ax + af * 0.14, ay + af * 0.6, af, ak);
+      },
     },
-  }, { glitch: true });
+    { glitch: true }
+  );
 });

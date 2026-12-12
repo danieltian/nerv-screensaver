@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { TAU, chance, mkOnce, n1, pick, ri, rr } from '../core/util.js';
 import { A } from '../core/era.js';
-import { FB, FM, T, TS } from '../core/type.js';
+import { FB, FC, FM, T, TS, fit } from '../core/type.js';
 import { L, SR, banner, blink } from '../core/draw.js';
 import { unitsForEra } from '../core/vocab.js';
 import { cue } from '../audio/music.js';
@@ -47,32 +47,45 @@ EV('activate', { tv: 2.5, eoe: 1, rb: 2 }, 'plan', () => {
   return {
     dur: 14,
     draw(lt) {
-      const nar = W < H * 1.15,
-        lx = W * 0.04,
-        lw = nar ? W * 0.92 : W * 0.44,
-        ly = H * 0.06,
-        hf = Math.min(H * 0.06, W * 0.05);
+      /* portrait (W < H): the list used to take the top half in small type with the ring alone in the bottom half.
+         There the header is larger, the ring and its harmonics sit at the foot of the screen, and the list fills
+         everything above them; on a phone each row is two lines (the English under the Japanese), as the width has
+         no room for both side by side. */
+      const port = W < H,
+        nar = W < H * 1.15,
+        lx = port ? W * 0.05 : W * 0.04,
+        lw = port ? W * 0.9 : nar ? W * 0.92 : W * 0.44,
+        ly = port ? H * 0.025 : H * 0.06,
+        hf = port ? Math.min(W * 0.12, H * 0.06) : Math.min(H * 0.06, W * 0.05),
+        two = port && lw < 560,
+        pR = Math.min(W * 0.27, H * 0.115), // the portrait ring's radius
+        pY = H * 0.975 - pR * 1.9; // and its centre: the harmonics box ends at the foot
       TS(u.jp, lx, ly + hf, FM(hf), A('a'), hf * 0.02, 'left', 'alphabetic');
-      T(
-        `EVANGELION ${u.en} // ACTIVATION SEQUENCE`,
-        lx,
-        ly + hf * 1.55,
-        FB(hf * 0.38, 800),
-        A('a', 0.85),
-        'left',
-        'middle'
-      );
+      const sub = `EVANGELION ${u.en} // ACTIVATION SEQUENCE`,
+        sf = port
+          ? Math.min(
+              hf * 0.38,
+              fit(sub, z => FB(z, 800), lw, 99)
+            )
+          : hf * 0.38; // portrait: fits the width
+      T(sub, lx, ly + hf * 1.55, FB(sf, 800), A('a', 0.85), 'left', 'middle');
       const n = Math.min(st.length, Math.floor(lt / iv) + 1),
         top = ly + hf * 2.1,
-        avail = (nar ? H * 0.5 : H * 0.9) - top,
-        rh = Math.min(H * 0.05, avail / st.length);
+        avail = (port ? pY - pR * 1.32 : nar ? H * 0.5 : H * 0.9) - top,
+        rh = Math.min(H * (two ? 0.065 : 0.05), avail / st.length);
       for (let i = 0; i < n; i++) {
         once('s' + i, true, () => sfx('blip', 1300 + i * 60));
         const s = st[i],
           ry = top + i * rh,
           done = i < n - 1 || lt > st.length * iv + 0.4;
-        T(s[0], lx, ry + rh * 0.5, FM(rh * 0.48, 700), A('a'), 'left', 'middle');
-        if (lw > 420) T(s[1], lx + lw * 0.52, ry + rh * 0.5, FB(rh * 0.36, 800), A('a', 0.65), 'left', 'middle');
+        if (two) {
+          // the English in the condensed face, so it can be set larger in the narrow column
+          T(s[0], lx, ry + rh * 0.34, FM(rh * 0.44, 700), A('a'), 'left', 'middle');
+          T(s[1], lx, ry + rh * 0.76, FC(rh * 0.34, 700), A('a', 0.65), 'left', 'middle');
+        } else {
+          T(s[0], lx, ry + rh * 0.5, FM(rh * 0.48, 700), A('a'), 'left', 'middle');
+          if (lw > 420) T(s[1], lx + lw * 0.52, ry + rh * 0.5, FB(rh * 0.36, 800), A('a', 0.65), 'left', 'middle');
+        }
         T(
           done ? 'OK' : '···',
           lx + lw,
@@ -87,8 +100,8 @@ EV('activate', { tv: 2.5, eoe: 1, rb: 2 }, 'plan', () => {
         L(lx, ry + rh - 0.5, lx + lw, ry + rh - 0.5);
       }
       const rx = nar ? W / 2 : W * 0.74,
-        ry = nar ? H * 0.76 : H * 0.44,
-        R0 = nar ? Math.min(W * 0.3, H * 0.14) : Math.min(W * 0.17, H * 0.27),
+        ry = port ? pY : nar ? H * 0.76 : H * 0.44,
+        R0 = port ? pR : nar ? Math.min(W * 0.3, H * 0.14) : Math.min(W * 0.17, H * 0.27),
         bzOn = bz && lt > 8.5;
       if (bzOn)
         once('bz', true, () => {
@@ -126,9 +139,10 @@ EV('activate', { tv: 2.5, eoe: 1, rb: 2 }, 'plan', () => {
       }
       X.stroke();
       T(sv.toFixed(2) + '%', rx, ry, FB(R0 * 0.36, 900), A(bzOn ? 'r' : 'w'), 'center', 'middle');
-      T('SYNCHRO RATE', rx, ry + R0 * 0.34, FB(R0 * 0.1, 800), A('a'), 'center', 'middle');
-      T(u.pl, rx, ry - R0 * 0.34, FB(R0 * 0.09, 800), A('a', 0.75), 'center', 'middle');
-      if (!nar) {
+      // (portrait's ring is smaller: its two labels are set a little larger)
+      T('SYNCHRO RATE', rx, ry + R0 * 0.34, FB(R0 * (port ? 0.125 : 0.1), 800), A('a'), 'center', 'middle');
+      T(u.pl, rx, ry - R0 * 0.34, FB(R0 * (port ? 0.115 : 0.09), 800), A('a', 0.75), 'center', 'middle');
+      if (!nar || port) {
         const hx = rx - R0 * 1.2,
           hw = R0 * 2.4,
           hy = ry + R0 * 1.4,
@@ -146,8 +160,9 @@ EV('activate', { tv: 2.5, eoe: 1, rb: 2 }, 'plan', () => {
           }
           X.stroke();
         }
-        T('HARMONICS', hx, hy - 5, FB(13, 800), A('a', 0.85), 'left', 'bottom');
-        T(bzOn ? 'ABNORMAL' : 'NORMAL', hx + hw, hy - 5, FB(13, 800), A(bzOn ? 'r' : 'g'), 'right', 'bottom');
+        const hfz = port ? Math.max(13, R0 * 0.13) : 13;
+        T('HARMONICS', hx, hy - 5, FB(hfz, 800), A('a', 0.85), 'left', 'bottom');
+        T(bzOn ? 'ABNORMAL' : 'NORMAL', hx + hw, hy - 5, FB(hfz, 800), A(bzOn ? 'r' : 'g'), 'right', 'bottom');
       }
       if (lt > 10.6) {
         once('L', true, () => {

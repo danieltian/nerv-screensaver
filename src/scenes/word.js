@@ -1,7 +1,7 @@
 import { H, W, X } from '../core/canvas.js';
 import { mkOnce, pick, quant, strobe } from '../core/util.js';
 import { A, CEL } from '../core/era.js';
-import { FB, FC, FM, MW, T, TS } from '../core/type.js';
+import { FB, FC, FM, MW, T, TS, fit } from '../core/type.js';
 import { FR } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -34,7 +34,10 @@ function stamp(cx, cy, bw, bh, c) {
 // the stamp blinks 2 af on, 1 af black (8 Hz) for as long as it is up
 function stampShot(t) {
   if (AF(t) % 3 === 2) return;
-  stamp(W * 0.42, H * 0.4, Math.min(W * 0.34, H * 0.62), Math.min(H * 0.27, W * 0.2), CEL() ? '#bb000d' : A('r'));
+  const c = CEL() ? '#bb000d' : A('r');
+  // portrait: the same box, sized from the width instead of the height
+  if (W < H) stamp(W * 0.46, H * 0.44, W * 0.78, W * 0.46, c);
+  else stamp(W * 0.42, H * 0.4, Math.min(W * 0.34, H * 0.62), Math.min(H * 0.27, W * 0.2), c);
 }
 
 /* "601" in a rounded-square segment face (v1-S64a): one stroke weight, rounded corners */
@@ -145,7 +148,14 @@ function cover() {
   FR(0, 0, W, H, '#322ace');
   const wc = '#ffffff',
     ol = '#14104a',
+    port = W < H,
     hd = (s, y, sz) => {
+      // portrait: the type is sized from the width, so a heading may need to come down to fit it
+      if (port)
+        sz = Math.min(
+          sz,
+          fit(s, z => FB(z, 900), W * 0.9, sz)
+        );
       const f = FB(sz, 900);
       X.font = f;
       X.textAlign = 'center';
@@ -157,18 +167,19 @@ function cover() {
       X.fillStyle = wc;
       X.fillText(s, W / 2, y);
     };
-  const u = Math.min(H, W * 0.62);
+  // portrait: the page is the screen's width, a larger seal fills the extra height
+  const u = port ? W : Math.min(H, W * 0.62);
   hd('TOP SECRET', H * 0.12, u * 0.13);
   hd('EYES ONLY', H * 0.21, u * 0.05);
-  seal(W / 2, H * 0.435, u * 0.13, wc);
+  seal(W / 2, H * 0.435, u * (port ? Math.min(0.2, (H / W) * 0.08) : 0.13), wc);
   hd('Report of the Supreme Advisory Council', H * 0.665, u * 0.042);
-  const bf = `700 ${Math.max(4, u * 0.026)}px Arial,"Helvetica Neue",sans-serif`,
+  const bf = `700 ${Math.max(4, u * (port ? 0.03 : 0.026))}px Arial,"Helvetica Neue",sans-serif`,
     mw = Math.min(W * 0.84, u * 1.45);
   let y = H * 0.735;
   for (const p of COVER) {
     for (const ln of wrap(p, bf, mw)) {
       T(ln, W / 2 - mw / 2, y, bf, wc, 'left', 'middle');
-      y += u * 0.032;
+      y += u * (port ? 0.038 : 0.032);
     }
     y += u * 0.018;
   }
@@ -195,10 +206,12 @@ EV('word', { tv: 2, eoe: 2, rb: 1 }, 'tension', () => {
         // someone keys the password in; nothing is echoed
         const kt = Math.floor((t - 0.35) * 7);
         if (t > 0.35 && t < 1.6 && kt % 3 !== 2) once('k' + ph[1] + '.' + kt, true, () => sfx('type'));
-        const ch = H * 0.055,
+        // portrait: sized from the width, twice the share of it, so the prompt keeps its landscape proportions
+        const port = W < H,
+          ch = port ? Math.min(H * 0.055, W * 0.08) : H * 0.055,
           f = `500 ${Math.max(4, ch / 0.72)}px Arial,"Helvetica Neue",Helvetica,sans-serif`,
           tw = MW('PASSWORD', f),
-          sx = Math.min(1.25, (W * 0.31) / (tw || 1)),
+          sx = Math.min(1.25, (W * (port ? 0.62 : 0.31)) / (tw || 1)),
           x = W / 2 - (tw * sx + ch * 0.75) / 2,
           c = CEL() ? '#c67044' : A('a');
         T('PASSWORD', x, H / 2, f, c, 'left', 'middle', sx);
@@ -219,7 +232,7 @@ EV('word', { tv: 2, eoe: 2, rb: 1 }, 'tension', () => {
         });
         if (!on) return;
         const c = CEL() ? '#bb0015' : A('r'),
-          bw = W * 0.55,
+          bw = W * (W < H ? 0.86 : 0.55),
           bh = Math.min(H * 0.18, bw * 0.3);
         X.strokeStyle = c;
         X.lineWidth = Math.max(1.5, bh * 0.045);
@@ -253,18 +266,22 @@ EV('word', { tv: 2, eoe: 2, rb: 1 }, 'tension', () => {
           t = lt - n * P;
         once('c' + n, true, () => sfx('relay'));
         if (t > 1.75 || !strobe(t, 60, [1, 2, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1])) return;
-        code601(W / 2, H * 0.49, Math.min(H * 0.3, W * 0.15), CEL() ? '#a4ff8f' : A('g'));
+        code601(W / 2, H * 0.49, Math.min(H * 0.3, W * (W < H ? 0.27 : 0.15)), CEL() ? '#a4ff8f' : A('g'));
         return;
       }
       // v1-S33b: two columns of VANISHED, nothing else. The whole frame strobes text ⇄ black every anime frame
       // while the rigid block rises at 21 % H/s from the bottom edge (1¼ rows visible at the start).
-      const pitch = H * 0.178,
-        top = H * 0.7775 - quant(lt, 24) * H * 0.21,
-        row = Math.floor((H - top) / pitch);
+      // Portrait: the letters are sized from the column width, so they keep their landscape proportions, and the
+      // rows close up to match; the blip still sounds once per landscape-sized row.
+      const port = W < H,
+        ch = port ? Math.min(H * 0.13, W * 0.09) : H * 0.13,
+        pitch = port ? ch * 1.37 : H * 0.178,
+        rise = quant(lt, 24) * H * 0.21,
+        top = port ? H - pitch * 1.25 - rise : H * 0.7775 - rise,
+        row = port ? Math.floor((H * 0.2225 + rise) / (H * 0.178)) : Math.floor((H - top) / pitch);
       once('r' + row, true, () => chatS('blip', 480));
       if (AF(lt) % 2) return;
-      const ch = H * 0.13,
-        f = FC(ch / 0.72, 700),
+      const f = FC(ch / 0.72, 700),
         sx = Math.min(1.1, (W * 0.405) / (MW('VANISHED', f) || 1)),
         c = CEL() ? '#c0000c' : A('r');
       for (let i = 0; top + i * pitch < H; i++) {
