@@ -1,4 +1,4 @@
-import { H, W, X } from '../core/canvas.js';
+import { H, VM, W, X } from '../core/canvas.js';
 import { clamp, lerp, mkOnce } from '../core/util.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { BH, BW, slotBoard } from '../dash/widgets/slant.js';
@@ -44,13 +44,15 @@ EV('slots', { tv: 1.6, eoe: 1.4, rb: 0.5 }, 'tension', () => {
   };
 });
 
-// runs fn with every fillText that the canvas edge would cut left out. The board draws its labels itself, so this
-// is the one place that can keep only whole ones; it changes nothing else that fn draws.
+// runs fn with every fillText that the screen's edge would cut left out. The board draws its labels itself, so this
+// is the one place that can keep only whole ones; it changes nothing else that fn draws. The screen's edges are in the
+// canvas's pixels, through its root transform (the canvas may hold only part of the screen: core/canvas.js, the view).
 function wholeText(fn) {
   const ctx = X,
     ft = ctx.fillText,
-    cw = ctx.canvas.width,
-    ch = ctx.canvas.height;
+    [a, , , d, x0, y0] = VM,
+    x1 = x0 + W * a,
+    y1 = y0 + H * d;
   ctx.fillText = function (s, x, y, ...rest) {
     const m = ctx.measureText(s),
       t = ctx.getTransform();
@@ -58,7 +60,7 @@ function wholeText(fn) {
       for (const py of [y - m.actualBoundingBoxAscent, y + m.actualBoundingBoxDescent]) {
         const qx = t.a * px + t.c * py + t.e,
           qy = t.b * px + t.d * py + t.f;
-        if (qx < 0 || qy < 0 || qx > cw || qy > ch) return;
+        if (qx < x0 || qy < y0 || qx > x1 || qy > y1) return;
       }
     ft.call(ctx, s, x, y, ...rest);
   };

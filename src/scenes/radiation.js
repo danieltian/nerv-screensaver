@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { TAU, chance, clamp, hash, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -342,23 +343,11 @@ EV('radiation', { tv: 1.3, eoe: 1.3, rb: 1.0 }, 'tension', () => {
   const mkLayer = () => ({ c: document.createElement('canvas'), k: '' });
   const stat = mkLayer(),
     dyn = mkLayer();
+  // a layer the size of the canvas, in its pixels (core/layer.js), drawn again when its key changes
   function paintLayer(ly, key, fn) {
-    const c = X.canvas;
-    if (ly.c.width !== c.width || ly.c.height !== c.height) {
-      ly.c.width = c.width;
-      ly.c.height = c.height;
-      ly.k = '';
-    }
     if (ly.k !== key) {
-      const g = ly.c.getContext('2d'),
-        back = retarget(g, W, H);
-      try {
-        // no clear: both layers start with an opaque full-frame fill or copy
-        g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-        fn();
-      } finally {
-        back();
-      }
+      // no clear: both layers start with an opaque full-frame fill or copy
+      onLayer(ly, fn);
       ly.k = key;
     }
     return ly.c;
@@ -1304,7 +1293,7 @@ EV('radiation', { tv: 1.3, eoe: 1.3, rb: 1.0 }, 'tension', () => {
 
   /* ---------- per twos ---------- */
   function drawDyn(q) {
-    X.drawImage(stat.c, 0, 0, W, H);
+    putLayer(stat.c);
     const g = layout(space()),
       [t1, t2, t3, t4, t5, t6] = g.tiles;
     mapD(t1, q);
@@ -1342,15 +1331,9 @@ EV('radiation', { tv: 1.3, eoe: 1.3, rb: 1.0 }, 'tension', () => {
       ['hydraulic', 'fan', 'servo', 'stepper'].forEach((n, i) => once('d' + i, q >= qSteps[i], () => sfx(n)));
       once('end', q >= qEnd, () => sfx(sealedEnd ? 'stamp' : 'ok'));
       const c = X.canvas,
-        base = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        base = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       paintLayer(stat, base, drawStatic);
-      X.drawImage(
-        paintLayer(dyn, base + '/' + q, () => drawDyn(q)),
-        0,
-        0,
-        W,
-        H
-      );
+      putLayer(paintLayer(dyn, base + '/' + q, () => drawDyn(q)));
     },
   });
 });

@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget } from '../core/canvas.js';
+import { putLayer, viewKey } from '../core/layer.js';
 import { E } from '../core/era.js';
 import { R, TAU, flip, hash, mkOnce, n2, pad, ri, rr } from '../core/util.js';
 import { FT, T } from '../core/type.js';
@@ -104,26 +105,32 @@ EV('terrain', { tv: 1.6, eoe: 1.2, rb: 1.4 }, 'plan', () => {
   /* The picture only changes when the needle pops, so it is drawn into a canvas of its own in two states, before
      the spike and with it (the flickering drop line is drawn live on top), and each frame is a copy. Drawing its
      56 long contours every frame, twice while it rolled in, held the scene near 55 fps on a 2× display. Only the
-     current run's two stills are kept. */
+     current run's two stills are kept. A still is the canvas's own pixels, under its root transform: when the canvas
+     holds only part of the screen (core/canvas.js, the view) it holds only that part, so it can't roll; the rolling
+     picture is then drawn directly. */
   let pic = { q: -1, s: [] };
   const still = (G, r, rb, cy, q, m) => {
-    const c = X.canvas;
+    const c = X.canvas,
+      key = viewKey();
     if (pic.q !== q) pic = { q, s: [] };
     const o0 = pic.s[m];
-    if (o0 && o0.width === c.width && o0.height === c.height) return o0;
+    if (o0 && o0.width === c.width && o0.height === c.height && o0.k === key) return o0;
     const o = document.createElement('canvas');
     o.width = c.width;
     o.height = c.height;
+    o.k = key;
     const g = o.getContext('2d'),
-      back = retarget(g, W, H);
+      back = retarget(g, W, H, VM);
     try {
-      g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+      g.setTransform(...VM);
       picture(G, r, rb, m ? POP + 0.1 : 0, cy);
     } finally {
       back();
     }
     return (pic.s[m] = o);
   };
+  // the canvas holds the whole screen
+  const whole = () => !VM[4] && !VM[5] && VM[0] * W <= X.canvas.width + 1e-6;
   return {
     dur: 11,
     draw(lt) {
@@ -152,8 +159,21 @@ EV('terrain', { tv: 1.6, eoe: 1.2, rb: 1.4 }, 'plan', () => {
       const pk = s < POP ? 0 : s < POP + 1 / 60 ? 0.15 : 1;
       if (pk === 0.15) picture(G, r, rb, s, cy); // the one field of a small bump, drawn live
       else {
-        const im = still(G, r, rb, cy, q, pk ? 1 : 0);
-        for (const off of roll ? [roll, roll - H] : [0]) X.drawImage(im, 0, off, W, H);
+        if (roll && !whole())
+          for (const off of [roll, roll - H]) {
+            X.save();
+            X.translate(0, off);
+            X.beginPath();
+            X.rect(0, 0, W, H);
+            X.clip();
+            picture(G, r, rb, pk ? POP + 0.1 : 0, cy);
+            X.restore();
+          }
+        else {
+          const im = still(G, r, rb, cy, q, pk ? 1 : 0);
+          if (roll) for (const off of [roll, roll - H]) X.drawImage(im, 0, off, W, H);
+          else putLayer(im);
+        }
         if (pk) dropLine(G, s);
       }
       if (roll) FR(0, roll - H * 0.035, W, H * 0.035, '#000'); // the blanking bar where the rolling picture wraps

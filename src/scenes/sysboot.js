@@ -1,8 +1,9 @@
-import { H, W, X } from '../core/canvas.js';
+import { H, VM, W, X } from '../core/canvas.js';
 import { E } from '../core/era.js';
 import { chance, flip, hash, mkOnce, pick, ri, rr } from '../core/util.js';
 import { CJK, sz, fontKey } from '../core/type.js';
 import { FR } from '../core/draw.js';
+import { viewKey } from '../core/layer.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
@@ -220,7 +221,8 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
   /* Finished lines are set once into a layer, as a terminal's screen buffer: a new line is appended when it
      completes, and when the page moves up the layer is copied up by the same amount into a spare and the two swap.
      Only the line being typed is set every frame. (All ~36 lines were set every frame before, outlined, which
-     the browser can't cache: 12 ms a frame at 4K.) Lines sit on whole device pixels, so a copy never resamples. */
+     the browser can't cache: 12 ms a frame at 4K.) Lines sit on whole device pixels, so a copy never resamples.
+     The layer is the canvas's own pixels, under its root transform (the canvas may hold part of the screen). */
   const lay = [document.createElement('canvas'), document.createElement('canvas')];
   let lk = '', // size and era the layer was drawn for
     lTop = -1, // the top line when the layer was last moved
@@ -271,8 +273,8 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
       const bandY = (((lt * 0.33) % 1.3) - 0.15) * H;
       FR(0, bandY, W, H * 0.09, red ? 'rgba(255,60,40,.05)' : 'rgba(120,255,150,.05)');
       // the layer: finished lines top … k-1 at their places on screen
-      const d = X.canvas.width / W,
-        key = [X.canvas.width, X.canvas.height, c, fontKey()].join('|'),
+      const [d, , , , vx, vy] = VM,
+        key = [X.canvas.width, X.canvas.height, c, fontKey(), viewKey()].join('|'),
         S = Math.round(Yn(top) * row * d),
         yAt = n => (Math.round(row * (1 + Yn(n)) * d) - S) / d;
       if (key !== lk || top < lTop || lUp < lTop - 1 || lUp >= k) {
@@ -297,21 +299,21 @@ EV('sysboot', { tv: 1.6, eoe: 1.2, rb: 1 }, 'plan', () => {
         // the glyphs are taller than the line spacing, so the lines that scrolled off left their descenders at the
         // top edge: clear the band down to the middle of the top line and set the lines reaching into it again
         const g = lay[0].getContext('2d'),
-          cy = Math.ceil((yAt(top) + row * 0.5) * d);
+          cy = Math.ceil((yAt(top) + row * 0.5) * d + vy);
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.clearRect(0, 0, lay[0].width, cy);
         g.save();
         g.beginPath();
         g.rect(0, 0, lay[0].width, cy);
         g.clip();
-        g.setTransform(d, 0, 0, d, 0, 0);
+        g.setTransform(d, 0, 0, d, vx, vy);
         pen(g, col);
         for (let n = top; n <= Math.min(lUp, top + 2); n++) setLine(g, n, x0, yAt(n), L[n % N].length, fa, fj, col);
         g.restore();
       }
       if (lUp < k - 1) {
         const g = lay[0].getContext('2d');
-        g.setTransform(d, 0, 0, d, 0, 0);
+        g.setTransform(d, 0, 0, d, vx, vy);
         pen(g, col);
         for (let n = lUp + 1; n < k; n++) setLine(g, n, x0, yAt(n), L[n % N].length, fa, fj, col);
         lUp = k - 1;

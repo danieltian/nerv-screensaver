@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP, viewKey } from '../core/layer.js';
 import { TAU, chance, clamp, flip, lerp, mkOnce, n1, pad, pick, quant, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, fit, fontKey } from '../core/type.js';
@@ -13,18 +14,19 @@ const AF = 1 / 24,
   YSH = 1.92; // where the inside track ends, just above the shutter row (strip units)
 
 // draw into the offscreen canvas c, w×h units at k device pixels a unit, with X, W and H pointing at it; the canvas
-// is resized (and so cleared) only when its size changes
-function paintInto(c, w, h, k, fn) {
-  const cw = Math.max(1, Math.ceil(w * k)),
-    ch = Math.max(1, Math.ceil(h * k));
+// is resized (and so cleared) only when its size changes. r: the part of those pixels it holds (x0, y0, w, h), or
+// null for all of them
+function paintInto(c, w, h, k, r, fn) {
+  const [x0, y0, cw, ch] = r || [0, 0, Math.max(1, Math.ceil(w * k)), Math.max(1, Math.ceil(h * k))];
   if (c.width !== cw || c.height !== ch) {
     c.width = cw;
     c.height = ch;
   }
   const g = c.getContext('2d'),
-    back = retarget(g, w, h);
+    m = [k, 0, 0, k, -x0, -y0],
+    back = retarget(g, w, h, m);
   try {
-    g.setTransform(k, 0, 0, k, 0, 0);
+    g.setTransform(...m);
     fn();
   } finally {
     back();
@@ -847,32 +849,63 @@ EV('perimeter', { tv: 1.2, eoe: 1.2, rb: 1.0 }, 'tension', () => {
     if (lt >= tCut && lt < tCut + 1.4) return ['侵入', `BREACH // ZONE ${zname(z0)}`, 'r', !flip(lt - tCut, 5), 0.72];
     return null;
   }
+  // a plate's size (pw × ph units) and type sizes
+  function plateGeo(g, jp, en) {
+    const [, , mw, mh] = g.main,
+      ph = g.port ? mh * 0.3 : mh * 0.42,
+      maxw = mw * 0.86,
+      js = fitK(jp, fmz, maxw * 0.84, ph * 0.46, 1, 'PJ'),
+      es = fitK(en, fb9, maxw * 0.86, ph * 0.21, 0.86, 'PE'),
+      pw = Math.min(maxw, Math.max(MW(jp, FM(js)), MW(en, FB(es, 900)) * 0.86) + ph * 0.5);
+    return { pw, ph, js, es };
+  }
+  // a plate from (0, 0)
+  function platePaint({ pw, ph, js, es }, jp, en, k, inv) {
+    const c = inv ? '#000' : A(k);
+    FR(0, 0, pw, ph, inv ? A(k) : '#000');
+    SR(3, 3, pw - 6, ph - 6, A(k), 6);
+    SR(14, 14, pw - 28, ph - 28, c, 2.5);
+    TI(jp, pw / 2, ph * 0.4, FM(js), c, 'center', 'middle', 1, 2);
+    TI(en, pw / 2, ph * 0.78, FB(es, 900), c, 'center', 'middle', 0.86);
+  }
   function plate(g, p, kk) {
     const [jp, en, k, inv, at] = p,
-      key = [jp, en, k, inv, kk.toFixed(3), E.id, fontKey(), g.port].join('|');
+      [mx, my, mw, mh] = g.main;
+    if (zoomed()) {
+      // in a close-up (the view magnifies the screen) a plate past CHIP a side is drawn directly, not cached
+      const q = plateGeo(g, jp, en);
+      if (Math.max(q.pw, q.ph) * kk > CHIP) {
+        X.save();
+        X.translate(mx + mw / 2 - q.pw / 2, my + mh * at - q.ph / 2);
+        platePaint(q, jp, en, k, inv);
+        X.restore();
+        return;
+      }
+    }
+    const key = [jp, en, k, inv, kk.toFixed(3), E.id, fontKey(), g.port].join('|');
     let e = pc.get(key);
     if (!e) {
-      const [, , mw, mh] = g.main,
-        ph = g.port ? mh * 0.3 : mh * 0.42,
-        maxw = mw * 0.86,
-        js = fitK(jp, fmz, maxw * 0.84, ph * 0.46, 1, 'PJ'),
-        es = fitK(en, fb9, maxw * 0.86, ph * 0.21, 0.86, 'PE'),
-        pw = Math.min(maxw, Math.max(MW(jp, FM(js)), MW(en, FB(es, 900)) * 0.86) + ph * 0.5),
+      const q = plateGeo(g, jp, en),
         cv = document.createElement('canvas');
-      paintInto(cv, pw, ph, kk, () => {
-        const c = inv ? '#000' : A(k);
-        FR(0, 0, pw, ph, inv ? A(k) : '#000');
-        SR(3, 3, pw - 6, ph - 6, A(k), 6);
-        SR(14, 14, pw - 28, ph - 28, c, 2.5);
-        TI(jp, pw / 2, ph * 0.4, FM(js), c, 'center', 'middle', 1, 2);
-        TI(en, pw / 2, ph * 0.78, FB(es, 900), c, 'center', 'middle', 0.86);
-      });
-      e = { cv, pw, ph };
+      paintInto(cv, q.pw, q.ph, kk, null, () => platePaint(q, jp, en, k, inv));
+      e = { cv, pw: q.pw, ph: q.ph };
       pc.set(key, e);
       if (pc.size > 24) pc.delete(pc.keys().next().value);
     }
-    const [mx, my, mw, mh] = g.main;
     X.drawImage(e.cv, mx + mw / 2 - e.pw / 2, my + mh * at - e.ph / 2, e.pw, e.ph);
+  }
+
+  // the part of a picture fw × fh device pixels, at (0, 0) in X's units, that is on the canvas, with a pixel or two
+  // round it: [x0, y0, w, h], in its pixels
+  function onCanvas(fw, fh) {
+    const m = X.getTransform(),
+      W1 = Math.max(1, Math.ceil(fw)),
+      H1 = Math.max(1, Math.ceil(fh)),
+      x0 = clamp(Math.floor(-m.e) - 2, 0, W1 - 1),
+      y0 = clamp(Math.floor(-m.f) - 2, 0, H1 - 1),
+      x1 = clamp(Math.ceil(X.canvas.width - m.e) + 2, x0 + 1, W1),
+      y1 = clamp(Math.ceil(X.canvas.height - m.f) + 2, y0 + 1, H1);
+    return [x0, y0, x1 - x0, y1 - y0];
   }
 
   /* ---------- layers ---------- */
@@ -905,7 +938,7 @@ EV('perimeter', { tv: 1.2, eoe: 1.2, rb: 1.0 }, 'tension', () => {
         q = quant(lt, 12),
         tg = tgt(q),
         port = W < H * 0.95,
-        size = `${cvs.width}x${cvs.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${cvs.width}x${cvs.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       FR(0, 0, W, H, '#000');
       X.save();
       if (board.size !== size) {
@@ -914,7 +947,10 @@ EV('perimeter', { tv: 1.2, eoe: 1.2, rb: 1.0 }, 'tension', () => {
       }
       const g = board.g,
         s = place(g),
-        kk = s * (cvs.width / W);
+        kk = s * VM[0],
+        // the plane's pixels on the canvas: all of them, but in a close-up (the canvas holds part of the screen,
+        // magnified) only those, so the layer stays the canvas's size
+        cr = zoomed() ? onCanvas(g.PW * kk, g.PH * kk) : null;
       // the flat plane, each part drawn again when what it shows changes
       const st = {};
       for (let k = g.k0; k <= g.k1; k++) st[k] = zst(k, lt, tg);
@@ -937,7 +973,7 @@ EV('perimeter', { tv: 1.2, eoe: 1.2, rb: 1.0 }, 'tension', () => {
           const [v] = shSt(k, lt);
           return { st: v, ph: v === 'closing' && flip(lt, 12) ? 1 : 0 };
         });
-      paintInto(board.c, g.PW, g.PH, kk, () => {
+      paintInto(board.c, g.PW, g.PH, kk, cr, () => {
         if (board.size !== size) {
           drawStatic(g);
           board.size = size;
@@ -952,7 +988,8 @@ EV('perimeter', { tv: 1.2, eoe: 1.2, rb: 1.0 }, 'tension', () => {
         dirty('band', `${ss.mode}|${ss.en}|${ss.inv}`, () => band(g, ss));
         dirty('clk', `${sec}|${lamp}|${ss.k}`, () => clock(g, sec, lamp, ss.k));
       });
-      X.drawImage(board.c, 0, 0, g.PW, g.PH);
+      if (cr) X.drawImage(board.c, cr[0] / kk, cr[1] / kk, cr[2] / kk, cr[3] / kk);
+      else X.drawImage(board.c, 0, 0, g.PW, g.PH);
       live(g, lt, af, tg, st);
       const p = plateAt(lt);
       if (p) plate(g, p, kk);

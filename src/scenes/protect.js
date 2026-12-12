@@ -1,4 +1,5 @@
-import { DPR, H, W, X } from '../core/canvas.js';
+import { H, VM, W, X } from '../core/canvas.js';
+import { CHIP, onLayer, putLayer, viewKey } from '../core/layer.js';
 import { TAU, chance, hash, mkOnce, pad, pick, ri } from '../core/util.js';
 import { FB, MW, T } from '../core/type.js';
 import { FR, banner } from '../core/draw.js';
@@ -36,40 +37,63 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
       rmax = Math.hypot(W / 2 + 20, H / 2 + 20) / u + BW;
     return { u, cx, cy, rmax, nb: Math.ceil((rmax - B0) / BW) };
   }
-  // the mint "696" field, pre-rendered once: glyphs laid along two lanes per band, pointing outwards in the upper
-  // half and inwards in the lower
+  /* the mint "696" field, pre-rendered: glyphs laid along two lanes per band, pointing outwards in the upper half
+     and inwards in the lower. It is the canvas's own pixels, under its root transform: the canvas may hold only part
+     of the screen (core/canvas.js, the view), so only the glyphs on it are set, and a glyph magnified past CHIP is
+     set as text rather than kept as a picture */
   function tiles(G) {
-    const key = W + 'x' + H + '@' + DPR;
-    if (cache.key === key) return cache.cv;
+    const c = X.canvas,
+      key = `${c.width}x${c.height}/${W}x${H}/${viewKey()}`;
+    if (cache.key === key) return cache.c;
+    // drawn into a cleared canvas, as new (setting its size clears it and its state)
+    if (cache.c) cache.c.width = 0;
+    onLayer(cache, () => fill(G));
+    cache.key = key;
+    return cache.c;
+  }
+  function fill(G) {
     const { u, cx, cy, rmax } = G,
-      cv = document.createElement('canvas'),
-      g = cv.getContext('2d'),
-      gs = Math.max(4, Math.round(40 * u * DPR)),
+      c = X.canvas,
+      [d, , , dy, ex, ey] = VM,
+      gs = Math.max(4, Math.round(40 * u * d)),
+      font = `900 ${gs}px "Archivo","Arial Black",sans-serif`,
+      big = gs > CHIP,
       // one small canvas per digit: the 6s at the ends of a group, the 9 in its middle
-      [six, nine] = ['6', '9'].map(d => {
-        const gl = document.createElement('canvas');
-        gl.width = Math.ceil(gs * 0.8);
-        gl.height = Math.ceil(gs * 0.95);
-        const gg = gl.getContext('2d');
-        gg.font = `900 ${gs}px "Archivo","Arial Black",sans-serif`;
-        gg.fillStyle = MINT;
-        gg.textAlign = 'center';
-        gg.textBaseline = 'middle';
-        gg.fillText(d, gl.width / 2, gl.height * 0.54);
-        return gl;
-      });
-    cv.width = Math.max(2, Math.round(W * DPR));
-    cv.height = Math.max(2, Math.round(H * DPR));
-    g.scale(DPR, DPR);
-    const gw = six.width / DPR,
-      gh = six.height / DPR,
+      [six, nine] = big
+        ? []
+        : ['6', '9'].map(n => {
+            const gl = document.createElement('canvas');
+            gl.width = Math.ceil(gs * 0.8);
+            gl.height = Math.ceil(gs * 0.95);
+            const gg = gl.getContext('2d');
+            gg.font = font;
+            gg.fillStyle = MINT;
+            gg.textAlign = 'center';
+            gg.textBaseline = 'middle';
+            gg.fillText(n, gl.width / 2, gl.height * 0.54);
+            return gl;
+          }),
+      gw = Math.ceil(gs * 0.8) / d,
+      gh = Math.ceil(gs * 0.95) / d,
+      // the part of the screen on the canvas
+      x0 = -ex / d,
+      y0 = -ey / dy,
+      x1 = x0 + c.width / d,
+      y1 = y0 + c.height / dy,
       put = (x, y, a, k) => {
-        if (x < -gh || y < -gh || x > W + gh || y > H + gh) return;
-        g.save();
-        g.translate(x, y);
-        g.rotate(a);
-        g.drawImage(k === 1 ? nine : six, -gw / 2, -gh / 2, gw, gh);
-        g.restore();
+        if (x < x0 - gh || y < y0 - gh || x > x1 + gh || y > y1 + gh) return;
+        X.save();
+        X.translate(x, y);
+        X.rotate(a);
+        if (big) {
+          X.scale(1 / d, 1 / d);
+          X.font = font;
+          X.fillStyle = MINT;
+          X.textAlign = 'center';
+          X.textBaseline = 'middle';
+          X.fillText(k === 1 ? '9' : '6', 0, gh * d * 0.04);
+        } else X.drawImage(k === 1 ? nine : six, -gw / 2, -gh / 2, gw, gh);
+        X.restore();
       };
     for (let r0 = B0; r0 < rmax; r0 += BW)
       [r0 + 25, r0 + 67].forEach((r, li) => {
@@ -90,9 +114,6 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
     [-1, 1].forEach(sg => {
       for (let k = 0; k < 3; k++) put(cx + sg * (RD + 78 + k * 22) * u, cy, Math.PI / 2, k);
     });
-    cache.key = key;
-    cache.cv = cv;
-    return cv;
   }
   return {
     dur: 13,
@@ -114,7 +135,7 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
       const cv = tiles(G),
         sweep = k >= 10 && k <= 20;
       if (sweep) once('s' + ticks, true, () => chatS('relay'));
-      if (!sweep) X.drawImage(cv, 0, 0, W, H);
+      if (!sweep) putLayer(cv);
       else {
         const xf = -1.25 + (k - 10) * 0.25,
           ri0 = B0 * u,
@@ -137,7 +158,7 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
             X.closePath();
           }
         X.clip();
-        X.drawImage(cv, 0, 0, W, H);
+        putLayer(cv);
         X.restore();
       }
       // band separators: thin olive double rings, broken at the channels, the channel walls running to the edges

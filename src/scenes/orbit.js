@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget } from '../core/canvas.js';
+import { putLayer, viewKey } from '../core/layer.js';
 import { TAU, chance, fbm, flip, hash, mkOnce, pad, pick, quant, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -196,15 +197,16 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
   function layer(g) {
     const c = X.canvas,
       // the web fonts may still be loading on the first frames: build again once they are in
-      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+      key = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
     if (cache.k !== key) {
       const o = cache.c || document.createElement('canvas');
       o.width = c.width;
       o.height = c.height;
       const ctx = o.getContext('2d'),
-        back = retarget(ctx, W, H);
+        back = retarget(ctx, W, H, VM);
       try {
-        ctx.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+        // the canvas's own pixels, under its root transform (the canvas may hold part of the screen)
+        ctx.setTransform(...VM);
         drawStatic(g);
       } finally {
         back();
@@ -612,7 +614,7 @@ EV('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
     draw(lt) {
       const g = geo(),
         { s, th, Mp } = g;
-      X.drawImage(layer(g), 0, 0, W, H);
+      putLayer(layer(g));
       once('in', true, () => sfx('stat'));
       once('rd', lt > 0.3, () => sfx('radio'));
       once('c' + Math.floor(lt / 1.4), lt > T_ACQ, () => chatS('chatter'));

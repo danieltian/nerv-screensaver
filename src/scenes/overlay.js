@@ -1,4 +1,5 @@
-import { DPR, H, W, X } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { boardLayer, putBoard } from '../core/layer.js';
 import { mkOnce, pad } from '../core/util.js';
 import { A, CEL } from '../core/era.js';
 import { FB, T } from '../core/type.js';
@@ -441,26 +442,45 @@ function drawDevice(g) {
     g.stroke(p);
   }
 }
-// the device never moves, so it is drawn once per screen size into a sprite
-const SPR = new Map();
-function sprite(ms) {
-  const key = W + 'x' + H + '@' + DPR;
-  let sp = SPR.get(key);
-  if (sp) return sp;
-  if (SPR.size > 2) SPR.clear();
+/* The device never moves, so it is drawn once per screen size into a sprite at the canvas's scale, and put at
+   (mx, my). In a close-up (core/canvas.js, the view) that magnifies it past the canvas's size, only the part of it on
+   the canvas is kept, in the canvas's own pixels (core/layer.js). */
+const SPR = new Map(),
+  DL = {};
+function device(ms, mx, my) {
   const [bx0, by0, bx1, by1] = DEV.box,
     p = 8,
     w = (bx1 - bx0) * ms + p * 2,
     h = (by1 - by0) * ms + p * 2,
-    img = document.createElement('canvas');
-  img.width = Math.max(2, Math.ceil(w * DPR));
-  img.height = Math.max(2, Math.ceil(h * DPR));
-  const g = img.getContext('2d');
-  g.setTransform(DPR * ms, 0, 0, DPR * ms, (p - bx0 * ms) * DPR, (p - by0 * ms) * DPR);
-  drawDevice(g);
-  sp = { img, x: bx0 * ms - p, y: by0 * ms - p, w, h };
-  SPR.set(key, sp);
-  return sp;
+    x = mx + (bx0 * ms - p),
+    y = my + (by0 * ms - p),
+    k = X.getTransform().a;
+  if (w * k * h * k > X.canvas.width * X.canvas.height) {
+    const paint = () => {
+      X.translate(p - bx0 * ms, p - by0 * ms);
+      X.scale(ms, ms);
+      drawDevice(X);
+    };
+    X.save();
+    X.translate(x, y);
+    const L = boardLayer(DL, w, h, `${W}x${H}`, paint, null);
+    X.restore();
+    putBoard(L);
+    return;
+  }
+  const key = W + 'x' + H + '@' + k.toFixed(4);
+  let sp = SPR.get(key);
+  if (!sp) {
+    if (SPR.size > 2) SPR.clear();
+    sp = document.createElement('canvas');
+    sp.width = Math.max(2, Math.ceil(w * k));
+    sp.height = Math.max(2, Math.ceil(h * k));
+    const g = sp.getContext('2d');
+    g.setTransform(k * ms, 0, 0, k * ms, (p - bx0 * ms) * k, (p - by0 * ms) * k);
+    drawDevice(g);
+    SPR.set(key, sp);
+  }
+  X.drawImage(sp, x, y, w, h);
 }
 
 /* --- the overlay: two analyses of the device, in the reference's language ---
@@ -641,9 +661,8 @@ EV('overlay', { tv: 1.4, eoe: 1, rb: 0.6 }, 'plan', () => {
         // the device fills the middle third to half of the frame
         ms = Math.min((0.5 * W) / DEV.w, (0.72 * H) / DEV.h),
         mx = W * 0.52,
-        my = H * 0.53,
-        sp = sprite(ms);
-      X.drawImage(sp.img, mx + sp.x, my + sp.y, sp.w, sp.h);
+        my = H * 0.53;
+      device(ms, mx, my);
       if (ph)
         layer(DEV.cyan, false, cy, null, cy, '#04261e', mx + d * STEP[0] * u, my + d * STEP[1] * u, ms, u);
       if (ph !== 2)

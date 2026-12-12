@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, zoomed } from '../core/canvas.js';
+import { CHIP, onLayer, putLayer, viewKey } from '../core/layer.js';
 import { chance, clamp, flip, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { CJK, FB, FC, FM, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -39,23 +40,6 @@ function space(apply = true) {
     X.scale(s, s);
   }
   return { dw, dh, port, s, ox, oy };
-}
-// an offscreen canvas the size of the drawing target, drawn into with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
 }
 
 /* ---------- the dot-matrix face ---------- */
@@ -170,11 +154,15 @@ function glyph(a, ch, x2) {
   i = a.next++ % 192;
   a.map.set(key, i);
   const g = a.g,
-    P = a.P,
     ox = (i % 16) * a.sw,
     oy = Math.floor(i / 16) * a.sh;
   g.clearRect(ox, oy, a.sw, a.sh);
   g.fillStyle = a.ink;
+  strike(g, ch, x2, a.P, ox, oy);
+  return i;
+}
+// a character's dots in a cell at (ox, oy), at the device pitch P, in g's fill style
+function strike(g, ch, x2, P, ox, oy) {
   g.beginPath();
   const dot = (x, y, r) => {
     if (r < 1.3) g.rect(x - r, y - r, r * 2, r * 2);
@@ -203,7 +191,6 @@ function glyph(a, ch, x2) {
     });
   }
   g.fill();
-  return i;
 }
 // a print line's characters: { ch, col, w } in columns
 function cells(s, x2) {
@@ -535,7 +522,9 @@ EV('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
     }
     return o;
   }
-  // the paper's geometry in device pixels (d: device pixels per CSS pixel)
+  // the paper's geometry in device pixels, as the whole screen has it (d: device pixels per CSS pixel there); in a
+  // close-up (the canvas holds part of the screen, magnified) that same paper through the root transform, so the
+  // lines don't move or change pitch as the view comes nearer
   function paperGeo(g, sp, d) {
     const [ax, ay, aw, ah] = g.paper,
       pb = clamp(ah * 0.12, 56, 86), // the platen band
@@ -558,8 +547,30 @@ EV('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
       x0 = Math.round(wx0 + (awD - pwD) / 2),
       top = Math.round(wy0),
       yPL = Math.round(wy1) - LH, // the print line's slot
-      V = Math.ceil((yPL - top) / LH) + 1;
-    return { P, LH, twD, tpD, pwD, x0, top, yPL, V, R: V + 3, tx: x0 + twD + tpD, pb };
+      V = Math.ceil((yPL - top) / LH) + 1,
+      pbD = pb * sp.s * d,
+      pg = { P, LH, twD, tpD, pwD, x0, top, yPL, V, R: V + 3, tx: x0 + twD + tpD, pb, pbD, ring: true, atl: true };
+    /* In a close-up the paper ring, the whole window at the paper's full width, and the glyph atlas would outgrow
+       the canvas: the lines on it (j0 … j1 above the print line) are struck straight onto it every frame instead,
+       from the atlas while that is no larger than the canvas (and 2 CHIP a side), dot by dot past that, when only a
+       few characters are in view. */
+    if (zoomed()) {
+      const f = VM[0] / d,
+        cw = X.canvas.width,
+        ch = X.canvas.height;
+      for (const q of ['P', 'LH', 'twD', 'tpD', 'pwD', 'pbD']) pg[q] *= f;
+      for (const q of ['x0', 'tx']) pg[q] = pg[q] * f + VM[4];
+      for (const q of ['top', 'yPL']) pg[q] = pg[q] * f + VM[5];
+      const ya = Math.max(pg.top, 0),
+        yb = Math.min(pg.yPL + pg.LH, ch),
+        aw2 = 16 * (Math.ceil(12 * pg.P) + 1),
+        ah2 = 12 * (Math.ceil(10 * pg.P) + 1);
+      pg.ring = false;
+      pg.atl = aw2 * ah2 <= cw * ch && Math.max(aw2, ah2) <= 2 * CHIP;
+      pg.j0 = Math.max(0, Math.floor((pg.yPL - yb) / pg.LH));
+      pg.j1 = Math.min(V, Math.ceil((pg.yPL + pg.LH - ya) / pg.LH));
+    }
+    return pg;
   }
   // a panel title bar: solid, black heavy text, Japanese at the right; the panel's outline
   function bar(r, en, jp, BH, k = 'a') {
@@ -572,7 +583,7 @@ EV('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
   }
 
   /* ---------- the static board ---------- */
-  function drawStatic(g, dw, dh, pg, sp, d) {
+  function drawStatic(g, dw, dh, pg, sp) {
     FR(-dw, -dh, dw * 3, dh * 3, '#000');
     corner(g);
     // the paper panel: its bar, the platen band with the rail and the tear bar
@@ -602,8 +613,8 @@ EV('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
     T('PLATEN', ax + 14, py + pg.pb - 8, FB(pf, 800), A('a', 0.7), 'left', 'alphabetic');
     TS('紙送り', ax + aw - 14, py + pg.pb - 8, FM(pf), A('a', 0.7), 0.3, 'right', 'alphabetic');
     // the window's frame (the paper itself is copied over it every frame)
-    const x0 = (pg.x0 / d - sp.ox) / sp.s,
-      pw = pg.pwD / d / sp.s;
+    const x0 = ((pg.x0 - VM[4]) / VM[0] - sp.ox) / sp.s,
+      pw = pg.pwD / VM[0] / sp.s;
     X.strokeStyle = A('a', 0.45);
     X.lineWidth = 1.5;
     L(x0 - 4, ay + g.BH + 6, x0 - 4, py);
@@ -821,16 +832,11 @@ EV('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
   /* ---------- the paper ring ---------- */
   const ring = { c: null, k: '', slot: [] };
   // a slot: the paper for line n (band, tractor strips and holes, a perforation under a page's last line) and,
-  // when it is complete, its text
-  function paintSlot(pg, n, done) {
-    const g = ring.c.getContext('2d'),
-      r = ((n % pg.R) + pg.R) % pg.R,
-      y = r * pg.LH,
-      w = pg.pwD,
+  // when it is complete, its text, from g's x 0 at y (into the ring, or straight onto the canvas in a close-up)
+  function paintSlot(g, pg, n, done, y) {
+    const w = pg.pwD,
       LH = pg.LH,
       pi = (((n - P0) % PL) + PL) % PL;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, y, w, LH);
     g.fillStyle = Math.floor(pi / 3) % 2 ? A('a', 0.06) : A('g', 0.12);
     g.fillRect(0, y, w, LH);
     g.fillStyle = A('a', 0.05);
@@ -865,59 +871,74 @@ EV('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
     }
     if (done && n >= 0 && n < LINES.length) setLine(g, pg, LINES[n], 0, y, null);
   }
-  // set a line's characters (all, or those the head has passed) from the atlas at device x0, y
+  // set a line's characters (all, or those the head has passed) from the atlas (or dot by dot: paperGeo) at device
+  // x0, y; those off g's canvas (a close-up holds part of the line) are skipped
   function setLine(g, pg, l, x0, y, col) {
     if (!l.cs.length) return;
-    const a = atlas(pg.P, A(l.ink === 'r' ? 'r' : 'w')),
+    const ink = A(l.ink === 'r' ? 'r' : 'w'),
+      a = pg.atl ? atlas(pg.P, ink) : null,
       cw = 6 * pg.P,
-      tx = x0 + pg.twD + pg.tpD;
+      tx = x0 + pg.twD + pg.tpD,
+      sw = Math.ceil(12 * pg.P) + 1,
+      lo = -g.getTransform().e,
+      hi = lo + g.canvas.width;
+    if (!a) g.fillStyle = ink;
     for (const c of l.cs) {
       if (col != null && !shows(l, c, col)) continue;
+      const x = Math.round(tx + c.col * cw);
+      if (x + sw < lo || x > hi) continue;
+      if (!a) {
+        strike(g, c.ch, l.x2, pg.P, x, y);
+        continue;
+      }
       const i = glyph(a, c.ch, l.x2);
-      g.drawImage(
-        a.cv,
-        (i % 16) * a.sw,
-        Math.floor(i / 16) * a.sh,
-        a.sw,
-        a.sh,
-        Math.round(tx + c.col * cw),
-        y,
-        a.sw,
-        a.sh
-      );
+      g.drawImage(a.cv, (i % 16) * a.sw, Math.floor(i / 16) * a.sh, a.sw, a.sh, x, y, a.sw, a.sh);
     }
   }
   function paper(pg, q, s, lt) {
-    const key = `${pg.pwD}|${pg.LH}|${pg.R}|${E.id}`;
-    if (!ring.c) ring.c = document.createElement('canvas');
-    if (ring.k !== key) {
-      ring.c.width = pg.pwD;
-      ring.c.height = pg.R * pg.LH;
-      ring.k = key;
-      ring.slot = [];
-    }
     const fed = s.fed;
-    for (let n = fed - pg.V; n <= fed; n++) {
-      const r = ((n % pg.R) + pg.R) % pg.R,
-        done = n < fed && complete(n, q),
-        sk = `${n}|${done}`;
-      if (ring.slot[r] !== sk) {
-        paintSlot(pg, n, done);
-        ring.slot[r] = sk;
+    if (pg.ring) {
+      const key = `${pg.pwD}|${pg.LH}|${pg.R}|${E.id}`;
+      if (!ring.c) ring.c = document.createElement('canvas');
+      if (ring.k !== key) {
+        ring.c.width = pg.pwD;
+        ring.c.height = pg.R * pg.LH;
+        ring.k = key;
+        ring.slot = [];
+      }
+      for (let n = fed - pg.V; n <= fed; n++) {
+        const r = ((n % pg.R) + pg.R) % pg.R,
+          done = n < fed && complete(n, q),
+          sk = `${n}|${done}`;
+        if (ring.slot[r] !== sk) {
+          const g = ring.c.getContext('2d');
+          g.setTransform(1, 0, 0, 1, 0, 0);
+          g.clearRect(0, r * pg.LH, pg.pwD, pg.LH);
+          paintSlot(g, pg, n, done, r * pg.LH);
+          ring.slot[r] = sk;
+        }
       }
     }
-    // copy the visible slots: line n sits at yPL - (fed - n) LH
     X.save();
     X.setTransform(1, 0, 0, 1, 0, 0);
     X.beginPath();
     X.rect(pg.x0, pg.top, pg.pwD, pg.yPL + pg.LH - pg.top);
     X.clip();
-    let n = fed - pg.V;
-    while (n <= fed) {
-      const r = ((n % pg.R) + pg.R) % pg.R,
-        k = Math.min(fed - n + 1, pg.R - r);
-      X.drawImage(ring.c, 0, r * pg.LH, pg.pwD, k * pg.LH, pg.x0, pg.yPL - (fed - n) * pg.LH, pg.pwD, k * pg.LH);
-      n += k;
+    if (pg.ring) {
+      // copy the visible slots: line n sits at yPL - (fed - n) LH
+      let n = fed - pg.V;
+      while (n <= fed) {
+        const r = ((n % pg.R) + pg.R) % pg.R,
+          k = Math.min(fed - n + 1, pg.R - r);
+        X.drawImage(ring.c, 0, r * pg.LH, pg.pwD, k * pg.LH, pg.x0, pg.yPL - (fed - n) * pg.LH, pg.pwD, k * pg.LH);
+        n += k;
+      }
+    } else {
+      // a close-up: the lines on the canvas, struck onto it
+      X.setTransform(1, 0, 0, 1, pg.x0, 0);
+      for (let n = fed - pg.j1; n <= fed - pg.j0; n++)
+        paintSlot(X, pg, n, n < fed && complete(n, q), pg.yPL - (fed - n) * pg.LH);
+      X.setTransform(1, 0, 0, 1, 0, 0);
     }
     // the line under the head
     if (fed < N) {
@@ -1022,16 +1043,15 @@ EV('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
       once('all', lt >= tAll, () => sfx('printOnline'));
 
       const c = X.canvas,
-        d = c.width / W,
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        d = c.width / W, // device px per CSS px on the whole screen (the paper's geometry is set there: paperGeo)
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       if (board.k !== size || board.af !== af)
         onLayer(board, () => {
           const sp = space();
           if (board.k !== size) {
             const g = (board.g = geo(sp.dw, sp.dh, sp.port)),
               pg = (board.pg = paperGeo(g, sp, d));
-            pg.pbD = pg.pb * sp.s * d;
-            drawStatic(g, sp.dw, sp.dh, pg, sp, d);
+            drawStatic(g, sp.dw, sp.dh, pg, sp);
             board.k = size;
             board.ck = {};
           }
@@ -1062,7 +1082,7 @@ EV('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
           board.af = af;
           X.restore();
         });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
       paper(board.pg, q, s, lt);
       headLive(board.pg, s, lt);
     },

@@ -1,4 +1,4 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget } from '../core/canvas.js';
 import { A, CEL, E } from '../core/era.js';
 import { R, chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, sm } from '../core/util.js';
 import { FB, FC, FM, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -483,7 +483,9 @@ EV('thermal', { tv: 1.2, eoe: 1, rb: 1.3 }, 'plan', () => {
   /* ---------- the picture ---------- */
   let F = null;
   function field(fw, fh) {
-    const k = X.getTransform().a;
+    // the sensor's resolution follows the whole screen's scale, not the view's: a close-up (the canvas holding part
+    // of the screen, magnified VM[0] / (width / W) times: core/canvas.js) shows the same picture, magnified
+    const k = X.getTransform().a * (X.canvas.width / W / VM[0]);
     let rw = Math.max(32, Math.round((fw * k) / 2.2)),
       rh = Math.max(18, Math.round((fh * k) / 2.2));
     // (the picture is full-bleed, so the cap is higher than when it was a window on the board)

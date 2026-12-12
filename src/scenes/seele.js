@@ -1,4 +1,5 @@
-import { H, W, X } from '../core/canvas.js';
+import { H, VM, W, X } from '../core/canvas.js';
+import { CHIP } from '../core/layer.js';
 import { TAU, clamp, n1, pad, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, T, fit, fontKey } from '../core/type.js';
@@ -18,11 +19,13 @@ EV('seele', { tv: 1, eoe: 3, rb: 2 }, 'organ', () => {
   /* The monoliths' labels (SEELE, the number, SOUND ONLY) used to be set as text every frame at a new size as the
      ring turned, so their big Mincho numerals were rasterised afresh each frame, the scene's whole cost. They are now
      drawn once, at the largest size a monolith reaches, into sprites (per size, pixel ratio and era) and drawn
-     scaled and squeezed like the text was. */
+     scaled and squeezed like the text was. A sprite is at most CHIP pixels a side: a close-up (core/canvas.js, the
+     view) magnifies one past that. (Set directly instead, a dimmed label's stroke and fill would each take the
+     alpha and its edge would show brighter.) */
   let spr = null,
     sprKey = '';
   const sprites = R => {
-    const d = X.canvas.width / W,
+    const d = VM[0],
       key = [d, Math.round(R), E.id, fontKey()].join('|');
     if (spr && sprKey === key) return spr;
     const one = (s, f, lw) => {
@@ -30,10 +33,11 @@ EV('seele', { tv: 1, eoe: 3, rb: 2 }, 'organ', () => {
         g = c.getContext('2d');
       g.font = f;
       const w = g.measureText(s).width,
-        h = parseFloat(f.match(/(\d+(?:\.\d+)?)px/)[1]) * 1.5;
-      c.width = Math.max(2, Math.ceil((w + 8 + 2 * (lw || 0)) * d));
-      c.height = Math.max(2, Math.ceil(h * d));
-      g.setTransform(d, 0, 0, d, 0, 0);
+        h = parseFloat(f.match(/(\d+(?:\.\d+)?)px/)[1]) * 1.5,
+        k = Math.min(d, CHIP / Math.max(w + 8 + 2 * (lw || 0), h));
+      c.width = Math.max(2, Math.ceil((w + 8 + 2 * (lw || 0)) * k));
+      c.height = Math.max(2, Math.ceil(h * k));
+      g.setTransform(k, 0, 0, k, 0, 0);
       g.font = f;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
@@ -41,10 +45,10 @@ EV('seele', { tv: 1, eoe: 3, rb: 2 }, 'organ', () => {
       if (lw) {
         g.lineJoin = 'round';
         g.lineWidth = lw;
-        g.strokeText(s, c.width / d / 2, h / 2);
+        g.strokeText(s, c.width / k / 2, h / 2);
       }
-      g.fillText(s, c.width / d / 2, h / 2);
-      return { c, w: c.width / d, h };
+      g.fillText(s, c.width / k / 2, h / 2);
+      return { c, w: c.width / k, h };
     };
     spr = {
       R,

@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP, boardLayer, putBoard } from '../core/layer.js';
 import { TAU, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr } from '../core/util.js';
 import { A, CEL, E } from '../core/era.js';
 import { FB, FC, FM, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -36,25 +37,14 @@ function space() {
   X.scale(s, s);
   return [dw, dh, port];
 }
-// copies the opaque board layer 1:1 onto the device pixels and blacks out the rest of the canvas (this replaces the
-// full-screen clear)
-function blit(lay) {
-  const m = X.getTransform(),
-    ox = Math.round(m.e),
-    oy = Math.round(m.f),
-    cw = X.canvas.width,
-    ch = X.canvas.height,
-    lw = lay.width,
-    lh = lay.height;
+// blacks out the canvas and copies the opaque board layer onto it 1:1 (this replaces the full-screen clear)
+function blit(L) {
   X.save();
   X.setTransform(1, 0, 0, 1, 0, 0);
   X.fillStyle = '#000';
-  if (ox > 0) X.fillRect(0, 0, ox, ch);
-  if (ox + lw < cw) X.fillRect(ox + lw, 0, cw - ox - lw, ch);
-  if (oy > 0) X.fillRect(0, 0, cw, oy);
-  if (oy + lh < ch) X.fillRect(0, oy + lh, cw, ch - oy - lh);
-  X.drawImage(lay, ox, oy);
+  X.fillRect(0, 0, X.canvas.width, X.canvas.height);
   X.restore();
+  putBoard(L);
 }
 /* seven-segment readouts through a cache of digit pictures at device resolution (seven()'s segment paths are the
    dearest small thing on a board); '.', ':' and '-' are plain rectangles */
@@ -70,6 +60,8 @@ function digits() {
       key = sk;
       k = kk;
     }
+    // in a close-up, too large to be worth a picture (the view magnifies the screen): drawn directly
+    if (zoomed() && (w * k > CHIP || h * k > CHIP)) return null;
     let c = m.get(id);
     if (!c) {
       const cv = document.createElement('canvas');
@@ -108,7 +100,8 @@ function digits() {
       } else if (c === '-') FR(px + dw * 0.12, y + h / 2 - h * 0.08, dw * 0.76, h * 0.16, on);
       else if (c !== ' ') {
         const cv = chip(['d', c, h.toFixed(2), on, off].join('|'), h * 0.75, h, () => seven(c, 0, 0, h, on, off));
-        X.drawImage(cv, (Math.round(px * k) - 1) / k, (Math.round(y * k) - 1) / k, cv.width / k, cv.height / k);
+        if (cv) X.drawImage(cv, (Math.round(px * k) - 1) / k, (Math.round(y * k) - 1) / k, cv.width / k, cv.height / k);
+        else seven(c, px, y, h, on, off);
       }
       px += wOf(c);
     }
@@ -1154,9 +1147,8 @@ EV('cable', { tv: 1.4, eoe: 1.1, rb: 1.2 }, 'battle', () => {
 
   /* ---------- layers ---------- */
   const num7 = digits();
-  let lay = null,
-    lkey = '',
-    gkey = '',
+  const lay = {};
+  let gkey = '',
     G = null;
   return flickered({
     dur,
@@ -1180,32 +1172,14 @@ EV('cable', { tv: 1.4, eoe: 1.1, rb: 1.2 }, 'battle', () => {
       } else once('end', lt >= tEnd, () => sfx('alarm3'));
 
       const [dw, dh, port] = space(),
-        k = X.getTransform().a || 1,
-        gk = `${dw}|${dh}|${port}`,
-        key = [W, H, k.toFixed(4), E.id, fontKey()].join('|');
+        gk = `${dw}|${dh}|${port}`;
       if (gk !== gkey || !G) {
         G = geo(dw, dh, port);
         gkey = gk;
-        lkey = '';
+        lay.key = '';
       }
-      if (key !== lkey) {
-        lkey = key;
-        lay = lay || document.createElement('canvas');
-        lay.width = Math.max(1, Math.ceil(dw * k));
-        lay.height = Math.max(1, Math.ceil(dh * k));
-        const o = lay.getContext('2d', { alpha: false }),
-          back = retarget(o, W, H);
-        try {
-          o.setTransform(1, 0, 0, 1, 0, 0);
-          o.fillStyle = '#000';
-          o.fillRect(0, 0, lay.width, lay.height);
-          o.setTransform(k, 0, 0, k, 0, 0);
-          drawStatic(G);
-        } finally {
-          back();
-        }
-      }
-      blit(lay);
+      // the still parts, cached: only the part on the canvas (core/layer.js)
+      blit(boardLayer(lay, dw, dh, [W, H, gk, E.id, fontKey()].join('|'), () => drawStatic(G)));
       mapLive(G, lt);
       reelLive(G, lt, num7);
       tensLive(G, lt, num7);

@@ -1,4 +1,5 @@
-import { DPR, H, W, X } from '../core/canvas.js';
+import { H, VM, W, X } from '../core/canvas.js';
+import { boardLayer, putBoard } from '../core/layer.js';
 import { E } from '../core/era.js';
 import { TAU, clamp, mkOnce, pad, pick, shuffle } from '../core/util.js';
 import { FB, FC } from '../core/type.js';
@@ -215,16 +216,11 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
         }
   joints.push(...[1, -1].map(sx => [FIGS[1][0] + sx * CORE[1] * 600, FIGS[1][1] + CORE[0] * 600]));
   const order = shuffle(joints).slice(0, 21);
-  // ---- the plate and the two print-out columns, rendered for the current size (W, H and DPR are read when drawing:
-  // the scene previews retarget them, and a resize rebuilds). qc: the columns' resolution, and port: their portrait
-  // set, in which ACCORDANCE is whole ----
+  // ---- the plate and the two print-out columns, rendered for the current size and scale (W, H and the root transform
+  // are read when drawing: the scene previews retarget them, a resize rebuilds, a close-up magnifies them) ----
   let cache = { key: '' };
-  const build = (q, qc = q, port = false) => {
-    const pc = document.createElement('canvas');
-    pc.width = Math.max(2, Math.ceil((PR - PL) * q));
-    pc.height = Math.max(2, Math.ceil((PB - PT) * q));
-    const o = pc.getContext('2d');
-    o.scale(q, q);
+  // the plate, in design units, its corner (PL, PT) at o's origin
+  const plate = o => {
     o.translate(-PL, -PT);
     o.lineJoin = 'round';
     o.lineCap = 'round';
@@ -536,43 +532,72 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
       o.fill();
     }
     o.restore();
-    // the two print-out columns, with their heavy mint halo; the font is stretched so a row spans the width it does in
-    // v1 (R-01 L-01 ≈ 218 design px)
-    const txt = (w, lines, x, clipR) => {
-      const q = qc,
-        c = document.createElement('canvas');
-      c.width = Math.max(2, Math.ceil(w * q));
-      c.height = Math.max(2, Math.ceil(900 * q));
-      const g = c.getContext('2d');
-      g.scale(q, q);
-      g.font = FB(37, 800);
-      g.textBaseline = 'middle';
-      g.textAlign = 'left';
-      const sx = 218 / g.measureText('R-01 L-01').width;
-      for (const [blur, col, a] of [
-        [26, '#2fa64a', 0.6],
-        [9, '#3db258', 1],
-        [0, '#a8ffc4', 1],
-      ]) {
-        g.shadowColor = col;
-        g.shadowBlur = blur * q;
-        g.globalAlpha = a;
-        g.fillStyle = blur ? '#5fe08a' : col;
-        lines.forEach((s, i) => {
-          g.save();
-          g.translate(x, ROW0 + i * PITCH);
-          g.scale(sx, 1);
-          g.fillText(s, 0, 0);
-          g.restore();
-        });
-      }
-      return { c, w, clipR };
-    };
-    const rows = Array.from({ length: 21 }, (_, i) => `R-${pad(i + 1)} L-${pad(i + 1)}`);
+  };
+  // the two print-out columns, with their heavy mint halo; the font is stretched so a row spans the width it does in
+  // v1 (R-01 L-01 ≈ 218 design px). g is in design units, q pixels to the unit (the halo's blur is in pixels)
+  const txt = (g, q, lines, x) => {
+    g.font = FB(37, 800);
+    g.textBaseline = 'middle';
+    g.textAlign = 'left';
+    const sx = 218 / g.measureText('R-01 L-01').width;
+    for (const [blur, col, a] of [
+      [26, '#2fa64a', 0.6],
+      [9, '#3db258', 1],
+      [0, '#a8ffc4', 1],
+    ]) {
+      g.shadowColor = col;
+      g.shadowBlur = blur * q;
+      g.globalAlpha = a;
+      g.fillStyle = blur ? '#5fe08a' : col;
+      lines.forEach((s, i) => {
+        g.save();
+        g.translate(x, ROW0 + i * PITCH);
+        g.scale(sx, 1);
+        g.fillText(s, 0, 0);
+        g.restore();
+      });
+    }
+  };
+  /* A picture w × h design units at q pixels to the unit, painted by paint(g, q), kept whole while it has no more
+     pixels than the canvas: always, unless a close-up (core/canvas.js, the view) magnifies it past that. Then only the
+     part of it on the canvas is kept, as it is put (part, core/layer.js). */
+  const pic = (w, h, q, paint) => {
+    const p = { w, h, paint, L: {} };
+    if (w * q * h * q > X.canvas.width * X.canvas.height) return p;
+    p.c = document.createElement('canvas');
+    p.c.width = Math.max(2, Math.ceil(w * q));
+    p.c.height = Math.max(2, Math.ceil(h * q));
+    const g = p.c.getContext('2d');
+    g.scale(q, q);
+    paint(g, q);
+    return p;
+  };
+  // put a picture kept only in part at (x, y), s px to the design unit: all of it, or what lies in the boxes
+  // ([x, y, w, h] each)
+  const part = (p, x, y, s, boxes) => {
+    X.save();
+    X.translate(x, y);
+    X.scale(s, s);
+    const B = boardLayer(p.L, p.w, p.h, '', () => p.paint(X, X.getTransform().a), null);
+    X.restore();
+    if (!boxes) return putBoard(B);
+    for (const b of boxes) {
+      X.save();
+      X.beginPath();
+      X.rect(...b);
+      X.clip();
+      putBoard(B);
+      X.restore();
+    }
+  };
+  // qc: the columns' resolution, and port: their portrait set, in which ACCORDANCE is whole
+  const build = (q, qc = q, port = false) => {
+    const rows = Array.from({ length: 21 }, (_, i) => `R-${pad(i + 1)} L-${pad(i + 1)}`),
+      txtCol = (w, lines, x, clipR) => ({ ...pic(w, 900, qc, (g, q) => txt(g, q, lines, x)), clipR });
     return {
-      pc,
-      left: txt(port ? 330 : 300, ['POSITION', ...rows], 57),
-      right: txt(port ? 400 : 260, ['', ...rows.map(() => 'ACCORDANCE')], 16),
+      pc: pic(PR - PL, PB - PT, q, plate),
+      left: txtCol(port ? 330 : 300, ['POSITION', ...rows], 57),
+      right: txtCol(port ? 400 : 260, ['', ...rows.map(() => 'ACCORDANCE')], 16),
     };
   };
   // rows printed at time t (fractional while a burst's last row is half drawn)
@@ -595,12 +620,14 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
       dx = ox + x0 * s,
       dw = Math.min(L.w * s, L.clipR ? ox + 1600 * s - dx : 1e9);
     if (dw <= 0) return;
-    const fh = Math.min(900, hY) * s;
+    const fh = Math.min(900, hY) * s,
+      ry = ROW0 + rowsVis * PITCH - PITCH / 2,
+      boxes = [[dx, oy, dw, fh]];
+    if (half) boxes.push([dx, oy + ry * s, dw * 0.5, PITCH * s]);
+    // kept only in part (a close-up): the same boxes, clipped
+    if (!L.c) return part(L, dx, oy, s, boxes);
     X.drawImage(L.c, 0, 0, (dw / s) * q, (fh / s) * q, dx, oy, dw, fh);
-    if (half) {
-      const ry = ROW0 + rowsVis * PITCH - PITCH / 2;
-      X.drawImage(L.c, 0, ry * q, (dw / s) * q * 0.5, PITCH * q, dx, oy + ry * s, dw * 0.5, PITCH * s);
-    }
+    if (half) X.drawImage(L.c, 0, ry * q, (dw / s) * q * 0.5, PITCH * q, dx, oy + ry * s, dw * 0.5, PITCH * s);
   };
   return {
     dur: 11,
@@ -626,14 +653,15 @@ EV('schematic', { tv: 2, eoe: 1, rb: 1.2 }, 'plan', () => {
         cx = W / 2 - (CW / 2 + 57) * s * ks;
         cy = top + ph * s - RT * s * ks;
       }
-      const q = s * DPR, // offscreen px per design unit
-        key = W + 'x' + H + '@' + DPR;
+      const q = s * VM[0], // offscreen px per design unit
+        key = `${X.canvas.width}x${X.canvas.height}/${W}x${H}@${VM[0]}`;
       if (cache.key !== key) cache = { key, ...(port ? build(q, q * ks, true) : build(q)) };
       FR(0, 0, W, H, '#000');
       const k = Math.floor(lt / CYC),
         t = lt - k * CYC;
       once('c' + k, true, () => sfx('chatter'));
-      X.drawImage(cache.pc, ox + PL * s, oy + PT * s, (PR - PL) * s, (PB - PT) * s);
+      if (cache.pc.c) X.drawImage(cache.pc.c, ox + PL * s, oy + PT * s, (PR - PL) * s, (PB - PT) * s);
+      else part(cache.pc, ox + PL * s, oy + PT * s, s);
       const n = shown(t),
         nr = shown(t - 1 / 48); // the right column starts one video frame later
       if (t >= HEAD_T) once('h' + k, true, () => sfx('relay'));

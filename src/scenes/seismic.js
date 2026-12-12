@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget } from '../core/canvas.js';
+import { boardLayer, putBoard } from '../core/layer.js';
 import { TAU, clamp, flip, hash, mkOnce, n1, pad, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -216,7 +217,9 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
   }
   /* the record's parts. A sample is m/8 device pixels wide, so a record step (8 samples) and a chunk (CH samples,
      cw px) are whole pixels; the window holds as many whole steps as fit (about NWIN samples, 40 s) and is
-     right-aligned on a device pixel: every copy of the record is pixel for pixel. */
+     right-aligned on a device pixel: every copy of the record is pixel for pixel. The pixels are the whole screen's
+     (the canvas's size over the screen's), even when the canvas holds a close-up (core/canvas.js, the view), so a
+     close-up shows the same record. */
   const tg = g => {
     const { Rp, s } = g,
       k = X.canvas.width / W,
@@ -298,29 +301,29 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
   };
 
   /* ---------- the static layers ---------- */
+  // r's part of the screen as a still picture in the canvas's own pixels (only the part on the canvas: core/layer.js),
+  // its corner on a whole pixel so the copy is pixel for pixel; draw() draws in screen units
   function layer(name, r, draw) {
-    const c = X.canvas,
-      k = c.width / W,
-      rx = Math.round(r.x * k) / k, // on whole device pixels, so the copy is pixel for pixel
-      ry = Math.round(r.y * k) / k,
-      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}/${rx},${ry},${r.w},${r.h}`,
-      e = cache[name] || (cache[name] = {});
-    if (e.k !== key) {
-      const o = e.c || document.createElement('canvas');
-      o.width = Math.max(1, Math.ceil(r.w * k));
-      o.height = Math.max(1, Math.ceil(r.h * k));
-      const ctx = o.getContext('2d'),
-        back = retarget(ctx, W, H);
-      try {
-        ctx.setTransform(k, 0, 0, k, -rx * k, -ry * k);
-        draw();
-      } finally {
-        back();
-      }
-      e.c = o;
-      e.k = key;
-    }
-    X.drawImage(e.c, rx, ry, e.c.width / k, e.c.height / k);
+    const e = cache[name] || (cache[name] = {});
+    X.save();
+    X.translate(r.x, r.y);
+    const m = X.getTransform(),
+      fx = (m.e - Math.round(m.e)) / m.a - r.x,
+      fy = (m.f - Math.round(m.f)) / m.d - r.y,
+      key = `${W}x${H}/${E.id}/${fontKey()}/${r.x},${r.y},${r.w},${r.h}`,
+      L = boardLayer(
+        e,
+        r.w,
+        r.h,
+        key,
+        () => {
+          X.translate(fx, fy);
+          draw();
+        },
+        null
+      );
+    X.restore();
+    putBoard(L);
   }
   function bar(r, title, jp, g) {
     const { s } = g,
@@ -713,21 +716,39 @@ EV('seismic', { tv: 1.3, eoe: 1.1, rb: 1 }, 'tension', () => {
       T(clock(n * DTS)[0], xn(n), ay + t.ax * 0.68, af, A('a', 0.85), 'center', 'middle');
     X.restore();
   }
-  // the window: the chunks under it, copied into place; chunks gone off the left are recycled
+  /* the window: the chunks under it, copied into place; chunks gone off the left are recycled. The chunks are
+     pictures in the whole screen's pixels (tg): when the canvas holds a close-up instead (core/canvas.js, the view),
+     the chunks on it are drawn directly, at its own resolution. */
   function drawRecord(g, step) {
     const t = tg(g),
       nNow = step * SPN,
       n0 = nNow - t.nw,
       pd = t.pd,
-      c0 = Math.floor(n0 / CH);
+      c0 = Math.floor(n0 / CH),
+      whole = VM[0] === t.k && !VM[4] && !VM[5],
+      vl = -VM[4] / VM[0], // the canvas's left and right edges on the screen
+      vr = (X.canvas.width - VM[4]) / VM[0];
     for (let c = c0; c * CH < nNow; c++) {
       const a = Math.max(n0, c * CH),
         b = Math.min(nNow, (c + 1) * CH);
       if (b <= a) continue;
-      const o = chunk(g, t, c),
-        sx = (a - c * CH) * pd,
-        sw = (b - a) * pd;
-      X.drawImage(o, sx, 0, sw, o.height, t.x0 + ((a - n0) * pd) / t.k, t.y0, sw / t.k, o.height / t.k);
+      if (whole) {
+        const o = chunk(g, t, c),
+          sx = (a - c * CH) * pd,
+          sw = (b - a) * pd;
+        X.drawImage(o, sx, 0, sw, o.height, t.x0 + ((a - n0) * pd) / t.k, t.y0, sw / t.k, o.height / t.k);
+        continue;
+      }
+      const xa = t.x0 + (a - n0) * t.px,
+        xb = t.x0 + (b - n0) * t.px;
+      if (xb < vl || xa > vr) continue;
+      X.save();
+      X.beginPath();
+      X.rect(xa, t.y0, xb - xa, t.y1 + t.ax - t.y0);
+      X.clip();
+      X.translate(t.x0 + (c * CH - n0) * t.px, 0);
+      drawChunk(g, t, c);
+      X.restore();
     }
     for (const c of rec.map.keys())
       if (c < c0 - 1 || c > Math.floor(nNow / CH) + 1) {

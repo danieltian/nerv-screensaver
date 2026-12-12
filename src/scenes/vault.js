@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { chance, clamp, flip, hash, mkOnce, pad, quant, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FM, FT, MW, T, TI, fit, fontKey } from '../core/type.js';
@@ -22,23 +23,6 @@ function space() {
   X.translate((W - dw * s) / 2, (H - dh * s) / 2);
   X.scale(s, s);
   return [dw, dh, port];
-}
-// an offscreen canvas the size of the drawing target, drawn into with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
 }
 // seven-segment-style digits with '-' (flat bars, no glyphs); a space leaves a dark cell
 const SEG = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
@@ -832,7 +816,7 @@ EV('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
 
       const c = X.canvas,
         af = Math.floor(lt * 24),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       if (board.k !== size || board.af !== af)
         onLayer(board, () => {
           const [dw, dh, port] = space();
@@ -873,7 +857,7 @@ EV('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
           board.af = af;
           X.restore();
         });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
       if (!denied && lt >= tV1) {
         space();
         plate(board.g, 'UNLOCKED', '解錠', 'g', lt - tV1 > 1.2 || flip(lt - tV1, 5));

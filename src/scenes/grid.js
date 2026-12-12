@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { TAU, chance, clamp, flip, fw, hash, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FM, MW, T, TI, fit, fontKey } from '../core/type.js';
@@ -29,23 +30,6 @@ function space() {
   X.translate((W - dw * s) / 2, (H - dh * s) / 2);
   X.scale(s, s);
   return [dw, dh, port];
-}
-// an offscreen canvas the size of the drawing target, drawn into with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
 }
 // sector kinds; the last three are never shed
 const KIND = [
@@ -886,7 +870,7 @@ EV('grid', { tv: 1.3, eoe: 1.1, rb: 1.1 }, 'tension', () => {
         af = Math.floor(lt * 24),
         ph = flip(lt, 6),
         S = { src: src.map((_, i) => srcAt(i, lt)), fdr: secs.map(s => feederAt(s, lt)) },
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       if (board.k !== size || board.af !== af)
         onLayer(board, () => {
           const [dw, dh, port] = space();
@@ -926,7 +910,7 @@ EV('grid', { tv: 1.3, eoe: 1.1, rb: 1.1 }, 'tension', () => {
           board.af = af;
           X.restore();
         });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
       space();
       flowLive(board.g, lt, S);
       X.restore();

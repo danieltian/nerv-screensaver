@@ -1,4 +1,5 @@
-import { DPR, H, W, X } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { E } from '../core/era.js';
 import { chance, hash, mkOnce, rr, strobe } from '../core/util.js';
 import { FB, FC } from '../core/type.js';
@@ -274,19 +275,24 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
     LT.sx = 144 / g.measureText('METACARPALS').width;
     LT.w.clear();
   }
-  // ---- the static layer: rails, figures, labels, headers; rebuilt when the drawing target changes size ----
-  let st = null,
-    stKey = '';
+  /* ---- the static layer: rails, figures, labels, headers; rebuilt when the drawing target changes size or view (it
+     is the canvas's own pixels, under its root transform: the canvas may hold only part of the screen) ---- */
+  const st = {};
+  let stKey = '';
   function layer() {
-    const key = W + 'x' + H + '@' + DPR;
-    if (key === stKey) return st;
-    const { s, ox, oy, rows } = geo();
-    st = document.createElement('canvas');
-    stKey = key;
-    st.width = Math.max(2, Math.round(W * DPR));
-    st.height = Math.max(2, Math.round(H * DPR));
-    const o = st.getContext('2d');
-    o.scale(DPR, DPR);
+    const c = X.canvas,
+      key = `${c.width}x${c.height}/${W}x${H}/${viewKey()}`;
+    if (key !== stKey) {
+      stKey = key;
+      // drawn into a cleared canvas, as new (setting its size clears it and its state)
+      if (st.c) st.c.width = 0;
+      onLayer(st, build);
+    }
+    return st.c;
+  }
+  function build() {
+    const { s, ox, oy, rows } = geo(),
+      o = X;
     if (rows)
       for (const r of rows) {
         o.save();
@@ -304,7 +310,6 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
       paint(o);
     }
     listType(o);
-    return st;
   }
   function paint(o) {
     const path = (sh, T = (x, y) => [x, y], close = true, p = new Path2D()) => {
@@ -549,7 +554,7 @@ EV('neuron', { tv: 1.8, eoe: 1.6, rb: 1 }, 'plan', () => {
     draw(lt) {
       const { s, ox, oy, rows } = geo();
       FR(0, 0, W, H, '#000');
-      X.drawImage(layer(), 0, 0, W, H);
+      putLayer(layer());
       const t = lt % CYC,
         k = Math.floor(lt / CYC),
         al = alarm ? t - T_AL : -1;

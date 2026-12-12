@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP, boardLayer, putBoard } from '../core/layer.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, CEL, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -54,18 +55,13 @@ function space() {
 // fills the canvas with the field colour and copies the layer (transparent outside its windows and words) 1:1 onto
 // the device pixels, its top rv for the print-in. Through the design-space scale the copy resampled (4 ms a frame at
 // 1920×1080); 1:1 it is a plain copy
-function blit(lay, rv, fc) {
-  const m = X.getTransform(),
-    ox = Math.round(m.e),
-    oy = Math.round(m.f),
-    lw = lay.width,
-    rh = Math.round(lay.height * rv);
+function blit(L, rv, fc) {
   X.save();
   X.setTransform(1, 0, 0, 1, 0, 0);
   X.fillStyle = fc;
   X.fillRect(0, 0, X.canvas.width, X.canvas.height);
-  if (rh > 0) X.drawImage(lay, 0, 0, lw, rh, ox, oy, lw, rh);
   X.restore();
+  putBoard(L, rv);
 }
 
 // seven-segment digits with '.', '-' and ':'; dg draws one digit (seven() by default, a cached chip in the scene)
@@ -372,30 +368,22 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
       f = { a: 0.8, b: 0.74, g: 0.6, r: 0.8 }[k];
     return `rgb(${[1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * f)).join(',')})`;
   };
-  let lay = null,
-    lkey = '';
-  function getLayer(dw, dh, Lo) {
-    const k = X.getTransform().a || 1,
-      key = [W, H, k.toFixed(4), E.id, fontKey()].join('|');
-    if (key !== lkey) {
-      lkey = key;
-      lay = lay || document.createElement('canvas');
-      lay.width = Math.max(1, Math.ceil(dw * k));
-      lay.height = Math.max(1, Math.ceil(dh * k));
-      const o = lay.getContext('2d'),
-        back = retarget(o, W, H);
-      try {
-        o.setTransform(k, 0, 0, k, 0, 0);
+  // the still parts, cached: only the part on the canvas (core/layer.js)
+  const lay = {};
+  const getLayer = (dw, dh, Lo) =>
+    boardLayer(
+      lay,
+      dw,
+      dh,
+      [W, H, E.id, fontKey()].join('|'),
+      () => {
         title(Lo.head);
         for (const r of [Lo.dia, Lo.list, Lo.read]) FR(r[0], r[1], r[2], r[3], '#000');
         grid(Lo.dia);
         labels(Lo);
-      } finally {
-        back();
-      }
-    }
-    return lay;
-  }
+      },
+      null
+    );
 
   // the title, in black on the field: the kanji large, the English under it, the block's particulars, and the
   // BLOCK tag beside the live clock
@@ -537,6 +525,8 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
       ckey = sk;
       ck = k;
     }
+    // in a close-up, too large to be worth a picture (the view magnifies the screen): drawn directly
+    if (zoomed() && (w * k > CHIP || h * k > CHIP)) return { draw };
     let c = chips.get(id);
     if (!c) {
       const cv = document.createElement('canvas');
@@ -556,8 +546,22 @@ EV('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
     }
     return c;
   }
-  const put = (c, x, y) =>
-    X.drawImage(c.cv, (Math.round(x * ck) - 1) / ck, (Math.round(y * ck) - 1) / ck, c.cv.width / ck, c.cv.height / ck);
+  function put(c, x, y) {
+    if (c.cv)
+      X.drawImage(
+        c.cv,
+        (Math.round(x * ck) - 1) / ck,
+        (Math.round(y * ck) - 1) / ck,
+        c.cv.width / ck,
+        c.cv.height / ck
+      );
+    else {
+      X.save();
+      X.translate(x, y);
+      c.draw();
+      X.restore();
+    }
+  }
   // a seven-segment digit from the chip cache (seven segment paths a digit were the dearest small thing a frame)
   const dig = (h, on, off) => (ch, x, y) =>
     put(

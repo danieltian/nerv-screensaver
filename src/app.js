@@ -1,5 +1,5 @@
 import { state } from './core/state.js';
-import { DPR, G, H, RM, W, X, cv, gc } from './core/canvas.js';
+import { G, H, RM, W, X, cv, gc, root, zoomed } from './core/canvas.js';
 import { R, chance, clamp, pick, rngState, rr } from './core/util.js';
 import { LS } from './core/storage.js';
 import { A, CEL, E, ERAS, setEra } from './core/era.js';
@@ -11,7 +11,7 @@ import { cueScene } from './audio/cues.js';
 import { makeDash } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
 import { EVS, loadScene } from './scenes/registry.js';
-import { GL, glDraw } from './render/crt.js';
+import { GL, glDraw, glView } from './render/crt.js';
 import { camSet } from './render/camera.js';
 import { SCN, goScene, scnI } from './ui/scene-picker.js';
 import { drawStandby } from './ui/standby.js';
@@ -158,7 +158,15 @@ export function frame(ms) {
   if (state.paused) dt = 0;
   state.now += dt;
   if (!state.paused) state.frameNo++;
-  X.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // the part of the screen the canvas holds this frame: all of it, or what a close-up looks at (render/crt.js)
+  glView();
+  if (zoomed()) {
+    // the canvas can reach past the screen's edge, which nothing draws: black, for the glow's sake
+    X.setTransform(1, 0, 0, 1, 0, 0);
+    X.fillStyle = '#000';
+    X.fillRect(0, 0, cv.width, cv.height);
+  }
+  root();
   X.globalAlpha = 1;
   X.globalCompositeOperation = 'source-over';
   X.fillStyle = E.bg;
@@ -174,7 +182,7 @@ export function frame(ms) {
     console.error(e);
     if (state.scene.type !== 'dash') state.scene.dur = 0;
   }
-  X.setTransform(DPR, 0, 0, DPR, 0, 0);
+  root();
   X.globalAlpha = 1;
   X.globalCompositeOperation = 'source-over';
   if (!state.trans && !state.paused && !state.standby && state.now - state.scene.t0 > state.scene.dur) advance();

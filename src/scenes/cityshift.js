@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget, zoomed } from '../core/canvas.js';
+import { viewKey } from '../core/layer.js';
 import { chance, clamp, flip, mkOnce, pad, pick, quant, ri, rr, shuffle, sm } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -33,12 +34,14 @@ function planeDims() {
     port = a < 1;
   return [port ? 900 : clamp(900 * a, 1200, 1900), port ? clamp(900 / a, 1100, 2000) : 900, port];
 }
-// the flat board: an offscreen canvas holding the plane at kp px a unit, drawn into with X, W and H pointing at it
+// the flat board: an offscreen canvas holding the plane at kp px a unit (from its pixel ox, oy: pose), drawn into
+// with X, W and H pointing at it
 function onPlane(o, fn) {
   const g = o.c.getContext('2d'),
-    back = retarget(g, o.dw, o.dh);
+    m = [o.kp, 0, 0, o.kp, -o.ox, -o.oy],
+    back = retarget(g, o.dw, o.dh, m);
   try {
-    g.setTransform(o.kp, 0, 0, o.kp, 0, 0);
+    g.setTransform(...m);
     fn();
   } finally {
     back();
@@ -67,14 +70,15 @@ function homog(q) {
 }
 
 // a device-pixel copy of one part of the layer being drawn (r, in design units): the layer's pixels there, with fn
-// drawn over them. put() lays it back exactly where it came from.
+// drawn over them. put() lays it back exactly where it came from. Only the part on the layer is kept (in a close-up
+// the layer holds part of the board, magnified).
 function region(r, fn) {
   const m = X.getTransform(),
-    x0 = Math.floor(m.a * r[0] + m.e),
-    y0 = Math.floor(m.d * r[1] + m.f),
+    x0 = Math.max(0, Math.floor(m.a * r[0] + m.e)),
+    y0 = Math.max(0, Math.floor(m.d * r[1] + m.f)),
     c = document.createElement('canvas');
-  c.width = Math.max(1, Math.ceil(m.a * (r[0] + r[2]) + m.e) - x0);
-  c.height = Math.max(1, Math.ceil(m.d * (r[1] + r[3]) + m.f) - y0);
+  c.width = Math.max(1, Math.min(X.canvas.width, Math.ceil(m.a * (r[0] + r[2]) + m.e)) - x0);
+  c.height = Math.max(1, Math.min(X.canvas.height, Math.ceil(m.d * (r[1] + r[3]) + m.f)) - y0);
   const g = c.getContext('2d');
   g.drawImage(X.canvas, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
   const back = retarget(g, W, H);
@@ -909,8 +913,9 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
       cy = (Math.max(...ys) + Math.min(...ys)) / 2,
       q = pre.map(([x, y]) => [W / 2 + (x - cx) * s, H / 2 + (y - cy) * s]),
       P = homog(q),
-      ds = X.canvas.width / W,
-      // the layer's px a unit: the near side's scale, at most the canvas budget
+      ds = VM[0], // canvas px per CSS px (the canvas may hold part of the screen, magnified)
+      // the layer's px a unit: the near side's scale, at most the canvas budget (in a close-up the layer holds only
+      // the part on the canvas, below)
       ue = near === 'r' ? 1 : 0,
       a = P(ue, 0),
       b = P(ue, 1),
@@ -918,7 +923,7 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
       d = P(Math.abs(ue - 0.02), 0.5),
       kv = Math.hypot(b[0] - a[0], b[1] - a[1]) / dh,
       kh = Math.hypot(d[0] - c[0], d[1] - c[1]) / (0.02 * dw),
-      kp = Math.max(0.05, Math.min(Math.max(kv, kh) * ds, Math.sqrt(8.3e6 / (dw * dh)))),
+      kp = Math.max(0.05, Math.min(Math.max(kv, kh) * ds, zoomed() ? Infinity : Math.sqrt(8.3e6 / (dw * dh)))),
       LW = dw * kp,
       LH = dh * kp,
       wd = (Math.max(...q.map(p => p[0])) - Math.min(...q.map(p => p[0]))) * ds,
@@ -941,20 +946,75 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
         sw = Math.min(Math.ceil(LW), Math.ceil(u1 * LW) + 3) - sx;
       strips.push([ax, ay, bx, by, m[0] - ax * um * LW - bx * 0.5 * LH, m[1] - ay * um * LW - by * 0.5 * LH, sx, sw]);
     }
-    Object.assign(o, { dw, dh, port, kp, LH, strips });
+    // the layer's pixels x0 … x1, y0 … y1: all of them, but in a close-up (the canvas holds part of the screen,
+    // magnified) only those the strips lay on the canvas (and a pixel or two round them), so the layer stays the
+    // canvas's size however near the view comes
+    let x0 = 0,
+      y0 = 0,
+      x1 = Math.ceil(LW),
+      y1 = Math.ceil(LH);
+    if (zoomed()) {
+      const m = X.getTransform(),
+        c = X.canvas,
+        u = [Infinity, -Infinity],
+        v = [Infinity, -Infinity];
+      for (const [ax, ay, bx, by, ex, ey, sx, sw] of strips) {
+        // the strip's map onto the canvas's pixels, inverted at the canvas's corners
+        const ta = m.a * ax + m.c * ay,
+          tb = m.b * ax + m.d * ay,
+          tc = m.a * bx + m.c * by,
+          td = m.b * bx + m.d * by,
+          te = m.a * ex + m.c * ey + m.e,
+          tf = m.b * ex + m.d * ey + m.f,
+          det = ta * td - tb * tc,
+          su = [sx + sw, sx],
+          sv = [LH, 0];
+        for (const [px, py] of [
+          [0, 0],
+          [c.width, 0],
+          [0, c.height],
+          [c.width, c.height],
+        ]) {
+          const pu = (td * (px - te) - tc * (py - tf)) / det,
+            pv = (ta * (py - tf) - tb * (px - te)) / det;
+          su[0] = Math.min(su[0], pu);
+          su[1] = Math.max(su[1], pu);
+          sv[0] = Math.min(sv[0], pv);
+          sv[1] = Math.max(sv[1], pv);
+        }
+        // within the strip's own columns and the board
+        su[0] = Math.max(su[0], sx);
+        su[1] = Math.min(su[1], sx + sw);
+        if (su[1] <= su[0] || sv[1] <= 0 || sv[0] >= LH) continue;
+        u[0] = Math.min(u[0], su[0]);
+        u[1] = Math.max(u[1], su[1]);
+        v[0] = Math.min(v[0], sv[0]);
+        v[1] = Math.max(v[1], sv[1]);
+      }
+      if (u[1] > u[0]) {
+        x0 = clamp(Math.floor(u[0]) - 2, 0, x1 - 1);
+        x1 = clamp(Math.ceil(u[1]) + 2, x0 + 1, x1);
+        y0 = clamp(Math.floor(v[0]) - 2, 0, y1 - 1);
+        y1 = clamp(Math.ceil(v[1]) + 2, y0 + 1, y1);
+      } else [x1, y1] = [1, 1];
+    }
+    Object.assign(o, { dw, dh, port, kp, LH, strips, ox: x0, oy: y0 });
     if (!o.c) o.c = document.createElement('canvas');
-    const cw = Math.ceil(LW),
-      ch = Math.ceil(LH);
+    const cw = x1 - x0,
+      ch = y1 - y0;
     if (o.c.width !== cw || o.c.height !== ch) {
       o.c.width = cw;
       o.c.height = ch;
     }
   }
-  // lay the flat board onto the plane, strip by strip
+  // lay the flat board onto the plane, strip by strip (each strip's columns the layer holds)
   function lay(o) {
     const m = X.getTransform(),
-      h = Math.min(o.c.height, Math.ceil(o.LH));
+      h = Math.min(o.c.height, Math.ceil(o.LH) - o.oy);
     for (const s of o.strips) {
+      const a = Math.max(s[6], o.ox),
+        b = Math.min(s[6] + s[7], o.ox + o.c.width);
+      if (b <= a) continue;
       X.setTransform(
         m.a * s[0] + m.c * s[1],
         m.b * s[0] + m.d * s[1],
@@ -963,7 +1023,7 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
         m.a * s[4] + m.c * s[5] + m.e,
         m.b * s[4] + m.d * s[5] + m.f
       );
-      X.drawImage(o.c, s[6], 0, s[7], h, s[6], 0, s[7], h);
+      X.drawImage(o.c, a - o.ox, 0, b - a, h, a, o.oy, b - a, h);
     }
     X.setTransform(m);
   }
@@ -996,7 +1056,7 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
 
       const c = X.canvas,
         af = Math.floor(lt * 24),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       if (board.k !== size) pose(board);
       if (board.k !== size || board.af !== af)
         onPlane(board, () => {

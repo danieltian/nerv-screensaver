@@ -85,7 +85,9 @@ export function TI(s, x, y, f, c, al = 'left', bl = 'alphabetic', sx = 1, lw = 0
       h = t + mt.actualBoundingBoxDescent + p,
       cw = Math.ceil(w * k),
       ch = Math.ceil(h * ky);
-    if (cw > 4096 || ch > 4096 || cw < 1 || ch < 1)
+    // a word larger than half the canvas is set directly: a close-up (the view, core/canvas.js) can magnify a word
+    // far past anything worth keeping as a picture
+    if (cw > 4096 || ch > 4096 || cw < 1 || ch < 1 || cw * ch > X.canvas.width * X.canvas.height * 0.5)
       return lw ? TS(s, x, y, f, c, lw, al, bl, sx) : T(s, x, y, f, c, al, bl, sx);
     const cv = document.createElement('canvas'),
       g = cv.getContext('2d');

@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP, boardLayer, putBoard } from '../core/layer.js';
 import { chance, clamp, flip, hash, lerp, mkOnce, n1, pad, quant, ri, rr } from '../core/util.js';
 import { A, CEL, E } from '../core/era.js';
 import { FB, FC, FM, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -40,47 +41,20 @@ function space() {
    seven-segment digits drawn as small pictures. Both are keyed to the canvas size, the scale, the era and the font
    state. */
 function kit() {
-  let lay = null,
-    lkey = '',
-    ckey = '',
-    ck = 1;
-  const chips = new Map(),
+  const lay = {},
+    chips = new Map(),
     sizeKey = () => [W, H, (X.getTransform().a || 1).toFixed(4), E.id, fontKey()].join('|');
+  let ckey = '',
+    ck = 1;
+  // the board's still parts, cached (only the part on the canvas: core/layer.js), copied 1:1 onto black
   function layer(dw, dh, paint) {
-    const k = X.getTransform().a || 1,
-      key = sizeKey();
-    if (key !== lkey || !lay) {
-      lkey = key;
-      lay = lay || document.createElement('canvas');
-      lay.width = Math.max(1, Math.ceil(dw * k));
-      lay.height = Math.max(1, Math.ceil(dh * k));
-      const o = lay.getContext('2d', { alpha: false }),
-        back = retarget(o, W, H);
-      try {
-        o.setTransform(1, 0, 0, 1, 0, 0);
-        o.fillStyle = '#000';
-        o.fillRect(0, 0, lay.width, lay.height);
-        o.setTransform(k, 0, 0, k, 0, 0);
-        paint();
-      } finally {
-        back();
-      }
-    }
-    // copy it 1:1 onto the device pixels and black out the margins
-    const m = X.getTransform(),
-      ox = Math.round(m.e),
-      oy = Math.round(m.f),
-      cw = X.canvas.width,
-      ch = X.canvas.height;
+    const L = boardLayer(lay, dw, dh, sizeKey(), paint);
     X.save();
     X.setTransform(1, 0, 0, 1, 0, 0);
     X.fillStyle = '#000';
-    if (ox > 0) X.fillRect(0, 0, ox, ch);
-    if (ox + lay.width < cw) X.fillRect(ox + lay.width, 0, cw - ox - lay.width, ch);
-    if (oy > 0) X.fillRect(0, 0, cw, oy);
-    if (oy + lay.height < ch) X.fillRect(0, oy + lay.height, cw, ch - oy - lay.height);
-    X.drawImage(lay, ox, oy);
+    X.fillRect(0, 0, X.canvas.width, X.canvas.height);
     X.restore();
+    putBoard(L);
   }
   function chip(id, w, h, draw) {
     const k = X.getTransform().a || 1,
@@ -90,6 +64,8 @@ function kit() {
       ckey = sk;
       ck = k;
     }
+    // in a close-up, too large to be worth a picture (the view magnifies the screen): drawn directly
+    if (zoomed() && (w * k > CHIP || h * k > CHIP)) return { draw };
     let c = chips.get(id);
     if (!c) {
       const cv = document.createElement('canvas');
@@ -109,8 +85,22 @@ function kit() {
     }
     return c;
   }
-  const put = (c, x, y) =>
-    X.drawImage(c.cv, (Math.round(x * ck) - 1) / ck, (Math.round(y * ck) - 1) / ck, c.cv.width / ck, c.cv.height / ck);
+  function put(c, x, y) {
+    if (c.cv)
+      X.drawImage(
+        c.cv,
+        (Math.round(x * ck) - 1) / ck,
+        (Math.round(y * ck) - 1) / ck,
+        c.cv.width / ck,
+        c.cv.height / ck
+      );
+    else {
+      X.save();
+      X.translate(x, y);
+      c.draw();
+      X.restore();
+    }
+  }
   // seven-segment text with '.', ':', '-' and '/'; returns the width
   function num7(str, x, y, h, on, al = 'left') {
     const off = CEL() ? 'rgba(0,0,0,0)' : A('a', 0.07),

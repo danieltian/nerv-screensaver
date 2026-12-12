@@ -12,6 +12,7 @@
 //   ?v=error             pin a scene variant (scenes with variants read it themselves)
 //   ?wid=hex,osc,route   monitor wall whose panels use these widgets, in order (repeats if needed)
 //   ?crt=0               no CRT pass
+//   ?view=0              the canvas holds the whole screen even in a close-up (render/crt.js GL.whole), to compare
 //   ?import=scenes/x.js  load a module that is not registered yet (a new scene in progress), before anything else
 //   ?stress=1            draw every scene, widget and era at six sizes; result in #result and document.title
 //   ?only=psycho,osc     limit the stress test to these scenes / widgets
@@ -372,6 +373,7 @@ export async function setup(q) {
     GL.free.on = 1;
     setSharp(true);
   }
+  if (q.get('view') === '0') GL.whole = true;
   const t = +q.get('t') || 0;
   if (t > 0) fastForward(t);
   if (q.get('freeze') === '1') state.paused = true;

@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP } from '../core/layer.js';
 import { A, CEL, E } from '../core/era.js';
 import { TAU, chance, clamp, hash, lerp, mkOnce, n1, pad, pick, quant, ri, rr, strobe } from '../core/util.js';
 import { FB, FC, FM, MW, T, TS, fit, fontKey } from '../core/type.js';
@@ -188,7 +189,8 @@ function TO(s, x, y, f, c, lw, al = 'left', bl = 'alphabetic', sx = 1) {
       h = t + mt.actualBoundingBoxDescent + p,
       cw = Math.ceil(w * m.a),
       ch = Math.ceil(h * m.d);
-    if (cw < 1 || ch < 1 || cw > 4096 || ch > 4096) return direct();
+    // in a close-up (the view magnifies the screen: core/canvas.js) a word past CHIP is not worth a picture
+    if (cw < 1 || ch < 1 || cw > 4096 || ch > 4096 || (zoomed() && (cw > CHIP || ch > CHIP))) return direct();
     const cv = document.createElement('canvas');
     cv.width = cw;
     cv.height = ch;

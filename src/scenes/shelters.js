@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { TAU, chance, clamp, flip, fw, mkOnce, n1, pad, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -34,23 +35,6 @@ function space() {
   X.translate((W - dw * s) / 2, (H - dh * s) / 2);
   X.scale(s, s);
   return [dw, dh, port];
-}
-// an offscreen canvas the size of the drawing target, drawn into with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
 }
 const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
@@ -853,7 +837,7 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
 
       const c = X.canvas,
         af = Math.floor(lt * 24),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       /* The board holds everything that changes on the anime-frame grid or slower: the frames and the map, drawn
          once a size; the cells, map markers, totals, clock and corner, each drawn into it again only when what it
          shows has changed (a cell's head count and bar on their own, the whole cell when its gate changes). */
@@ -910,7 +894,7 @@ EV('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
           board.af = af;
           X.restore();
         });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
       space();
       mapLive(board.g, lt, af);
       X.restore();

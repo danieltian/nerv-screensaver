@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, strobe } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, fit, fontKey } from '../core/type.js';
@@ -88,22 +89,6 @@ function space() {
   return [dw, dh, port];
 }
 // draw into an offscreen canvas the size of the drawing target, with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
-}
 // fonts fitted to a width and a height, memoised (measuring text is the dear part of fitting)
 const FZ = new Map(),
   fz = (k, f) => {
@@ -1003,7 +988,7 @@ EV('analyzer', { tv: 1.2, eoe: 1.0, rb: 1.2 }, 'plan', () => {
 
       const c = X.canvas,
         af = Math.floor(lt * 24),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       if (board.k !== size || board.af !== af)
         onLayer(board, () => {
           // a new size, era or font state: the whole board again, from black
@@ -1071,7 +1056,7 @@ EV('analyzer', { tv: 1.2, eoe: 1.0, rb: 1.2 }, 'plan', () => {
           board.af = af;
           X.restore();
         });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
     },
   });
 });

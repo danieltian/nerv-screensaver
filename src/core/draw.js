@@ -1,4 +1,4 @@
-import { H, W, X } from './canvas.js';
+import { H, VM, W, X } from './canvas.js';
 import { clamp, fbm, hash, n1, quant } from './util.js';
 import { A, CC } from './era.js';
 import { CJK, FB, FF, FX, MW, T, TI, TS, fit } from './type.js';
@@ -384,9 +384,9 @@ export function crtFlicker(lt, { glitch = true, k = 1 } = {}) {
     at = slot * 4 + 0.5 + hash(slot * 3.1) * 3,
     f0 = Math.floor(at * 60);
   if (hash(slot * 7.7 + 1) > 0.55 || fd < f0 || fd > f0 + 1 + (hash(slot) < 0.5 ? 1 : 0)) return;
+  // the slices in the canvas's own pixels, through the root transform (the canvas may hold only part of the screen)
   const c = snap(),
-    sx = c.width / W,
-    sy = c.height / H,
+    [sx, , , sy, ox, oy] = VM,
     n = 2 + Math.floor(hash(fd * 1.3) * 3);
   X.save();
   X.setTransform(1, 0, 0, 1, 0, 0);
@@ -394,7 +394,7 @@ export function crtFlicker(lt, { glitch = true, k = 1 } = {}) {
     const y = hash(fd * 2.9 + i) * H * 0.92,
       h = H * (0.012 + hash(fd * 4.1 + i) * 0.05),
       dx = (hash(fd * 5.3 + i) - 0.5) * W * 0.09;
-    X.drawImage(c, 0, y * sy, c.width, h * sy, dx * sx, y * sy, c.width, h * sy);
+    X.drawImage(c, 0, y * sy + oy, c.width, h * sy, dx * sx, y * sy + oy, c.width, h * sy);
   }
   X.restore();
   // the torn field is a touch brighter

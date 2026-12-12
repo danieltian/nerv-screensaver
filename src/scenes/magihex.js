@@ -1,4 +1,5 @@
-import { DPR, H, W, X } from '../core/canvas.js';
+import { H, VM, W, X } from '../core/canvas.js';
+import { CHIP } from '../core/layer.js';
 import { flip, mkOnce, pick, rr, shuffle } from '../core/util.js';
 import { FB, MW, T } from '../core/type.js';
 import { DS, FR } from '../core/draw.js';
@@ -120,11 +121,12 @@ EV('magihex', { tv: 1.6, eoe: 2.4, rb: 1 }, 'tension', () => {
     r.t0 = i < 14 ? 0 : r.d === 2 && i > 20 ? pick(BURST.slice(7)) : pick(BURST.slice(2, 7));
   });
   rows.sort((a, b) => a.d - b.d);
-  // pre-rendered "696" groups, one per colour, at the current resolution
+  // pre-rendered "696" groups, one per colour, at the current resolution; at most CHIP pixels wide (a close-up, the
+  // view in core/canvas.js, magnifies them past that)
   function sprites(k) {
     if (spr.k === k) return spr;
     spr.k = k;
-    const res = k * 1.5;
+    const res = Math.min(k * 1.5, CHIP / (GRP + 16));
     COLS.forEach(c => {
       const cv = document.createElement('canvas'),
         g = cv.getContext('2d');
@@ -157,7 +159,7 @@ EV('magihex', { tv: 1.6, eoe: 2.4, rb: 1 }, 'tension', () => {
       FR(0, 0, W, H, '#000');
       once('c', true, () => sfx('chatter'));
       const s = DS(),
-        S = sprites(s * DPR),
+        S = sprites(s * VM[0]),
         mx = (W / s - 1600) / 2,
         my = (H / s - 900) / 2,
         x0 = -mx,

@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget } from '../core/canvas.js';
+import { CHIP, onLayer, putLayer, viewKey } from '../core/layer.js';
 import {
   TAU,
   clamp,
@@ -116,7 +117,9 @@ function TO(s, x, y, f, c, lw, al = 'left', bl = 'alphabetic', sx = 1) {
       h = t + mt.actualBoundingBoxDescent + p,
       cw = Math.ceil(w * m.a),
       ch = Math.ceil(h * m.d);
-    if (cw < 1 || ch < 1 || cw > 4096 || ch > 4096) return direct();
+    // as TI: a word larger than half the canvas is drawn directly (a close-up, core/canvas.js's view, can magnify a
+    // word far past anything worth keeping as a picture)
+    if (cw < 1 || ch < 1 || cw > 4096 || ch > 4096 || cw * ch > X.canvas.width * X.canvas.height * 0.5) return direct();
     const cv = document.createElement('canvas');
     cv.width = cw;
     cv.height = ch;
@@ -243,19 +246,16 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
     return { p, cap, foot, st, nb, nn: { x: nb.x, y: ny, w: nb.w, h: nb.y + nb.h - ny } };
   }
 
-  /* ---------- the static layer ---------- */
+  /* ---------- the static layer ----------
+     In the canvas's own pixels, under its root transform (the canvas may hold only part of the screen) */
   function layer(g) {
     const c = X.canvas,
       // the web fonts may still be loading on the first frames: build again once they are in
-      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+      key = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
     if (cache.k !== key) {
-      const o = cache.c || document.createElement('canvas');
-      o.width = c.width;
-      o.height = c.height;
-      const ctx = o.getContext('2d'),
-        back = retarget(ctx, W, H);
-      try {
-        ctx.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+      // drawn into a cleared canvas, as new (setting its size clears it and its state)
+      if (cache.c) cache.c.width = 0;
+      onLayer(cache, () => {
         heroStatic(g);
         titleStatic(g);
         mapStatic(g);
@@ -269,11 +269,8 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
           const x = g.m + ((W - g.m * 2) * i) / 80;
           L(x, fy, x, fy - g.s * (i % 10 ? 0.35 : 0.8));
         }
-      } finally {
-        back();
-      }
-      cache.c = o;
-      cache.k = key;
+        cache.k = key;
+      });
     }
     return cache.c;
   }
@@ -680,10 +677,11 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
     shkRows(g).forEach(r => T(r.en, r.x, r.y, FB(r.f, 800), A('a', 0.95), 'left', 'middle', 0.9));
   }
 
-  // the evacuation hatching as a repeating tile (45° stripes tile seamlessly in a square of one period)
+  // the evacuation hatching as a repeating tile (45° stripes tile seamlessly in a square of one period), at the
+  // canvas's scale (a close-up magnifies it) up to a tile of CHIP pixels
   function hatch(g) {
-    const k = X.canvas.width / W,
-      sw = Math.max(2, g.s * 0.32),
+    const sw = Math.max(2, g.s * 0.32),
+      k = Math.min(VM[0], CHIP / (sw * 2)),
       key = `${k}/${sw}/${E.id}`;
     if (cache.hk !== key) {
       const p = Math.max(2, Math.round(sw * 2 * k)),
@@ -741,7 +739,7 @@ EV('blast', { tv: 1.2, eoe: 1.4, rb: 1 }, 'battle', () => {
       const g = geo(),
         { s, mx, my, mw, mh, gx, gy, kpx, Hr } = g,
         hg = hero(g);
-      X.drawImage(layer(g), 0, 0, W, H);
+      putLayer(layer(g));
       once('in', true, () => sfx('stat'));
       once('gz', lt >= T_GZ, () => sfx('lock'));
       once('rev', lt >= T_REV, () => sfx('relay'));

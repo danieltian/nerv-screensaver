@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { TAU, chance, clamp, hash, mkOnce, pad, pick, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -310,22 +311,10 @@ EV('lifesupport', { tv: 1.2, eoe: 1.1, rb: 1.1 }, 'plan', () => {
   const mkLayer = () => ({ c: document.createElement('canvas'), k: '' });
   const stat = mkLayer(),
     dyn = mkLayer();
+  // a layer the size of the canvas, in its pixels (core/layer.js), drawn again when its key changes
   function paintLayer(ly, key, fn) {
-    const c = X.canvas;
-    if (ly.c.width !== c.width || ly.c.height !== c.height) {
-      ly.c.width = c.width;
-      ly.c.height = c.height;
-      ly.k = '';
-    }
     if (ly.k !== key) {
-      const g = ly.c.getContext('2d'),
-        back = retarget(g, W, H);
-      try {
-        g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-        fn();
-      } finally {
-        back();
-      }
+      onLayer(ly, fn);
       ly.k = key;
     }
     return ly.c;
@@ -1224,7 +1213,7 @@ EV('lifesupport', { tv: 1.2, eoe: 1.1, rb: 1.1 }, 'plan', () => {
     X.restore();
   }
   function drawDyn(q) {
-    X.drawImage(stat.c, 0, 0, W, H);
+    putLayer(stat.c);
     const g = geo(space());
     cDyn(g, q);
     lDyn(g, q);
@@ -1252,15 +1241,9 @@ EV('lifesupport', { tv: 1.2, eoe: 1.1, rb: 1.1 }, 'plan', () => {
       // the occupancy count stepping down to its new limit
       for (let i = 0; i < occ0 - lim0 / 2; i++) once('oc' + i, q >= qRed + i * 2, () => chatS('tick'));
       const c = X.canvas,
-        base = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        base = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       paintLayer(stat, base, drawStatic);
-      X.drawImage(
-        paintLayer(dyn, base + '/' + q, () => drawDyn(q)),
-        0,
-        0,
-        W,
-        H
-      );
+      putLayer(paintLayer(dyn, base + '/' + q, () => drawDyn(q)));
     },
   });
 });

@@ -1,4 +1,5 @@
 import { H, W, X, retarget } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { TAU, chance, clamp, fbm, flip, hash, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
 import { A, CEL, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -41,32 +42,16 @@ function space() {
   X.scale(s, s);
   return [dw, dh, port];
 }
-// an offscreen canvas the size of the drawing target, drawn into with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
-}
 // a device-pixel copy of one part of the layer being drawn (r, in design units): the layer's pixels there, with fn
-// drawn over them. put() lays it back exactly where it came from.
+// drawn over them. put() lays it back exactly where it came from. Only the part on the layer is kept (in a close-up
+// the layer holds part of the board, magnified).
 function region(r, fn) {
   const m = X.getTransform(),
-    x0 = Math.floor(m.a * r[0] + m.e),
-    y0 = Math.floor(m.d * r[1] + m.f),
+    x0 = Math.max(0, Math.floor(m.a * r[0] + m.e)),
+    y0 = Math.max(0, Math.floor(m.d * r[1] + m.f)),
     c = document.createElement('canvas');
-  c.width = Math.max(1, Math.ceil(m.a * (r[0] + r[2]) + m.e) - x0);
-  c.height = Math.max(1, Math.ceil(m.d * (r[1] + r[3]) + m.f) - y0);
+  c.width = Math.max(1, Math.min(X.canvas.width, Math.ceil(m.a * (r[0] + r[2]) + m.e)) - x0);
+  c.height = Math.max(1, Math.min(X.canvas.height, Math.ceil(m.d * (r[1] + r[3]) + m.f)) - y0);
   const g = c.getContext('2d');
   g.drawImage(X.canvas, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
   const back = retarget(g, W, H);
@@ -1289,7 +1274,7 @@ EV('weather', { tv: 1.1, eoe: 0.9, rb: 1.2 }, 'plan', () => {
 
       const c = X.canvas,
         af = Math.floor(lt * 24),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       if (board.k !== size || board.af !== af)
         onLayer(board, () => {
           const [dw, dh, port] = space();
@@ -1347,7 +1332,7 @@ EV('weather', { tv: 1.1, eoe: 0.9, rb: 1.2 }, 'plan', () => {
           board.af = af;
           X.restore();
         });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
     },
   });
 });

@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP, onLayer, putLayer, viewKey } from '../core/layer.js';
 import { R, chance, clamp, flip, lerp, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, fit, fontKey } from '../core/type.js';
@@ -26,23 +27,6 @@ function space() {
   X.translate((W - dw * s) / 2, (H - dh * s) / 2);
   X.scale(s, s);
   return [dw, dh, port];
-}
-// an offscreen canvas the size of the drawing target, drawn into with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
 }
 const fitMemo = new Map(),
   fitK = (s, ff, w, h, sx, tag) => {
@@ -796,26 +780,32 @@ EV('spectrum', { tv: 1.1, eoe: 1.0, rb: 1.3 }, 'plan', () => {
 
   /* ---------- the stamp box: the state, set a little askew ---------- */
   const stC = new Map();
+  // the stamp at w × h units from (0, 0)
+  function stampPaint(s, w, h) {
+    const c = s.inv ? '#000' : A(s.k);
+    FR(0, 0, w, h, s.inv ? A(s.k) : '#000');
+    SR(3, 3, w - 6, h - 6, A(s.k), 6);
+    SR(13, 13, w - 26, h - 26, c, 2);
+    const js = fitK(s.jp, fmz, w * 0.78, h * 0.4, 1, 'XJ'),
+      es = fitK(s.en, fb9, w * 0.78, h * 0.22, 0.86, 'XE');
+    TI(s.jp, w / 2, h * 0.42, FM(js), c, 'center', 'middle', 1, 1.5);
+    TI(s.en, w / 2, h * 0.74, FB(es, 900), c, 'center', 'middle', 0.86);
+  }
+  // its picture at kk device pixels a unit; in a close-up, past CHIP a side, none (it is drawn directly)
   function stampImg(g, s, kk) {
+    const [, , w, h] = g.stamp;
+    if (zoomed() && Math.max(w, h) * kk > CHIP) return null;
     const key = [s.jp, s.en, s.k, s.inv, kk.toFixed(3), E.id, fontKey()].join('|');
     let e = stC.get(key);
     if (!e) {
-      const [, , w, h] = g.stamp,
-        cv = document.createElement('canvas');
+      const cv = document.createElement('canvas');
       cv.width = Math.ceil(w * kk);
       cv.height = Math.ceil(h * kk);
       const o = cv.getContext('2d'),
         back = retarget(o, w, h);
       try {
         o.setTransform(kk, 0, 0, kk, 0, 0);
-        const c = s.inv ? '#000' : A(s.k);
-        FR(0, 0, w, h, s.inv ? A(s.k) : '#000');
-        SR(3, 3, w - 6, h - 6, A(s.k), 6);
-        SR(13, 13, w - 26, h - 26, c, 2);
-        const js = fitK(s.jp, fmz, w * 0.78, h * 0.4, 1, 'XJ'),
-          es = fitK(s.en, fb9, w * 0.78, h * 0.22, 0.86, 'XE');
-        TI(s.jp, w / 2, h * 0.42, FM(js), c, 'center', 'middle', 1, 1.5);
-        TI(s.en, w / 2, h * 0.74, FB(es, 900), c, 'center', 'middle', 0.86);
+        stampPaint(s, w, h);
       } finally {
         back();
       }
@@ -848,7 +838,7 @@ EV('spectrum', { tv: 1.1, eoe: 1.0, rb: 1.3 }, 'plan', () => {
 
       const c = X.canvas,
         q = quant(lt, 12),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`,
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`,
         fin = lt >= tLk,
         s = { t: lt, n, sw: sweep(lt), np: nPicked(lt), cur: cursor(q), fin },
         vals = cand.map(c2 => ({ c: c2, v: val(c2, lt) })),
@@ -899,15 +889,20 @@ EV('spectrum', { tv: 1.1, eoe: 1.0, rb: 1.3 }, 'plan', () => {
         });
         X.restore();
       });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
       // the stamp, a few degrees askew, over the board
       space();
       const g = board.g,
-        e = stampImg(g, stampOf(lt), X.getTransform().a || 1),
+        st = stampOf(lt),
+        e = stampImg(g, st, X.getTransform().a || 1),
         [sx, sy, sw, sh] = g.stamp;
       X.translate(sx + sw / 2, sy + sh / 2);
       X.rotate(-0.06);
-      X.drawImage(e.cv, -sw / 2, -sh / 2, sw, sh);
+      if (e) X.drawImage(e.cv, -sw / 2, -sh / 2, sw, sh);
+      else {
+        X.translate(-sw / 2, -sh / 2);
+        stampPaint(st, sw, sh);
+      }
       X.restore();
     },
   });

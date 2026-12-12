@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey as rootKey } from '../core/layer.js';
 import { chance, clamp, flip, lerp, mkOnce, pad, pick, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TS, fit, fontKey } from '../core/type.js';
@@ -38,23 +39,6 @@ function space() {
   X.translate((W - dw * s) / 2, (H - dh * s) / 2);
   X.scale(s, s);
   return [dw, dh, port];
-}
-// an offscreen canvas the size of the drawing target, drawn into with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
 }
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 
@@ -1214,7 +1198,7 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
 
       const c = X.canvas,
         af = Math.floor(lt * 24),
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${c.width}x${c.height}/${rootKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       /* Everything is on the anime-frame grid, so everything lives in the board: the frames and labels (drawn once
          a size), the view and the panels round it (locator, zoom ladder, pass data, clock, band), each drawn into
          it again only when what it shows has changed. A frame is one copy of the board. */
@@ -1248,7 +1232,7 @@ EV('recon', { tv: 1.1, eoe: 1, rb: 1.4 }, 'plan', () => {
           board.af = af;
           X.restore();
         });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
     },
   });
 });

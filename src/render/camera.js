@@ -239,3 +239,67 @@ export function camH(p = GL.cam.a) {
     });
   return near && p !== GL.cam.a ? null : homog(O, S);
 }
+// The part of the screen a frame-to-screen homography h shows: the bounding box, in the screen's 0–1 coordinates,
+// of the screen points that land in the frame (widened by m frames on every side, for the CRT pass's curvature and
+// its blur and glow taps), in front of the camera. The inverse of h takes a screen point to the frame as (a, b, c),
+// in front where c > 0 and in the frame where 0 ≤ a/c ≤ 1 and 0 ≤ b/c ≤ 1: four half-planes, each linear in the
+// screen point, that cut the screen's square down to the part in view. null when none of the screen is.
+export function viewBox(h, m = 0.03) {
+  const [a, b, c, d, e, f, g, k, l] = h,
+    A = e * l - f * k,
+    B = c * k - b * l,
+    C = b * f - c * e,
+    D = f * g - d * l,
+    E = a * l - c * g,
+    F = c * d - a * f,
+    G = d * k - e * g,
+    I = b * g - a * k,
+    J = a * e - b * d,
+    det = a * A + b * D + c * G;
+  if (!det || !isFinite(det)) return null;
+  // rows of the inverse: frame a, frame b, and c
+  const ra = [A / det, B / det, C / det],
+    rb = [D / det, E / det, F / det],
+    rc = [G / det, I / det, J / det];
+  let poly = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  // a + m·c ≥ 0, (1 + m)·c − a ≥ 0, and the same for b
+  const cuts = [
+    ra.map((q, i) => q + m * rc[i]),
+    rc.map((q, i) => (1 + m) * q - ra[i]),
+    rb.map((q, i) => q + m * rc[i]),
+    rc.map((q, i) => (1 + m) * q - rb[i]),
+  ];
+  for (const L of cuts) {
+    const ev = ([u, v]) => L[0] * u + L[1] * v + L[2],
+      out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i],
+        q = poly[(i + 1) % poly.length],
+        sp = ev(p),
+        sq = ev(q);
+      if (sp >= 0) out.push(p);
+      if (sp >= 0 !== sq >= 0) {
+        const t = sp / (sp - sq);
+        out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+      }
+    }
+    poly = out;
+    if (poly.length < 3) return null;
+  }
+  let u0 = 1,
+    v0 = 1,
+    u1 = 0,
+    v1 = 0;
+  for (const [u, v] of poly) {
+    u0 = Math.min(u0, u);
+    v0 = Math.min(v0, v);
+    u1 = Math.max(u1, u);
+    v1 = Math.max(v1, v);
+  }
+  return u1 > u0 && v1 > v0 ? [u0, v0, u1, v1] : null;
+}

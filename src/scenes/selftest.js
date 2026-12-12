@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP, devKey } from '../core/layer.js';
 import { chance, clamp, flip, mkOnce, pad, pick, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, fit, fontKey } from '../core/type.js';
@@ -58,18 +59,20 @@ const AF = 1 / 24,
   ];
 
 // draw into the offscreen canvas c, w×h units at k device pixels a unit, with X, W and H pointing at it; the canvas
-// is resized (and so cleared) only when its size changes
-function paintInto(c, w, h, k, fn) {
-  const cw = Math.max(1, Math.ceil(w * k)),
-    ch = Math.max(1, Math.ceil(h * k));
+// is resized (and so cleared) only when its size changes. part [u0, v0, uw, vh] (units), when given: only that part
+// of it, the part on the screen's canvas when that holds part of the screen, magnified (core/canvas.js)
+function paintInto(c, w, h, k, part, fn) {
+  const [u0, v0, uw, vh] = part || [0, 0, w, h],
+    cw = Math.max(1, Math.ceil(uw * k)),
+    ch = Math.max(1, Math.ceil(vh * k));
   if (c.width !== cw || c.height !== ch) {
     c.width = cw;
     c.height = ch;
   }
   const g = c.getContext('2d'),
-    back = retarget(g, w, h);
+    back = retarget(g, w, h, [k, 0, 0, k, -u0 * k, -v0 * k]);
   try {
-    g.setTransform(k, 0, 0, k, 0, 0);
+    g.setTransform(k, 0, 0, k, -u0 * k, -v0 * k);
     fn();
   } finally {
     back();
@@ -973,11 +976,8 @@ EV('selftest', { tv: 1.2, eoe: 1.2, rb: 1.2 }, 'plan', () => {
       [gx, gy, gw, gh] = g.grid,
       w = gw * (g.port ? 0.94 : 0.72),
       h = Math.min(gh * 0.86, g.port ? 230 : 250),
-      key = [inv, k, Math.round(w), Math.round(h), kk.toFixed(3), E.id, fontKey()].join('|');
-    let cv = plates.get(key);
-    if (!cv) {
-      cv = document.createElement('canvas');
-      paintInto(cv, w, h, kk, () => {
+      key = [inv, k, Math.round(w), Math.round(h), kk.toFixed(3), E.id, fontKey()].join('|'),
+      paint = () => {
         const c = inv ? '#000' : A(k);
         FR(0, 0, w, h, inv ? A(k) : '#000');
         SR(3, 3, w - 6, h - 6, A(k), 6);
@@ -985,24 +985,36 @@ EV('selftest', { tv: 1.2, eoe: 1.2, rb: 1.2 }, 'plan', () => {
         Tf('自己診断 完了', w / 2, h * 0.42, fm9, w * 0.84, h * 0.46, c, 'center', 'middle');
         const en = off ? `${UN(fu)} OFFLINE // 2 OF 3 OPERATIONAL` : 'ALL SYSTEMS NOMINAL';
         Tf(en, w / 2, h * 0.77, fb9, w * 0.84, h * 0.2, c, 'center', 'middle', 0.86);
-      });
+      },
+      // too large to be worth a picture in a close-up (the view magnifies the screen): drawn directly (at the whole
+      // screen the plate is past CHIP on a large screen, and stays a picture)
+      big = zoomed() && (w * kk > CHIP || h * kk > CHIP);
+    let cv = big ? null : plates.get(key);
+    if (!cv && !big) {
+      cv = document.createElement('canvas');
+      paintInto(cv, w, h, kk, null, paint);
       plates.set(key, cv);
       if (plates.size > 8) plates.delete(plates.keys().next().value);
     }
     X.save();
     X.translate(gx + gw / 2, gy + gh / 2);
     X.transform(1, 0, -0.2, 1, 0, 0);
-    X.drawImage(cv, -w / 2, -h / 2, w, h);
+    if (cv) X.drawImage(cv, -w / 2, -h / 2, w, h);
+    else {
+      X.translate(-w / 2, -h / 2);
+      paint();
+    }
     X.restore();
   }
 
   /* ---------- layers ---------- */
-  // the plane beyond the board: a field of faint plus marks, out to the screen's edges, drawn once a size
+  // the plane beyond the board: a field of faint plus marks, out to the screen's edges, drawn once a size (and a
+  // view: keyed on the transform's scale and offset, as the canvas may hold part of the screen)
   const bgL = { c: null, key: '' };
   function background(pl, size) {
     const cv = X.canvas,
       m = X.getTransform(),
-      key = size + '|' + m.a.toFixed(4) + '|' + m.d.toFixed(4);
+      key = size + '|' + devKey(m);
     if (bgL.key !== key) {
       bgL.key = key;
       bgL.c = bgL.c || document.createElement('canvas');
@@ -1043,7 +1055,21 @@ EV('selftest', { tv: 1.2, eoe: 1.2, rb: 1.2 }, 'plan', () => {
     X.restore();
   }
 
+  /* The board is kept as a picture at kk device pixels a unit, repainted part by part as what they show changes. Only
+     the part of it on the canvas is kept, [u0, v0, uw, vh] in board units on whole device pixels from its corner: all
+     of it, unless the canvas holds part of the screen, magnified (core/canvas.js), when a new view repaints it. The
+     board is drawn at the root transform VM, the screen's or a preview's. */
   const board = { c: document.createElement('canvas'), size: '', ck: {}, g: null };
+  function onCanvas(pl, kk) {
+    const span = (o, n, len) => {
+        const a = Math.max(0, Math.floor(-o)) / kk,
+          b = Math.min(len, Math.ceil(n - o) / kk);
+        return b > a ? [a, b - a] : [0, 0];
+      },
+      [u0, uw] = span(VM[0] * pl.M[4] + VM[4], X.canvas.width, pl.BW),
+      [v0, vh] = span(VM[3] * pl.M[5] + VM[5], X.canvas.height, pl.BH);
+    return [u0, v0, uw, vh];
+  }
   const dirty = (id, key, f) => {
     if (board.ck[id] === key) return;
     board.ck[id] = key;
@@ -1073,13 +1099,15 @@ EV('selftest', { tv: 1.2, eoe: 1.2, rb: 1.2 }, 'plan', () => {
 
       const cvs = X.canvas,
         pl = plane(),
-        size = `${cvs.width}x${cvs.height}/${W}x${H}/${E.id}/${fontKey()}`;
-      if (board.size !== size) {
+        size = `${cvs.width}x${cvs.height}/${W}x${H}/${E.id}/${fontKey()}`,
+        kk = pl.s * VM[0],
+        part = onCanvas(pl, kk),
+        bk = [size, kk, ...part].join('|');
+      if (board.size !== bk) {
         board.g = geo(pl.port, pl.BW, pl.BH);
         board.ck = {};
       }
       const g = board.g,
-        kk = pl.s * (cvs.width / W),
         m = mem(lt),
         ph = phase(lt),
         bs = bandAt(lt),
@@ -1088,10 +1116,10 @@ EV('selftest', { tv: 1.2, eoe: 1.2, rb: 1.2 }, 'plan', () => {
         rd = readAt(lt, m, ph.id),
         cu = m.cur;
       background(pl, size);
-      paintInto(board.c, g.BW, g.BH, kk, () => {
-        if (board.size !== size) {
+      paintInto(board.c, g.BW, g.BH, kk, part, () => {
+        if (board.size !== bk) {
           drawStatic(g);
-          board.size = size;
+          board.size = bk;
         }
         dirty('band', `${bs.id}|${bs.inv}`, () => bandPaint(g, bs));
         if (g.clk) {
@@ -1126,10 +1154,10 @@ EV('selftest', { tv: 1.2, eoe: 1.2, rb: 1.2 }, 'plan', () => {
         X.beginPath();
         X.rect(-4, -4, (g.BW + 8) * rv, g.BH + 8);
         X.clip();
-        X.drawImage(board.c, 0, 0, g.BW, g.BH);
+        if (part[2] && part[3]) X.drawImage(board.c, ...part);
         X.restore();
       } else {
-        X.drawImage(board.c, 0, 0, g.BW, g.BH);
+        if (part[2] && part[3]) X.drawImage(board.c, ...part);
         // the faulty bank's row, outlined red at 2.5 a second until it is mapped out
         if (lt >= tE1 && lt < tMapE && flip(lt - tE1, 5)) {
           X.strokeStyle = A('r');

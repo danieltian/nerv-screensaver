@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP } from '../core/layer.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, sm, strobe } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -180,14 +181,18 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
   }
 
   /* ---------- the static section, drawn once per size and era into a layer just the section's size ---------- */
+  /* In a close-up (the canvas holds part of the screen, magnified: core/canvas.js) the layer holds only the part of
+     the section on the canvas, on whole device pixels from the section's corner, and is drawn again as the view
+     moves. Returns the layer, the box it covers and the whole section's box (the same box but in a close-up). */
   let layer = null,
     lkey = '';
   function getLayer(g) {
     const m = X.getTransform(),
       k = Math.hypot(m.a, m.b) || 1,
       mg = Math.max(8, g.s * 8),
-      box = [Math.floor(g.sx - mg), Math.floor(g.sy - mg), Math.ceil(g.sw + mg * 2), Math.ceil(g.sh + mg * 2)],
-      key = [W, H, k.toFixed(3), E.id, fontKey()].join('|');
+      full = [Math.floor(g.sx - mg), Math.floor(g.sy - mg), Math.ceil(g.sw + mg * 2), Math.ceil(g.sh + mg * 2)],
+      box = zoomed() ? onCanvas(full, m, k) : full,
+      key = [W, H, k.toFixed(3), E.id, fontKey(), ...box].join('|');
     if (key !== lkey) {
       lkey = key;
       layer = layer || document.createElement('canvas');
@@ -202,7 +207,18 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
         back();
       }
     }
-    return [layer, box];
+    return [layer, box, full];
+  }
+  // the part of box [x, y, w, h] (CSS px) on the canvas, under m (k device px a CSS px)
+  function onCanvas([x, y, w, h], m, k) {
+    const span = (p, len, o, n) => {
+        const a = Math.max(0, Math.floor(-(p * k + o))) / k,
+          b = Math.min(len, Math.ceil(n - (p * k + o)) / k);
+        return b > a ? [p + a, b - a] : [p, 0];
+      },
+      [x0, w0] = span(x, w, m.e, X.canvas.width),
+      [y0, h0] = span(y, h, m.f, X.canvas.height);
+    return [x0, y0, w0, h0];
   }
   function hatch(x, y, w, h, gap, c, lw = 1) {
     X.strokeStyle = c;
@@ -518,8 +534,11 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
     }
     let c = chips.get(key);
     if (!c) {
-      const { w, h, draw } = make(),
-        cv = document.createElement('canvas');
+      const { w, h, draw } = make();
+      // too large to be worth a picture in a close-up (the view magnifies the screen): drawn directly (at the whole
+      // screen some chips are panel-wide, past CHIP on a 4K screen, and stay pictures)
+      if (zoomed() && (w * k > CHIP || h * k > CHIP)) return { w, h, draw };
+      const cv = document.createElement('canvas');
       cv.width = Math.max(1, Math.ceil(w * k) + 2);
       cv.height = Math.max(1, Math.ceil(h * k) + 2);
       const o = cv.getContext('2d'),
@@ -538,7 +557,20 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
   }
   // blit a chip with its top-left at x, y, snapped to the device pixel grid so the text stays sharp
   function put(c, x, y) {
-    X.drawImage(c.cv, (Math.round(x * ck) - 1) / ck, (Math.round(y * ck) - 1) / ck, c.cv.width / ck, c.cv.height / ck);
+    if (c.cv)
+      X.drawImage(
+        c.cv,
+        (Math.round(x * ck) - 1) / ck,
+        (Math.round(y * ck) - 1) / ck,
+        c.cv.width / ck,
+        c.cv.height / ck
+      );
+    else {
+      X.save();
+      X.translate(x, y);
+      c.draw();
+      X.restore();
+    }
   }
   // a two-part tag (Mincho + condensed caps): mode 0 outline, 1 filled, 2 dim; returns its rect
   function tag(j, e, x, y, fs, mode, k, al = 'left', lim = null) {
@@ -942,7 +974,7 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
       const g = geo(),
         { land, s, sx, sy, sw, sh } = g,
         P = (u, v) => [sx + u * sw, sy + v * sh],
-        [lay, lb] = getLayer(g),
+        [lay, lb, fb] = getLayer(g),
         tq = quant(lt, 8),
         d = depthAt(tq),
         dq = depthAt(quant(lt, 24)),
@@ -951,8 +983,13 @@ EV('geofront', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'plan', () => {
       once('in', true, () => sfx('stat'));
       // the section prints in from the top in six steps on twos
       const rv = Math.min(1, (Math.floor(lt * 12) + 1) / 6);
-      if (rv >= 1) X.drawImage(lay, lb[0], lb[1], lb[2], lb[3]);
-      else if (lt >= 2 / 24) X.drawImage(lay, 0, 0, lay.width, lay.height * rv, lb[0], lb[1], lb[2], lb[3] * rv);
+      if (lb[2] && lb[3]) {
+        // (in a close-up the layer holds part of the section: its rows above the section's top rv)
+        const vis = lb === fb ? rv : clamp((fb[1] + fb[3] * rv - lb[1]) / lb[3], 0, 1);
+        if (rv >= 1) X.drawImage(lay, lb[0], lb[1], lb[2], lb[3]);
+        else if (lt >= 2 / 24 && vis > 0)
+          X.drawImage(lay, 0, 0, lay.width, lay.height * vis, lb[0], lb[1], lb[2], lb[3] * vis);
+      }
       // the title band, with the status line in its foot
       if (lt >= 2 / 24) band(g, lt, d);
       if (lt < 0.5) return;

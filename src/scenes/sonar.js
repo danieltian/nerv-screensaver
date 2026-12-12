@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget } from '../core/canvas.js';
+import { putLayer, viewKey } from '../core/layer.js';
 import { TAU, clamp, flip, hash, mkOnce, n1, pad, ri, rr } from '../core/util.js';
 import { A, CEL, E } from '../core/era.js';
 import { FB, FC, FM, FT, FX, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -279,15 +280,16 @@ EV('sonar', { tv: 1.2, eoe: 1.1, rb: 1.2 }, 'plan', () => {
   /* ---------- the static layer ---------- */
   function layer(g) {
     const c = X.canvas,
-      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+      key = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
     if (cache.k !== key) {
       const o = cache.c || document.createElement('canvas');
       o.width = c.width;
       o.height = c.height;
       const ctx = o.getContext('2d'),
-        back = retarget(ctx, W, H);
+        back = retarget(ctx, W, H, VM);
       try {
-        ctx.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+        // the canvas's own pixels, under its root transform (the canvas may hold part of the screen)
+        ctx.setTransform(...VM);
         drawStatic(g);
       } finally {
         back();
@@ -1275,7 +1277,7 @@ EV('sonar', { tv: 1.2, eoe: 1.1, rb: 1.2 }, 'plan', () => {
         step = Math.floor(lt * RHZ),
         qt = step / RHZ;
       FR(0, 0, W, H, '#000');
-      X.drawImage(layer(g), 0, 0, W, H);
+      putLayer(layer(g));
       once('in', true, () => sfx('stat'));
       once('ch' + Math.floor(lt / 1.8), lt > 0.5, () => chatS('chatter'));
       once('det', qt >= tDet, () => sfx('blip', 2600));

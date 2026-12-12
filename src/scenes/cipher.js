@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
 import { A, CEL, E } from '../core/era.js';
 import { CJK, FB, FC, FM, FT, MW, T, TS, fit, fontKey } from '../core/type.js';
@@ -39,23 +40,6 @@ function space() {
   X.translate((W - dw * s) / 2, (H - dh * s) / 2);
   X.scale(s, s);
   return [dw, dh, port];
-}
-// an offscreen canvas the size of the drawing target, drawn into with X, W and H pointing at it
-function onLayer(o, fn) {
-  const c = X.canvas;
-  if (!o.c) o.c = document.createElement('canvas');
-  if (o.c.width !== c.width || o.c.height !== c.height) {
-    o.c.width = c.width;
-    o.c.height = c.height;
-  }
-  const g = o.c.getContext('2d'),
-    back = retarget(g, W, H);
-  try {
-    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-    fn();
-  } finally {
-    back();
-  }
 }
 
 // the intercepted messages (invented, routine), set in four lines of sixteen
@@ -736,7 +720,7 @@ EV('cipher', { tv: 1.1, eoe: 1.4, rb: 1.1 }, 'tension', () => {
       once('end', lt >= tEnd, () => (sfx('stamp'), sfx('ok')));
 
       const c = X.canvas,
-        size = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
+        size = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
       if (board.k !== size || board.af !== af)
         onLayer(board, () => {
           const [dw, dh, port] = space();
@@ -804,7 +788,7 @@ EV('cipher', { tv: 1.1, eoe: 1.4, rb: 1.1 }, 'tension', () => {
           board.af = af;
           X.restore();
         });
-      X.drawImage(board.c, 0, 0, W, H);
+      putLayer(board.c);
     },
   });
 });

@@ -25,7 +25,10 @@ src/
   dev.js              test and capture mode (URL parameters, see Testing)
   core/
     state.js          `state`: shared scene-manager state (now, scene, trans, paused, eraMode, cyc …)
-    canvas.js         the 2D canvas (X), bloom canvas (G), W/H/DPR, status-bar heights, resize(), retarget(), setSharp()
+    canvas.js         the 2D canvas (X), bloom canvas (G), W/H/DPR, status-bar heights, resize(), retarget(), setSharp(),
+                      the view (setView, VM, root(): the part of the screen the canvas holds)
+    layer.js          caches in the canvas's own pixels that follow the view: onLayer/putLayer, boardLayer/putBoard,
+                      viewKey(), devKey(), CHIP
     util.js           seeded RNG (R, rr, ri, pick, chance), noise (n1, fbm), flip(t,hz), mkOnce …
     era.js            ERAS palettes, current era E, A(key,alpha) colours, setEra()
     type.js           fonts (FB, FC, FT, FV, FM, FX, FF), T() text, fit(), clipT()
@@ -135,6 +138,7 @@ docs/                 these notes
   - Make random choices in the factory (once per showing), not in `draw`.
   - Blinking is a hard toggle: `flip(lt, hz)` or `Math.floor(lt * hz) % 2`, never an alpha fade. See `docs/VIDEO-ANALYSIS.md` for the measured rates.
 - **Colour:** use `A(key)` era colours (`a b g r w c`), so the scene works in all three eras.
+- **The canvas's own pixels:** the canvas may hold only part of the screen, magnified (the view, `core/canvas.js`: a close-up of the free cam or a portrait shot draws only what the camera sees, at its own resolution). Anything drawn in device pixels starts from the root transform `VM` (`root()`, or `X.getTransform()`), never from `DPR` or `cv.width / W`; a cache of device pixels is keyed with the transform it was drawn under (`viewKey()`, `devKey()`) and never grows past the canvas (`boardLayer` crops a board to the part on the canvas; a sprite over `CHIP` pixels is drawn directly). See `core/layer.js`. `?view=0` turns the view off for comparison.
 - **Portrait (a phone held upright):** check `W < H` at draw time and lay the scene out for it, rather than letting a 16:9 layout shrink to a strip or run off the sides. The usual way is a portrait design space about 900 wide whose height follows the window, with side-by-side parts stacked. Keep the landscape path exactly as it was, and check it pixel by pixel against shots taken before the change. Every scene has a portrait layout since 2026-12-11 (DECISIONS.md).
 
 ## Adding a monitor-wall widget

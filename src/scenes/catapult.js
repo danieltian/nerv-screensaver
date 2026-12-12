@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget, zoomed } from '../core/canvas.js';
+import { CHIP, devKey } from '../core/layer.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TS, fit, fontKey } from '../core/type.js';
@@ -54,11 +55,12 @@ function plane() {
   return { port, BW, BH, M: [s, 0, 0, s, (W - s * BW) / 2, (H - s * TH) / 2] };
 }
 
-// copies a full-canvas opaque layer 1:1 onto the device pixels: its top rv, for the print-in, the rest black
+// copies a full-canvas opaque layer 1:1 onto the device pixels: the screen's top rv, for the print-in, the rest black
+// (the canvas may hold only part of the screen: the rows through its root transform)
 function blit(lay, rv) {
   const cw = X.canvas.width,
     ch = X.canvas.height,
-    rh = Math.round(ch * rv);
+    rh = Math.max(0, Math.min(ch, Math.round(VM[3] * H * rv + VM[5])));
   X.save();
   X.setTransform(1, 0, 0, 1, 0, 0);
   if (rh > 0) X.drawImage(lay, 0, 0, cw, rh, 0, 0, cw, rh);
@@ -349,7 +351,7 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
   function getLayer(pl, Lo) {
     const cv = X.canvas,
       m = X.getTransform(),
-      key = [cv.width, cv.height, W, H, m.a.toFixed(4), E.id, fontKey()].join('|');
+      key = [cv.width, cv.height, W, H, devKey(m), E.id, fontKey()].join('|');
     if (key !== lkey) {
       lkey = key;
       lay = lay || document.createElement('canvas');
@@ -602,13 +604,15 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     ck = 1;
   function chip(id, w, h, draw) {
     const m = X.getTransform(),
-      k = Math.min(8, Math.max(1, Math.hypot(m.a, m.b), Math.hypot(m.c, m.d))),
+      k = Math.max(1, Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)),
       sk = [W, H, k.toFixed(4), E.id, fontKey()].join('|');
     if (sk !== ckey) {
       chips.clear();
       ckey = sk;
       ck = k;
     }
+    // in a close-up, too large to be worth a picture (the view magnifies the screen): drawn directly
+    if (zoomed() && (w * k > CHIP || h * k > CHIP)) return { draw };
     let c = chips.get(id);
     if (!c) {
       const cv = document.createElement('canvas');
@@ -628,7 +632,15 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     }
     return c;
   }
-  const put = (c, x, y) => X.drawImage(c.cv, x - 1 / ck, y - 1 / ck, c.cv.width / ck, c.cv.height / ck);
+  function put(c, x, y) {
+    if (c.cv) X.drawImage(c.cv, x - 1 / ck, y - 1 / ck, c.cv.width / ck, c.cv.height / ck);
+    else {
+      X.save();
+      X.translate(x, y);
+      c.draw();
+      X.restore();
+    }
+  }
   // a seven-segment digit from the chip cache (seven segment paths a digit were the dearest small thing a frame)
   const dig = (h, on, off) => (ch, x, y) =>
     put(

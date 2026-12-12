@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, W, X } from '../core/canvas.js';
+import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { chance, clamp, flip, hash, lerp, mkOnce, pad, pick, quant, ri, rr } from '../core/util.js';
 import { A, CEL, E } from '../core/era.js';
 import { FB, FC, FM, MW, T, TI, fit, fontKey } from '../core/type.js';
@@ -702,22 +703,10 @@ EV('plugdepth', { tv: 1.4, eoe: 1.2, rb: 1 }, 'tension', () => {
   function layer(alarm) {
     const ly = slots[alarm ? 1 : 0],
       c = X.canvas,
-      key = `${c.width}x${c.height}/${W}x${H}/${E.id}/${fontKey()}`;
-    if (ly.c.width !== c.width || ly.c.height !== c.height) {
-      ly.c.width = c.width;
-      ly.c.height = c.height;
-      ly.k = '';
-    }
+      key = `${c.width}x${c.height}/${viewKey()}/${W}x${H}/${E.id}/${fontKey()}`;
+    // in the canvas's own pixels (core/layer.js); no clear: the field covers the whole frame
     if (ly.k !== key) {
-      const g = ly.c.getContext('2d'),
-        back = retarget(g, W, H);
-      try {
-        // no clear: the field covers the whole frame
-        g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-        drawStatic(alarm);
-      } finally {
-        back();
-      }
+      onLayer(ly, () => drawStatic(alarm));
       ly.k = key;
     }
     return ly.c;
@@ -745,7 +734,7 @@ EV('plugdepth', { tv: 1.4, eoe: 1.2, rb: 1 }, 'tension', () => {
       // OVER PRESSURE: the field goes red on the cels where the state window is black, so the two swap
       const ph = phase(lt),
         alarm = ph.en === 'OVER PRESSURE' && !flip(lt - ph.tBeg, 5);
-      X.drawImage(layer(alarm), 0, 0, W, H);
+      putLayer(layer(alarm));
       const [dw, dh, port] = space();
       parts(layout(dw, dh, port), lt, q, false);
       X.restore();

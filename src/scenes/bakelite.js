@@ -1,4 +1,5 @@
-import { H, W, X, retarget } from '../core/canvas.js';
+import { H, VM, W, X, retarget } from '../core/canvas.js';
+import { CHIP, devKey } from '../core/layer.js';
 import { TAU, chance, clamp, flip, hash, mkOnce, pad, quant, ri, rr, shuffle } from '../core/util.js';
 import { A, CEL, E } from '../core/era.js';
 import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
@@ -50,6 +51,8 @@ function digits() {
       key = sk;
       k = kk;
     }
+    // too large to be worth a picture (the view magnifies the screen): drawn directly
+    if (w * k > CHIP || h * k > CHIP) return null;
     let c = m.get(id);
     if (!c) {
       const cv = document.createElement('canvas');
@@ -88,7 +91,8 @@ function digits() {
       } else if (c === '-') FR(px + dw * 0.12, y + h / 2 - h * 0.08, dw * 0.76, h * 0.16, on);
       else if (c !== ' ') {
         const cv = chip(['d', c, h.toFixed(2), on, off].join('|'), h * 0.75, h, () => seven(c, 0, 0, h, on, off));
-        X.drawImage(cv, (Math.round(px * k) - 1) / k, (Math.round(y * k) - 1) / k, cv.width / k, cv.height / k);
+        if (cv) X.drawImage(cv, (Math.round(px * k) - 1) / k, (Math.round(y * k) - 1) / k, cv.width / k, cv.height / k);
+        else seven(c, px, y, h, on, off);
       }
       px += wOf(c);
     }
@@ -443,11 +447,13 @@ EV('bakelite', { tv: 1.2, eoe: 1.0, rb: 1.0 }, 'plan', () => {
     FR(x, y, w, h, '#000');
     SR(x + 5, y + 5, w - 10, h - 10, A('a', 0.55), 1.5);
   }
-  // the field edge to edge (in device pixels, so a letterboxed window is field to its edges too)
+  // the field edge to edge (in device pixels, so a letterboxed window is field to its edges too), its gradient from
+  // corner to corner of the screen: the canvas may hold part of it, magnified z times (core/canvas.js)
   function fieldFill(st) {
     const cw = X.canvas.width,
       ch = X.canvas.height,
-      gr = X.createLinearGradient(0, 0, cw, ch);
+      z = VM[0] / (cw / W),
+      gr = X.createLinearGradient(VM[4], VM[5], VM[4] + cw * z, VM[5] + ch * z);
     FIELD[st][CEL() ? 'cel' : 'rb'].forEach(([p, c]) => gr.addColorStop(p, c));
     X.fillStyle = gr;
     X.fillRect(0, 0, cw, ch);
@@ -1010,20 +1016,21 @@ EV('bakelite', { tv: 1.2, eoe: 1.0, rb: 1.0 }, 'plan', () => {
         k = m.a || 1,
         fs = fieldOf(lt),
         gk = `${dw}|${dh}|${port}`,
-        key = [W, H, X.canvas.width, X.canvas.height, k.toFixed(4), E.id, fontKey(), fs].join('|');
+        key = [W, H, X.canvas.width, X.canvas.height, devKey(m), E.id, fontKey(), fs].join('|');
       if (gk !== gkey || !G) {
         G = geo(dw, dh, port);
         gkey = gk;
         lkey = '';
       }
-      // the board: one opaque layer the size of the canvas, the field edge to edge under the design space
+      // the board: one opaque layer the size of the canvas, under the same root, the field edge to edge under the
+      // design space (keyed on the transform's scale and offset: the canvas may hold part of the screen)
       if (key !== lkey) {
         lkey = key;
         lay = lay || document.createElement('canvas');
         lay.width = Math.max(1, X.canvas.width);
         lay.height = Math.max(1, X.canvas.height);
         const o = lay.getContext('2d', { alpha: false }),
-          back = retarget(o, W, H);
+          back = retarget(o, W, H, VM);
         try {
           o.setTransform(1, 0, 0, 1, 0, 0);
           fieldFill(fs);
