@@ -105,7 +105,7 @@ docs/                 these notes
    import { sfx } from '../audio/sfx.js';
    import { EV } from './registry.js';
 
-   // era weights (how often it is picked in random mode), mood (music), factory
+   // era weights (kept for reference; random play is uniform since 2026-12-11), mood (music), factory
    EV('myscene', { tv: 2, eoe: 1, rb: 0.5 }, 'tension', () => {
      const once = mkOnce();             // per-scene "do this once" helper for sounds
      return {

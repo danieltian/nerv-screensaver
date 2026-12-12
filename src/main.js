@@ -13,7 +13,7 @@ import { makeDash } from './dash/layout.js';
 import { glInit } from './render/crt.js';
 import { DASH_MOOD, applyDur, frame } from './app.js';
 import { $, bMus, vol } from './ui/dom.js';
-import { cycUI, eraLabel, volFill } from './ui/controls.js';
+import { cycUI, volFill } from './ui/controls.js';
 import './ui/fps.js';
 import './ui/gestures.js';
 
@@ -125,8 +125,7 @@ if (document.fonts)
 document.querySelectorAll('img.nlogo').forEach(i => (i.src = LOGO.src));
 glInit();
 resize();
-setEra(state.eraMode === 'auto' ? pick(Object.values(ERAS)) : ERAS[state.eraMode]);
-eraLabel();
+setEra(pick(Object.values(ERAS)));
 cycUI();
 vol.value = String(Math.round(AU.vol * 100));
 volFill();

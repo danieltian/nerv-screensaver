@@ -78,7 +78,7 @@ Yaw and pitch are in radians (0.9 ≈ 52°).
 | rb | #ff6a1a | #36f0ff | #a4ff40 | #ff2058 | #f2f6ff | #a070ff |
 
 - `A(key, alpha)` returns an era colour; `CEL()` is true for tv and eoe, which use flat cel styling.
-- Auto mode changes era every other monitor wall.
+- The era changes by itself, quietly, on about one scene change in five (`shiftEra` in `app.js`); the settings no longer choose or announce it (2026-12-11). Capture URLs pin it with `?era=`.
 
 ## Drawing conventions
 

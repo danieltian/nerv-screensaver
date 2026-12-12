@@ -1,6 +1,6 @@
 # Scenes
 
-Every full-screen scene, its file, its mood (which music track it brings up, see `docs/AUDIO.md`) and its era weights (how often random mode picks it in each era). The last column lists the reference shots it follows. They are catalogued frame by frame in `docs/video/`: search those files for the shot id, e.g. `v4-S10`.
+Every full-screen scene, its file, its mood (which music track it brings up, see `docs/AUDIO.md`) and its era weights (how often random mode picked it in each era, until 2026-12-11: random play is now uniform over the scene list, so they no longer change anything). The last column lists the reference shots it follows. They are catalogued frame by frame in `docs/video/`: search those files for the shot id, e.g. `v4-S10`.
 
 - `dash` is the monitor wall: a BSP layout of the 45 widgets in `src/dash/widgets/`. The widgets `slant` (slot board), `life` and `pump` follow v4 shots too; `slant` and `life` share their drawing with the `slots` and `life` scenes.
 - Keys 1–9 call `alert`, `magi`, `title`, `seele`, `battery`, `activate`, `angel`, `yashima` and `tree`; key 0 calls the monitor wall.

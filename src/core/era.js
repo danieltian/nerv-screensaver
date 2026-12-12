@@ -1,5 +1,3 @@
-import { toast } from '../ui/toast.js';
-
 /* ---------- eras + colour ---------- */
 export const ERAS = {
   tv: {
@@ -57,9 +55,8 @@ export const A = (k, a = 1) => {
 };
 export const CC = k => (k.length > 1 ? k : A(k));
 export const CEL = () => E.id !== 'rb';
-export function setEra(e, announce) {
+export function setEra(e) {
   E = e;
   for (const k of 'abgrwcmp') RGB[k] = hex2rgb(e[k]);
   document.documentElement.style.setProperty('--c', e.a);
-  if (announce) toast('ERA // ' + e.name);
 }

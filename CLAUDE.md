@@ -55,7 +55,8 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 - **Settings and scenes:**
   - The options button (a 設定 / OPTIONS tab on the right screen edge, near the bottom, with a frame-rate counter under it) toggles settings; the panel never auto-hides; an X in its header (since 2026-12-10) and Esc close it.
   - A click anywhere changes the scene.
-  - The scene selector defaults to RANDOM; picking a scene locks the show to it.
+  - The scene selector defaults to RANDOM; picking a scene locks the show to it. RANDOM picks uniformly from all 100 entries of the list (the monitor wall included), never the one on screen; no weights (2026-12-11).
+  - No era control: the palette (TV / EoE / Rebuild) changes by itself, quietly, on about one scene change in five; no toast (2026-12-11).
   - ← and → step to the previous and next scene in the selector's list, wrapping round (2026-12-11), and a toast at the bottom centre names the scene. With a scene picked, the pick moves with them; on RANDOM the show goes on at random afterwards. SPACE and N still skip to a random scene.
   - Swipes do the same (2026-12-11, `src/ui/gestures.js`): a horizontal swipe on a touch screen, or a two-finger horizontal swipe on a Mac trackpad, steps to the next (swipe left) or previous (swipe right) scene with the same toast. A tap or click still does what it did.
 

@@ -1,6 +1,6 @@
 import { state } from './core/state.js';
 import { DPR, G, H, RM, W, X, cv, gc } from './core/canvas.js';
-import { R, chance, clamp, pick, rngState, rr, wpick } from './core/util.js';
+import { R, chance, clamp, pick, rngState, rr } from './core/util.js';
 import { LS } from './core/storage.js';
 import { A, CEL, E, ERAS, setEra } from './core/era.js';
 import { CJK, FB, FM, T } from './core/type.js';
@@ -16,8 +16,6 @@ import { camSet } from './render/camera.js';
 import { SCN, goScene, scnI } from './ui/scene-picker.js';
 import { drawStandby } from './ui/standby.js';
 
-state.eraMode = LS.get('nerv-era', 'auto');
-if (!['auto', 'tv', 'eoe', 'rb'].includes(state.eraMode)) state.eraMode = 'auto';
 state.cyc = +LS.get('nerv-cycle', '0') || 0;
 AU.mus = LS.get('nerv-mus', '1') === '1';
 AU.vol = clamp(+LS.get('nerv-vol', '70') / 100, 0, 1);
@@ -45,10 +43,15 @@ export function applyDur(s) {
 }
 export const DASH_MOOD = { normal: 'ambient', caution: 'plan', alert: 'battle' },
   FLAT = new Set(['title', 'seele', 'tree', 'sysboot']);
+// the palette (TV, End of Evangelion, Rebuild) changes by itself, quietly, on about one scene change in five; the
+// settings no longer choose or announce it (owner, 2026-12-11). Capture URLs pin it (dev.js sets eraMode).
+function shiftEra() {
+  if (state.eraMode === 'auto' && state.dashN + (state.lastEv ? 1 : 0) > 1 && chance(0.2))
+    setEra(pick(Object.values(ERAS).filter(e => e !== E)));
+}
 export function startDash() {
+  shiftEra();
   state.dashN++;
-  if (state.eraMode === 'auto' && state.dashN > 1 && state.dashN % 2 === 1 && chance(0.8))
-    setEra(pick(Object.values(ERAS).filter(e => e !== E)), true);
   state.scene = makeDash();
   state.scene.t0 = state.now;
   applyDur(state.scene);
@@ -59,16 +62,17 @@ export function startDash() {
 }
 // events can ask for a camera ('ev' angled close-up, 'mon' monitor with bezel, 'tilt' dutch angle); otherwise about a third are shot off-angle
 // A random pick is made among the scenes whose code has loaded (the rest are still arriving in the background,
-// scenes/registry.js); explicit picks are loaded first by goScene (ui/scene-picker.js).
+// scenes/registry.js), all equally likely; explicit picks are loaded first by goScene (ui/scene-picker.js).
 export function startEvent(id) {
   const pool = Object.values(EVS).filter(q => q.make && q.id !== state.lastEv),
-    e = id ? EVS[id] : pool.length ? wpick(pool, q => q.era[E.id]) : null;
+    e = id ? EVS[id] : pool.length ? pick(pool) : null;
   if (!e || !e.make) {
     // not loaded yet (or nothing is): the monitor wall instead, and the scene's code on its way
     if (e) loadScene(e.id).catch(() => {});
     startDash();
     return;
   }
+  shiftEra();
   state.lastEv = e.id;
   // the random state the scene is made from: the camera's look at the scene (render/focus.js) makes its copy from
   // it, so the copy has the same layout
@@ -90,10 +94,13 @@ export function advance() {
     goScene(id);
     return;
   }
-  // random play: another full-screen scene, with the monitor wall now and then (about one change in eight, never
-  // twice running). It used to come back after every scene, which made every other screen the wall (owner,
-  // 2026-12-11: "every other scene is the monitors scene").
-  if (state.scene.type !== 'dash' && chance(0.12)) go(startDash);
+  // random play (owner, 2026-12-11: "randomize through all 100 scenes with just completely random, no weights"):
+  // every entry of the scene list equally likely, the monitor wall included, never the one on screen; a scene whose
+  // code hasn't arrived yet gives way to one that has (scenes/registry.js)
+  const cur = state.scene.type === 'dash' ? 'dash' : state.scene.id,
+    nx = pick(['dash', ...Object.keys(EVS)].filter(q => q !== cur));
+  if (nx === 'dash') go(startDash);
+  else if (EVS[nx].make) go(() => startEvent(nx));
   else go(() => startEvent());
 }
 function glitch(k) {

@@ -2,7 +2,6 @@ import { state } from '../core/state.js';
 import { resize } from '../core/canvas.js';
 import { LS } from '../core/storage.js';
 import { toast } from './toast.js';
-import { ERAS, setEra } from '../core/era.js';
 import { AU } from '../audio/engine.js';
 import { musApply, musFromFiles, musLoad, musUI, trkKey } from '../audio/music.js';
 import { auInit } from '../audio/init.js';
@@ -10,7 +9,7 @@ import { sfx } from '../audio/sfx.js';
 import { makeDash } from '../dash/layout.js';
 import { GL } from '../render/crt.js';
 import { advance, go, startDash } from '../app.js';
-import { $, bCrt, bMus, bPause, bSnd, eraL, hud, hudEra, vol } from './dom.js';
+import { $, bCrt, bMus, bPause, bSnd, hud, vol } from './dom.js';
 import { SCN, goScene, scnI, stepScene } from './scene-picker.js';
 
 export let idleT,
@@ -50,21 +49,6 @@ function toggleGear() {
   document.body.classList.toggle('nogear', gearHidden);
   if (gearHidden && !hud.hidden) closeHud();
   toast(gearHidden ? 'OPTIONS BUTTON HIDDEN // H TO SHOW' : 'OPTIONS BUTTON // SHOWN');
-}
-export function eraLabel() {
-  eraL.textContent = state.eraMode === 'auto' ? 'AUTO' : state.eraMode.toUpperCase();
-  hudEra.textContent = 'ERA: ' + (state.eraMode === 'auto' ? 'AUTO' : ERAS[state.eraMode].name);
-}
-function cycleEra() {
-  const m = ['auto', 'tv', 'eoe', 'rb'];
-  state.eraMode = m[(m.indexOf(state.eraMode) + 1) % m.length];
-  LS.set('nerv-era', state.eraMode);
-  eraLabel();
-  if (state.eraMode === 'auto') toast('ERA // AUTO CYCLE');
-  else {
-    setEra(ERAS[state.eraMode], true);
-    if (!state.trans) go(startDash);
-  }
 }
 /* cycle timing: a slider with a stop per setting and a label under each stop (owner's request, in place of a row of
    buttons). The slider shows the setting; a label can be clicked too. */
@@ -192,7 +176,6 @@ const EV_KEYS = [null, 'alert', 'magi', 'title', 'seele', 'battery', 'activate',
 $('bNext').addEventListener('click', () => {
   if (!state.trans) advance();
 });
-$('bEra').addEventListener('click', cycleEra);
 $('bFs').addEventListener('click', toggleFs);
 bCrt.addEventListener('click', toggleCrt);
 bPause.addEventListener('click', togglePause);
@@ -286,8 +269,7 @@ addEventListener('keydown', e => {
     e.preventDefault();
     stepScene(k === 'arrowright' ? 1 : -1);
     return; // stepScene wakes the HUD's idle timer itself
-  } else if (k === 'e') cycleEra();
-  else if (k === 'f') toggleFs();
+  } else if (k === 'f') toggleFs();
   else if (k === 'c') toggleCrt();
   else if (k === 'p') togglePause();
   else if (k === 's') toggleSound();

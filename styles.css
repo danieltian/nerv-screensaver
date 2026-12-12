@@ -396,18 +396,11 @@ body.nogear #gear {
   letter-spacing: 0.06em;
   margin-bottom: 10px;
 }
-#hud .hd #hudEra {
-  margin-left: auto;
-  font-weight: 600;
-  font-size: 14px;
-  opacity: 0.75;
-  letter-spacing: 0.02em;
-}
-/* the close X, in the header's top-right corner */
+/* the close X, in the header's top-right corner (auto on its left keeps it at the right end) */
 #hud .hd #hudX {
   width: 40px;
   min-height: 40px;
-  margin: -6px -8px -6px -4px;
+  margin: -6px -8px -6px auto;
   padding: 0;
   justify-content: center;
 }
