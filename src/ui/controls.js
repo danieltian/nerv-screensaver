@@ -9,7 +9,7 @@ import { auInit } from '../audio/init.js';
 import { sfx } from '../audio/sfx.js';
 import { makeDash } from '../dash/layout.js';
 import { GL } from '../render/crt.js';
-import { advance, go, startDash, startEvent } from '../app.js';
+import { advance, go, startDash } from '../app.js';
 import { $, bCrt, bMus, bPause, bSnd, eraL, hud, hudEra, vol } from './dom.js';
 import { SCN, goScene, scnI, stepScene } from './scene-picker.js';
 
@@ -299,7 +299,7 @@ addEventListener('keydown', e => {
   } else if (k === 'h') toggleGear();
   else if (/^[0-9]$/.test(k) && !state.trans) {
     const id = EV_KEYS[+k];
-    go(id ? () => startEvent(id) : startDash);
+    goScene(id || 'dash');
   } else return;
   wake();
 });

@@ -116,3 +116,5 @@ export function strobe(t, rate, pattern, after = true, loop = false) {
 export function setSeed(n) {
   sd = n >>> 0;
 }
+// the generator's state, so a copy of a scene can be made with the same random choices (render/focus.js)
+export const rngState = () => sd;

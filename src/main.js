@@ -1,9 +1,10 @@
 import './dash/widgets/index.js';
-import './scenes/index.js';
 import { state } from './core/state.js';
+import { APP } from './paths.js';
 import { resize } from './core/canvas.js';
 import { pick } from './core/util.js';
-import { IDB } from './core/storage.js';
+import { IDB, LS } from './core/storage.js';
+import { loadAll } from './scenes/registry.js';
 import { ERAS, setEra } from './core/era.js';
 import { LOGO } from './core/logo.js';
 import { AU } from './audio/engine.js';
@@ -73,7 +74,7 @@ const consoleFonts = !document.fonts
   ? Promise.resolve()
   : fontCss()
       .then(() =>
-        fetch(new URL('./ui/standby.js', import.meta.url), { cache: 'force-cache' })
+        fetch(new URL('src/ui/standby.js', APP), { cache: 'force-cache' })
           .then(r => r.text())
           .catch(() => '')
       )
@@ -87,6 +88,9 @@ const consoleFonts = !document.fonts
         ])
       )
       .catch(() => {});
+// the scenes' code streams in behind the launch screen once the console's own type has been asked for: the scene
+// picked in the settings first (if any), then the rest a few at a time (scenes/registry.js)
+const scenesIn = consoleFonts.then(() => loadAll([LS.get('nerv-scene', '')], 4));
 if (document.fonts)
   consoleFonts
     .then(usedGlyphs)
@@ -104,6 +108,17 @@ if (document.fonts)
         document.fonts.load('700 20px "Barlow Condensed"'),
         document.fonts.load('600 20px "Barlow Condensed"'),
         document.fonts.load('20px "Share Tech Mono"'),
+      ])
+    )
+    .catch(() => {});
+// the kanji of the scenes that arrived after that first request (usedGlyphs reads the scripts loaded so far)
+if (document.fonts)
+  scenesIn
+    .then(usedGlyphs)
+    .then(jp =>
+      Promise.all([
+        document.fonts.load('900 40px "Noto Serif JP"', jp),
+        document.fonts.load('700 40px "Noto Serif JP"', jp),
       ])
     )
     .catch(() => {});

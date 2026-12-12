@@ -2,6 +2,7 @@ import { state } from '../core/state.js';
 import { clamp } from '../core/util.js';
 import { LS } from '../core/storage.js';
 import { go, startDash, startEvent } from '../app.js';
+import { loadScene, loaded } from '../scenes/registry.js';
 import { $ } from './dom.js';
 import { booted, wake } from './controls.js';
 import { buildPreviews } from './previews.js';
@@ -148,8 +149,22 @@ function scUI() {
   scPrev.disabled = scnI === 0;
   scNext.disabled = scnI === SCN.length - 1;
 }
+// a scene asked for by name: its code is loaded first if it hasn't arrived yet, then the cut; if another scene is
+// asked for meanwhile, only the latest is shown
+let want = null;
 export function goScene(id) {
-  go(id === 'random' ? () => startEvent() : id === 'dash' ? startDash : () => startEvent(id));
+  want = id;
+  if (id === 'random') return go(() => startEvent());
+  if (id === 'dash') return go(startDash);
+  if (loaded(id)) return go(() => startEvent(id));
+  loadScene(id).then(
+    () => {
+      if (want !== id) return;
+      if (state.trans) state.scPend = id;
+      else go(() => startEvent(id));
+    },
+    () => {}
+  );
 }
 function pickScene(i) {
   scnI = clamp(i, 0, SCN.length - 1);

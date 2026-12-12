@@ -1,6 +1,6 @@
 import { state } from './core/state.js';
 import { DPR, G, H, RM, W, X, cv, gc } from './core/canvas.js';
-import { R, chance, clamp, pick, rr, wpick } from './core/util.js';
+import { R, chance, clamp, pick, rngState, rr, wpick } from './core/util.js';
 import { LS } from './core/storage.js';
 import { A, CEL, E, ERAS, setEra } from './core/era.js';
 import { CJK, FB, FM, T } from './core/type.js';
@@ -10,7 +10,7 @@ import { sfx } from './audio/sfx.js';
 import { cueScene } from './audio/cues.js';
 import { makeDash } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
-import { EVS } from './scenes/registry.js';
+import { EVS, loadScene } from './scenes/registry.js';
 import { GL, glDraw } from './render/crt.js';
 import { camSet } from './render/camera.js';
 import { SCN, goScene, scnI } from './ui/scene-picker.js';
@@ -58,21 +58,29 @@ export function startDash() {
   if (state.scene.alert === 'alert') sfx('alarm3');
 }
 // events can ask for a camera ('ev' angled close-up, 'mon' monitor with bezel, 'tilt' dutch angle); otherwise about a third are shot off-angle
+// A random pick is made among the scenes whose code has loaded (the rest are still arriving in the background,
+// scenes/registry.js); explicit picks are loaded first by goScene (ui/scene-picker.js).
 export function startEvent(id) {
-  const e = id
-    ? EVS[id]
-    : wpick(
-        Object.values(EVS).filter(q => q.id !== state.lastEv),
-        q => q.era[E.id]
-      );
+  const pool = Object.values(EVS).filter(q => q.make && q.id !== state.lastEv),
+    e = id ? EVS[id] : pool.length ? wpick(pool, q => q.era[E.id]) : null;
+  if (!e || !e.make) {
+    // not loaded yet (or nothing is): the monitor wall instead, and the scene's code on its way
+    if (e) loadScene(e.id).catch(() => {});
+    startDash();
+    return;
+  }
   state.lastEv = e.id;
-  const o = e.make();
-  state.scene = { type: 'ev', id: e.id, dur: o.dur, draw: o.draw, t0: state.now, snd: o.snd };
+  // the random state the scene is made from: the camera's look at the scene (render/focus.js) makes its copy from
+  // it, so the copy has the same layout
+  const seed = rngState(),
+    o = e.make();
+  state.scene = { type: 'ev', id: e.id, dur: o.dur, draw: o.draw, t0: state.now, snd: o.snd, seed };
   applyDur(state.scene);
   cueScene(e.id, o.snd);
   camSet(
     o.cam !== undefined ? o.cam : !FLAT.has(e.id) && chance(0.3) ? pick(['ev', 'ev', 'low', 'mon']) : null,
-    state.scene.dur
+    state.scene.dur,
+    { id: e.id, seed }
   );
   setMood(e.mood);
 }
@@ -82,8 +90,11 @@ export function advance() {
     goScene(id);
     return;
   }
-  if (state.scene.type === 'dash' && chance(0.85)) go(() => startEvent());
-  else go(startDash);
+  // random play: another full-screen scene, with the monitor wall now and then (about one change in eight, never
+  // twice running). It used to come back after every scene, which made every other screen the wall (owner,
+  // 2026-12-11: "every other scene is the monitors scene").
+  if (state.scene.type !== 'dash' && chance(0.12)) go(startDash);
+  else go(() => startEvent());
 }
 function glitch(k) {
   const cw = cv.width,

@@ -18,14 +18,15 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 - `npm start` serves the folder at http://localhost:8080 with a zero-dependency Node server (`server.js`). Opening the URL is required:
   - the code is ES modules, which browsers won't load from file://
   - the music is fetched from `music/`
-- No compile step and no runtime dependencies: the browser loads the ES modules in `src/` as they are.
-- `npm run site:media` builds `_site/` (`tools/build-site.mjs --media`): the app plus `music/` and `sfx/`, the exact folder GitHub Pages serves. `npm run site` builds the app alone (the claude.ai file set); `npm run serve-site` serves `_site/` at http://localhost:8081.
+- No compile step and no runtime dependencies in development: the browser loads the ES modules in `src/` as they are.
+- Scenes load on demand: `src/scenes/index.js` is a generated list (id, era weights, mood, loader). After adding, renaming or removing a scene, or changing its era weights or mood, run `npm run scenes` (`tools/scene-list.mjs`); `npm test` and the Pages workflow fail if the list is stale.
+- `npm run site:media` builds `_site/` (`tools/build-site.mjs --media`): the app bundled and minified with esbuild (each scene its own chunk, source maps alongside; run `npm ci` first), plus `music/` and `sfx/`, the exact folder GitHub Pages serves. `npm run site` builds the app alone (the claude.ai file set); `npm run serve-site` serves `_site/` at http://localhost:8081.
 
 ## Hard rules
 
 - Draw everything in code. The reference stills and videos live outside the repo, in the `screenshots\` and `videos\` folders of the owner's reference folder; they are reference material only.
 - Public copies are published from the file lists in `tools/publish-set.mjs`. The app is `index.html`, `styles.css`, `assets/nerv-logo.png`, the tab icons (`assets/favicon.svg`, drawn in code, and the PNGs `tools/favicon.mjs` renders from it) and everything in `src/`. Never `shots/`, `docs/` or `tools/`.
-  - **GitHub Pages:** `.github/workflows/pages.yml` runs `tools/build-site.mjs --media` on every push to `main` and deploys `_site/`: the app plus `music/` (the two MP3s) and `sfx/` (owner's decision, 2026-12-10). The build fails if the MP3s or `sfx/index.json` are missing from it. Cache busting: the build puts the app's own files under `v/<content hash>/` and points `index.html` there, and an inline script in `index.html` reloads a page the browser kept from before a deploy (`version.txt`); see `tools/build-site.mjs`.
+  - **GitHub Pages:** `.github/workflows/pages.yml` runs `npm ci` and `tools/build-site.mjs --media` on every push to `main` and deploys `_site/` (the app bundled and minified, 2026-12-11): the app plus `music/` (the two MP3s) and `sfx/` (owner's decision, 2026-12-10). The build fails if the MP3s or `sfx/index.json` are missing from it. Cache busting: the build puts the app's own files under `v/<content hash>/` and points `index.html` there, and an inline script in `index.html` reloads a page the browser kept from before a deploy (`version.txt`); see `tools/build-site.mjs`.
   - **claude.ai artifact:** Private, slug `2def16ae-c78c-4da7-b7b8-cf80c613046d` (https://claude.ai/artifact/6fz1RpPRRC2PY8gVw4MHor), published with `publish_files`.
   - Before republishing the artifact, run `node tools/host-test.mjs` (`--list` prints the file set).
 

@@ -13,9 +13,13 @@
     "stress": "node tools/stress.mjs",
     "audio-test": "node tools/audio-test.mjs",
     "host-test": "node tools/host-test.mjs",
-    "test": "node tools/stress.mjs && node tools/audio-test.mjs"
+    "test": "node tools/scene-list.mjs --check && node tools/stress.mjs && node tools/audio-test.mjs",
+    "scenes": "node tools/scene-list.mjs"
   },
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

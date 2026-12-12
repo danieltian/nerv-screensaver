@@ -29,7 +29,7 @@ import { machineryStart } from './audio/machinery.js';
 import { WID } from './dash/widget.js';
 import { makeDash, makePanel } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
-import { EVS } from './scenes/registry.js';
+import { EVS, loadAll } from './scenes/registry.js';
 import { GL } from './render/crt.js';
 import { camSet } from './render/camera.js';
 import { applyDur, startEvent } from './app.js';
@@ -328,6 +328,8 @@ async function audioTest() {
 }
 
 export async function setup(q) {
+  // the tools work with every scene: all their code first (it loads on demand in the show, scenes/registry.js)
+  await loadAll([q.get('scene')], 8);
   for (const m of q.getAll('import')) {
     const u = new URL(m, import.meta.url);
     if (u.origin === location.origin) await import(u.href); // only this site's own modules
@@ -355,7 +357,12 @@ export async function setup(q) {
     applyDur(state.scene);
   }
   if (q.has('wid')) forceWidgets(q.get('wid').split(','));
-  if (q.has('cam')) camSet(q.get('cam') === 'none' ? null : q.get('cam'), state.scene.dur, { yaw: +q.get('yaw') || 0 });
+  if (q.has('cam'))
+    camSet(q.get('cam') === 'none' ? null : q.get('cam'), state.scene.dur, {
+      yaw: +q.get('yaw') || 0,
+      id: id !== 'dash' ? id : null,
+      seed: state.scene.seed,
+    });
   const t = +q.get('t') || 0;
   if (t > 0) fastForward(t);
   if (q.get('freeze') === '1') state.paused = true;
