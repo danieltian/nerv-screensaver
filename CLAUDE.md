@@ -57,6 +57,7 @@ A full-screen generative screensaver that recreates the command-centre monitors 
   - A click anywhere changes the scene.
   - The scene selector defaults to RANDOM; picking a scene locks the show to it. RANDOM picks uniformly from all 100 entries of the list (the monitor wall included), never the one on screen; no weights (2026-12-11).
   - No era control: the palette (TV / EoE / Rebuild) changes by itself, quietly, on about one scene change in five; no toast (2026-12-11).
+  - A 音楽 / MUSIC row picks the track: AUTO (the mood crossfader) or one of the two songs held (2026-12-11, `musPick` in `src/audio/music.js`).
   - ← and → step to the previous and next scene in the selector's list, wrapping round (2026-12-11), and a toast at the bottom centre names the scene. With a scene picked, the pick moves with them; on RANDOM the show goes on at random afterwards. SPACE and N still skip to a random scene.
   - Swipes do the same (2026-12-11, `src/ui/gestures.js`): a horizontal swipe on a touch screen, or a two-finger horizontal swipe on a Mac trackpad, steps to the next (swipe left) or previous (swipe right) scene with the same toast. A tap or click still does what it did.
 

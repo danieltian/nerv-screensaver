@@ -3,7 +3,7 @@ import { resize } from '../core/canvas.js';
 import { LS } from '../core/storage.js';
 import { toast } from './toast.js';
 import { AU } from '../audio/engine.js';
-import { musApply, musFromFiles, musLoad, musUI, trkKey } from '../audio/music.js';
+import { MZ, musApply, musFromFiles, musLoad, musPick, musUI, trkKey } from '../audio/music.js';
 import { auInit } from '../audio/init.js';
 import { sfx } from '../audio/sfx.js';
 import { makeDash } from '../dash/layout.js';
@@ -172,6 +172,17 @@ function engage(withSound) {
   }
   wake(4500);
 }
+// the music track (owner, 2026-12-11): AUTO lets the crossfader follow the screens; either song holds that track
+const TRK = { auto: $('trkAuto'), db: $('trkDb'), st: $('trkSt') };
+export function trkUI() {
+  for (const [k, b] of Object.entries(TRK)) b.setAttribute('aria-pressed', String(MZ.pick === k));
+}
+for (const [k, b] of Object.entries(TRK))
+  b.addEventListener('click', () => {
+    musPick(k);
+    trkUI();
+    wake();
+  });
 const EV_KEYS = [null, 'alert', 'magi', 'title', 'seele', 'battery', 'activate', 'angel', 'yashima', 'tree'];
 $('bNext').addEventListener('click', () => {
   if (!state.trans) advance();

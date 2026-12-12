@@ -21,6 +21,7 @@ cues (sfx/*.wav, dry) → cue → sbus
 *Decisive Battle* and *Spending Time In Preparation* play at once, locked to the sample (see *Measured alignment*), and each scene's mood moves a crossfader between them. The owner found the original snap (0.1 s into Decisive Battle, below) jarring and had the music cut to Spending Time alone for a day, then asked for the crossfade back "in a way that's not so jarring".
 
 - **Which track:** the scene's mood, never random (the table below). `setMood(m)` at each scene; some scenes call `cue('db'|'st', level)` mid-scene.
+- **Or one track, picked in the settings** (2026-12-11, the 音楽 / MUSIC row: AUTO, DECISIVE BATTLE, SPENDING TIME): `MZ.pick` is `'auto'` (as above) or the track to hold, saved as `nerv-track`. A held track stays whatever the screen wants; the scene's level still applies. A pick is heard at once: `musPick` starts a 3 s equal-power crossfade right away instead of waiting out the hold and dwell, and the music opens on a saved pick.
 - **When it moves** (`SWITCH` in `music.js`, checked four times a second):
   - **Hold, 3 s:** the scene must want the other track for 3 s first, so a short scene, or a quick alert between monitors, doesn't move it.
   - **Crossfade, 6 s:** equal-power (`setValueCurveAtTime` with a sine for the incoming track and a cosine for the outgoing one), so the loudness holds steady through the middle: halfway, the gains are about 0.76 and 0.68.

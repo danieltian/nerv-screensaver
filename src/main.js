@@ -13,7 +13,7 @@ import { makeDash } from './dash/layout.js';
 import { glInit } from './render/crt.js';
 import { DASH_MOOD, applyDur, frame } from './app.js';
 import { $, bMus, vol } from './ui/dom.js';
-import { cycUI, volFill } from './ui/controls.js';
+import { cycUI, trkUI, volFill } from './ui/controls.js';
 import './ui/fps.js';
 import './ui/gestures.js';
 
@@ -158,6 +158,7 @@ applyDur(state.scene);
 state.dashN = 1;
 setMood(DASH_MOOD[state.scene.alert]);
 musUI();
+trkUI();
 IDB.open()
   .then(ok => (ok ? IDB.all() : {}))
   .then(all => {
