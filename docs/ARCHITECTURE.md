@@ -15,8 +15,8 @@ index.html            markup: the loading screen, canvases, launch controls, set
                       the web fonts (without blocking) and src/main.js
 styles.css            settings panel, start dialog, fallback CSS scanlines
 server.js             zero-dependency static server (npm start)
-assets/               nerv-logo.png (trimmed, transparent; nerv-logo-original.png is the source); favicon.svg,
-                      the tab icon, and its PNG copies (node tools/favicon.mjs renders them)
+assets/               nerv-logo.png (trimmed, transparent; nerv-logo-original.png is the source); the tab
+                      icons, the logo at 32 and 192 px and on black for a phone (node tools/favicon.mjs renders them)
 music/                the two MP3s
 src/
   main.js             boot: font loading (the launch console's faces first), the loading screen, first scene,

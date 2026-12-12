@@ -16,8 +16,8 @@ export function publishSet() {
     'index.html',
     'styles.css',
     'assets/nerv-logo.png',
-    'assets/favicon.svg',
     'assets/favicon-32.png',
+    'assets/favicon-192.png',
     'assets/apple-touch-icon.png',
     ...walk('src'),
   ];
