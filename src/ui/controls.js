@@ -153,6 +153,7 @@ function toggleMusic() {
 function engage(withSound) {
   if (booted) return;
   booted = true;
+  gear.disabled = false; // the options tab, dimmed and inert on the launch screen (index.html, styles.css)
   if (state.standby) state.standby = 'leaving';
   bootEl.classList.add('gone');
   setTimeout(() => {

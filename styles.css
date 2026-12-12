@@ -160,13 +160,13 @@ body.nocrt .crt {
     sans-serif;
   letter-spacing: 0.18em;
 }
-#gear:hover .et,
+#gear:enabled:hover .et,
 #gear:focus-visible .et,
 #gear[aria-expanded='true'] .et {
   background: var(--c);
   color: #000;
 }
-#gear:hover .jp,
+#gear:enabled:hover .jp,
 #gear:focus-visible .jp,
 #gear[aria-expanded='true'] .jp {
   text-shadow: none;
@@ -174,6 +174,17 @@ body.nocrt .crt {
 #gear:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
+}
+/* on the launch screen the tab is there but disabled (owner, 2026-12-11): dimmed, with no glow, until LAUNCH
+   (controls.js engage) */
+#gear:disabled {
+  cursor: default;
+}
+#gear:disabled .et {
+  opacity: 0.35;
+}
+#gear:disabled .jp {
+  text-shadow: none;
 }
 /* the frame-rate counter under the options tab, the same width, on the same edge; red below 30 fps. Clicked, it
    opens the frame graph beside it (fps.js) */

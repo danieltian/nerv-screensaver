@@ -7,9 +7,9 @@ import { TAU, flip, hash, quant } from '../core/util.js';
    like everything else:
    - a full-height hazard column at the left edge: 癲癇警告 set vertically, EPILEPSY WARNING reading upwards, and the
      line CONTAINS FLASHING LIGHTS AND STROBE EFFECTS;
-   - on the hex lattice beside it, a console: a 主電源 // MAIN START tag over a scale, the giant flat LAUNCH plate in
-     corner brackets (its chevrons light in turn), START WITHOUT SOUND, the ENTER / ESC keys, the MAGI lamps and the
-     fan-tribute note;
+   - beside it, a console in a black, outlined panel over the hex lattice (so it stands out, owner, 2026-12-11): a
+     主電源 // MAIN START tag over a scale, the giant flat LAUNCH plate in corner brackets (its chevrons light in turn),
+     START WITHOUT SOUND, the ENTER / ESC keys, the MAGI lamps and the fan-tribute note;
    - the radar ring as a gauge behind it, its sweep stepping on twos; a scan line stepping down the tube; a few
      lattice cells lit, re-picked twice a second; corner brackets and labels (unit, clock, STANDBY lamp, AWAITING
      OPERATOR). Nothing flashes.
@@ -21,7 +21,7 @@ const RED = '#ff2436',
   ARC = (s, w = 900) => `${w} ${s}px "Archivo","Arial Black",sans-serif`,
   NAR = (s, w = 700) => `${w} ${s}px "Archivo Narrow","Arial Narrow",sans-serif`,
   NOTE =
-    'Unofficial fan tribute. Plays “Decisive Battle” and “Spending Time In Preparation”. The 設定 OPTIONS tab on the right edge opens the settings; a click anywhere changes the screen.';
+    'Unofficial fan tribute. Plays “Decisive Battle” and “Spending Time In Preparation”. Once it is running, the 設定 OPTIONS tab on the right edge opens the settings and a click anywhere changes the screen.';
 
 function tx(g, s, x, y, f, c, al = 'left', bl = 'middle', ls = 0) {
   g.font = f;
@@ -70,7 +70,26 @@ function hexPath(g, x, y, r) {
 const TOUCH = !!(window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches);
 // the layout, in CSS px, for this size (recomputed with the still layer, when the size, era or fonts change)
 let lay = null;
+// the console's panel kept clear of the options tab (on a short screen it reaches down beside it) and inside the
+// corner labels (on a short screen it moves up): laid out again, narrower or higher, until it fits
 function layout(g) {
+  let o = { cap: Infinity, lift: 0 },
+    L;
+  for (let n = 0; n < 3; n++) {
+    L = layoutAt(g, o);
+    const p = L.pan,
+      gr = document.getElementById('gear')?.getBoundingClientRect(),
+      cap =
+        gr && gr.width && p.x + p.w > gr.left - 8 && p.y + p.h > gr.top - 8 && p.y < gr.bottom + 8
+          ? Math.min(o.cap, gr.left - 8 - L.pad)
+          : o.cap,
+      lift = o.lift + Math.max(0, Math.min(p.y + p.h - L.labBot, p.y - L.labTop));
+    if (cap === o.cap && lift === o.lift) break;
+    o = { cap, lift };
+  }
+  return L;
+}
+function layoutAt(g, { cap, lift }) {
   // portrait (a phone held upright): the hazard column becomes a band across the top
   const m = Math.min(W, H),
     port = W < H,
@@ -84,19 +103,33 @@ function layout(g) {
     T = port ? bh + 4 : 0, // and its top
     r = Math.max(14, m * 0.055),
     x0 = l0 + Math.max(16, m * 0.075),
-    x9 = W - Math.max(48, m * 0.09),
+    x9 = Math.min(W - Math.max(48, m * 0.09), cap),
     pw = Math.max(120, x9 - x0),
     // the plate's content at scale 1, so it can shrink to fit a narrow screen
     need = 22 + mw(g, '起動', MIN(64)) + 18 + mw(g, 'LAUNCH', ARC(44), 1.3) + 30 + 3 * 22 + 8 + 18,
     k = Math.min((m * 0.26) / 116, pw / need),
     ph = 116 * k,
-    ty = T + (H - T) * (port ? 0.32 : 0.3),
+    ty = T + (H - T) * (port ? 0.32 : 0.3) - lift,
     py = ty + m * 0.016,
     wide = pw >= 640,
     qf = NAR(Math.max(12, Math.min(15, m * 0.019))),
     qw = Math.max(m * 0.27, mw(g, 'START WITHOUT SOUND', qf, 1.2) + 32),
     qh = Math.max(40, m * 0.056),
-    qy = py + ph + m * 0.04;
+    qy = py + ph + m * 0.04,
+    // the MAIN START tag's height, and the note under the controls
+    th = Math.max(16, m * 0.034),
+    nz = Math.max(11, Math.min(15, m * 0.019)),
+    nf = NAR(nz, 500),
+    lh = Math.max(14, m * 0.025),
+    ny = qy + qh + (wide || TOUCH ? m * 0.03 : m * 0.03 + 40),
+    notes = wrap(g, NOTE, nf, wide ? pw * 0.62 : pw),
+    // the console's panel round all of it, in front of the lattice and the gauge
+    pad = Math.max(20, m * 0.032),
+    pan = { x: x0 - pad, y: ty - th - pad, w: pw + pad * 2 },
+    // the corner labels' margin and size, and the room they leave between them
+    cp = m * 0.035,
+    fs = Math.max(10, m * 0.022);
+  pan.h = ny + (notes.length - 1) * lh + nz * 1.25 + pad - pan.y;
   return {
     m,
     port,
@@ -120,6 +153,17 @@ function layout(g) {
     qw,
     qh,
     qy,
+    th,
+    nf,
+    lh,
+    ny,
+    notes,
+    pad,
+    pan,
+    cp,
+    fs,
+    labTop: T + cp + fs * 3.7 + 6,
+    labBot: H - cp - fs * 2.1 - 6,
     gx: W - m * 0.3,
     gy: T + (H - T) * 0.36,
     gR: m * 0.25,
@@ -181,6 +225,7 @@ function stillLayer() {
     g.lineTo(gx + Math.cos(q) * (gR - l), gy + Math.sin(q) * (gR - l));
   }
   g.stroke();
+  consolePanel(g, lay);
   if (port) hazardBand(g, lay);
   else hazardColumn(g, lay);
   stillText(g, lay);
@@ -267,12 +312,11 @@ function hazardColumn(g, { m, cw }) {
 }
 // the MAIN START tag and its scale, and the note
 function stillText(g, lay) {
-  const { m, x0, pw, ty, wide } = lay,
+  const { m, x0, pw, ty, th } = lay,
     a = (al = 1) => A('a', al);
   const tf = ARC(Math.max(10, m * 0.018), 800),
     tag = '主電源 // MAIN START',
-    tw = mw(g, tag, tf, 1.5) + 20,
-    th = Math.max(16, m * 0.034);
+    tw = mw(g, tag, tf, 1.5) + 20;
   g.fillStyle = a();
   g.fillRect(x0, ty - th, tw, th);
   tx(g, tag, x0 + 10, ty - th / 2 + 1, tf, '#000', 'left', 'middle', 1.5);
@@ -303,10 +347,34 @@ function stillText(g, lay) {
         1
       );
   // the note
-  const nf = NAR(Math.max(11, Math.min(15, m * 0.019)), 500),
-    lh = Math.max(14, m * 0.025),
-    ny = lay.qy + lay.qh + (wide || TOUCH ? m * 0.03 : m * 0.03 + 40);
-  wrap(g, NOTE, nf, wide ? pw * 0.62 : pw).forEach((l, i) => tx(g, l, x0, ny + i * lh, nf, a(0.9), 'left', 'top'));
+  const { nf, lh, ny } = lay;
+  lay.notes.forEach((l, i) => tx(g, l, x0, ny + i * lh, nf, a(0.9), 'left', 'top'));
+}
+// the console's panel (owner, 2026-12-11: "put the Launch button back in a panel-like box so that it stands out from
+// the background"): flat black over the lattice and the gauge, in an accent frame with a faint inner rule, set off
+// by a flat offset block like a cel's drop shadow
+function consolePanel(g, { m, pan: p }) {
+  const a = (al = 1) => A('a', al),
+    d = Math.round(Math.max(6, m * 0.012));
+  g.fillStyle = a(0.2);
+  g.fillRect(p.x + d, p.y + d, p.w, p.h);
+  g.fillStyle = '#000';
+  g.fillRect(p.x, p.y, p.w, p.h);
+  g.strokeStyle = a();
+  g.lineWidth = 2.5;
+  g.strokeRect(p.x + 1.25, p.y + 1.25, p.w - 2.5, p.h - 2.5);
+  g.strokeStyle = a(0.3);
+  g.lineWidth = 1;
+  g.strokeRect(p.x + 6.5, p.y + 6.5, p.w - 13, p.h - 13);
+}
+// everything but the console's panel, for what is drawn live behind it (the gauge's sweep, the scan line)
+function behindPanel() {
+  const p = lay.pan;
+  X.save();
+  X.beginPath();
+  X.rect(0, 0, W, H);
+  X.rect(p.x, p.y, p.w, p.h);
+  X.clip('evenodd');
 }
 
 // the plate's caption: as large as 14 units allows, shrunk so it ends before the chevrons (at some widths it ran
@@ -410,20 +478,22 @@ export function drawStandby(t) {
   }
   hazardStripes(t, lay);
   X.drawImage(layer, 0, 0, W, H);
-  // the gauge's sweep, on twos
+  // behind the console's panel: the gauge's sweep, on twos
+  behindPanel();
   const sw = quant(t, 12) * 0.9;
   X.strokeStyle = a(0.95);
   X.lineWidth = 4;
   X.beginPath();
   X.arc(gx, gy, gR * 0.95, sw, sw + 0.35);
   X.stroke();
-  // the scan line, stepping down once every 6 s
+  // and the scan line, stepping down once every 6 s
   const sy = T + ((quant(t, 12) / 6) % 1) * (H - T),
     sh = Math.min(H * 0.05, sy - T);
   X.fillStyle = a(0.1);
   X.fillRect(l0, sy - sh, W, sh);
   X.fillStyle = a(0.7);
   X.fillRect(l0, sy, W, Math.max(1.5, H * 0.004));
+  X.restore();
   // the LAUNCH plate: flat accent, inverted on hover; the chevrons light in turn, four steps a second
   const fg = hov ? a() : '#000';
   X.fillStyle = hov ? '#000' : a(0.86);
@@ -506,7 +576,7 @@ export function drawStandby(t) {
     }
   }
   // corner brackets and labels, the left ones beside the column, the top ones under the band
-  const p = m * 0.035,
+  const { cp: p, fs, pan } = lay,
     bl = m * 0.06;
   X.strokeStyle = a();
   X.lineWidth = 3;
@@ -522,8 +592,7 @@ export function drawStandby(t) {
     X.lineTo(x1, y1 + dy * bl);
     X.stroke();
   }
-  const fs = Math.max(10, m * 0.022),
-    ix = p + fs * 0.8,
+  const ix = p + fs * 0.8,
     iy = p + fs * 0.6,
     it = T + iy;
   tx(X, '特務機関ネルフ', l0 + ix, it + fs, MIN(fs * 1.4), a());
@@ -532,6 +601,8 @@ export function drawStandby(t) {
     hms = [d.getHours(), d.getMinutes(), d.getSeconds()].map(v => String(v).padStart(2, '0')).join(':');
   tx(X, hms, W - ix, it + fs, NAR(fs * 1.5, 600), a(), 'right');
   tx(X, 'LOCAL TIME // 現地時刻', W - ix, it + fs * 2.6, ARC(fs * 0.75, 800), a(), 'right');
+  // the bottom ones only where the console's panel leaves room for them (a very short screen)
+  if (pan.y + pan.h > lay.labBot) return;
   const by = H - iy - fs * 0.8;
   X.fillStyle = A('g', flip(t, 1) ? 1 : 0.25);
   X.fillRect(l0 + ix, by - fs * 0.45, fs * 0.9, fs * 0.9);
