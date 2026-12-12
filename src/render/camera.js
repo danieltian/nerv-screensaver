@@ -95,16 +95,32 @@ export function camSet(kind, dur, opt = {}) {
       fy: rr(0.35, 0.65),
     });
   if (opt.yaw > 0) p.yaw = opt.yaw * sg;
-  // on a portrait screen (a phone held upright) the panel is narrow, so a close-up crops far more of it: the zoom
-  // beyond 1× is cut to a third and the framing kept near the centre, so the screen's edges stay in shot
+  // on a portrait screen (a phone held upright) an off-axis shot is a close-up of part of the screen (owner,
+  // 2026-12-11): the series angles a camera onto a gauge or a progress bar to make it dramatic. Fitting the whole
+  // tall screen in frame only showed it slanted, edges and all, "tilted for no apparent reason". So the shot zooms
+  // in until the screen's edges leave the frame, even when it is turned away (the zoom covers 1/cos(yaw)), keeps
+  // its full roll, and looks at a point anywhere the crop stays on the screen. A tall screen recedes better up and
+  // down than sideways, so these close-ups pitch more and yaw a little less. The monitor shot ('mon') keeps one
+  // edge of the monitor in view so it still reads as a monitor.
   if (W < H) {
-    // a roll swings a tall screen's corners far out sideways, so it is cut to 40 % too, and a rolled shot
-    // stands back a little so the corners stay in frame
-    p.roll *= 0.4;
-    p.zoom = Math.min(1 + (p.zoom - 1) * 0.35, 1 - Math.abs(p.roll) * 0.5);
-    p.fx = 0.5 + (p.fx - 0.5) * 0.4;
-    p.fy = 0.5 + (p.fy - 0.5) * 0.6;
-    p.oy = (p.oy || 0) * 0.6;
+    p.yaw *= 0.8;
+    if (kind === 'ev' || kind === 'dash') p.pitch = rr(0.12, 0.42) * pick([-1, 1]);
+    const ar = W / H,
+      cyw = Math.cos(p.yaw),
+      cpt = Math.cos(p.pitch),
+      z = (p.zoom = Math.max(kind === 'mon' ? rr(1.3, 1.55) : rr(1.5, 2.1), 1.15 / cyw)),
+      r = Math.abs(p.roll),
+      hw = (0.5 * ar) / z,
+      hh = 0.5 / z,
+      // half the crop's extent in screen fractions, rotated by the roll and widened by the yaw and pitch (more
+      // margin for the low shot, whose closer camera spreads the perspective further)
+      mg = kind === 'low' ? 1.35 : 1.1,
+      ex = ((hw * Math.cos(r) + hh * Math.sin(r)) / (ar * cyw)) * mg,
+      ey = ((hw * Math.sin(r) + hh * Math.cos(r)) / cpt) * mg;
+    p.fx = kind === 'mon' ? 0.5 + sg * Math.max(0, 0.5 - ex * 0.85) : ex < 0.5 ? rr(ex, 1 - ex) : 0.5;
+    p.fy = ey < 0.5 ? rr(ey, 1 - ey) : 0.5;
+    p.ox = 0;
+    p.oy = 0;
   }
   // the camera holds still for the whole shot: angle and framing are set once, never panned or pushed
   Object.assign(K, { on: 1, a: p, b: p, t0: state.now, dur: Math.max(2, dur || 12), kind });

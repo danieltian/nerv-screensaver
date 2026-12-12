@@ -56,6 +56,7 @@ Yaw and pitch are in radians (0.9 ≈ 52°).
 | `dash` push-in on part of the monitor wall | ±0.15–0.5 | | 1.2–1.45 |
 
 - **How oblique:** the owner asked for steeper angles (2026-12-10). The upper limits went from 0.42 / 0.5 / 0.62 (`ev` / `mon` / `low`) to 0.9 / 1.0 / 0.95, about 52–57°. Near the top of the range, the far side of the panel is about half the height of the near side. The near side spills past the top and bottom of the frame, and the far side ends at the bezel with black beyond it. About 82–90 % of the panel stays in shot.
+- **Portrait screens:** an off-axis shot is a close-up of part of the screen rather than the whole tall screen slanted: zoom 1.5–2.1× (and ≥ 1.15 / cos yaw), the full roll, more pitch and a little less yaw, aimed at a random point where the rotated, foreshortened crop stays on the screen (`DECISIONS.md`, Portrait close-ups).
 - **Wide windows:** for windows wider than 16:9, `camH` moves the camera back (`D` × aspect ÷ 16:9). Without this, the near edge of an ultrawide panel would reach the camera at the steepest angles. The nearest corner stays at least 40 % of the camera distance away at every aspect ratio.
 - **Testing:** `?cam=ev&yaw=0.9` (or `tools/shoot.mjs --cam ev --yaw 0.9`) pins how oblique a shot is; the side stays random.
 - With `low`, the bottom stays level and everything above it converges toward the far side. This matches the internal-battery timer shot.
