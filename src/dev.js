@@ -6,7 +6,8 @@
 //   ?freeze=1            hold that frame (pauses the clock)
 //   ?hud=0               hide the start dialog, emblem button, settings and toasts
 //   ?cam=ev|mon|tilt|low|dash|none   force (or suppress) the off-angle camera
-//   ?free=20,-10,50      the free cam, on: crane 20° (above), tilt 10° to the left, FOV 50° (ui/freecam.js)
+//   ?free=x,y,z,yaw,pitch,roll,fov   the free cam, on: its place in screen heights from the screen's middle (+ right,
+//                        + up, out from the screen), its heading and roll in degrees and its lens (ui/freecam.js)
 //   ?seed=123            repeatable randomness
 //   ?v=error             pin a scene variant (scenes with variants read it themselves)
 //   ?wid=hex,osc,route   monitor wall whose panels use these widgets, in order (repeats if needed)
@@ -19,7 +20,7 @@
 //
 // tools/shoot.mjs, tools/stress.mjs and tools/audio-test.mjs drive these from headless Edge or Chrome.
 import { state } from './core/state.js';
-import { W, H, X, resize } from './core/canvas.js';
+import { W, H, X, resize, setSharp } from './core/canvas.js';
 import { setSeed } from './core/util.js';
 import { ERAS, setEra } from './core/era.js';
 import { AU } from './audio/engine.js';
@@ -365,10 +366,11 @@ export async function setup(q) {
       seed: state.scene.seed,
     });
   if (q.has('free') && GL.on) {
-    const [c = 0, tl = 0, fov = 0] = q.get('free').split(',').map(Number),
+    const [x = 0, y = 0, z = 2.2, yaw = 0, pitch = 0, roll = 0, fov = 25.6] = q.get('free').split(',').map(Number),
       r = Math.PI / 180;
-    Object.assign(GL.free.a, { pitch: c * r, roll: -tl * r, D: fov > 0 ? 0.5 / Math.tan((fov / 2) * r) : 2.2 });
+    Object.assign(GL.free.a, { x, y, z, yaw: yaw * r, pitch: pitch * r, roll: roll * r, fov });
     GL.free.on = 1;
+    setSharp(true);
   }
   const t = +q.get('t') || 0;
   if (t > 0) fastForward(t);

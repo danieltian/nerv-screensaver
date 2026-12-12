@@ -11,7 +11,7 @@ import { GL } from '../render/crt.js';
 import { advance, go, startDash } from '../app.js';
 import { $, bCrt, bMus, bPause, bSnd, hud, vol } from './dom.js';
 import { SCN, goScene, scnI, stepScene } from './scene-picker.js';
-import { toggleFree } from './freecam.js';
+import { steerKey, toggleFree } from './freecam.js';
 
 export let idleT,
   gearHidden = false,
@@ -91,6 +91,11 @@ function toggleCrt() {
   document.body.classList.toggle('nocrt', off);
   bCrt.setAttribute('aria-pressed', String(!off));
   toast(off ? 'CRT FILTER // OFF' : 'CRT FILTER // ON');
+}
+function toggleGlow() {
+  state.glowOn = !state.glowOn;
+  $('bGlow').setAttribute('aria-pressed', String(state.glowOn));
+  toast(state.glowOn ? 'GLOW // ON' : 'GLOW // OFF');
 }
 function togglePause() {
   state.paused = !state.paused;
@@ -185,12 +190,12 @@ for (const [k, b] of Object.entries(TRK))
     trkUI();
     wake();
   });
-const EV_KEYS = [null, 'alert', 'magi', 'title', 'seele', 'battery', 'activate', 'angel', 'yashima', 'tree'];
 $('bNext').addEventListener('click', () => {
   if (!state.trans) advance();
 });
 $('bFs').addEventListener('click', toggleFs);
 bCrt.addEventListener('click', toggleCrt);
+$('bGlow').addEventListener('click', toggleGlow);
 bPause.addEventListener('click', togglePause);
 bSnd.addEventListener('click', toggleSound);
 bMus.addEventListener('click', toggleMusic);
@@ -273,6 +278,8 @@ addEventListener('keydown', e => {
     if (!hud.hidden) closeHud();
     return;
   }
+  // with the free cam on, W A S D R F Q E steer it (ui/freecam.js) before anything else sees them
+  if (steerKey(e)) return wake();
   if (k === ' ' || k === 'n') {
     if (tg !== 'BUTTON' || k !== ' ') {
       e.preventDefault();
@@ -289,14 +296,9 @@ addEventListener('keydown', e => {
   else if (k === 's') toggleSound();
   else if (k === 'm') toggleMusic();
   else if (k === 't') setCycle(CYCS[(CYCS.indexOf(state.cyc) + 1) % CYCS.length]);
-  else if (k === 'g') {
-    state.glowOn = !state.glowOn;
-    toast(state.glowOn ? 'GLOW // ON' : 'GLOW // OFF');
-  } else if (k === 'h') toggleGear();
-  else if (/^[0-9]$/.test(k) && !state.trans) {
-    const id = EV_KEYS[+k];
-    goScene(id || 'dash');
-  } else return;
+  else if (k === 'g') toggleGlow();
+  else if (k === 'h') toggleGear();
+  else return;
   wake();
 });
 let rzT;

@@ -18,8 +18,8 @@ import { EV } from './registry.js';
    behind it (gates closing again), the speed and G readouts climbing; it locks at the surface (SURFACE, final safety
    release) and the band ends on LIFT-OFF / 発進 with the exit's coordinates. Speed, G, rail length and depths agree:
    rail = ½·a·t².
-   The whole board (title, gate ribbon, readouts, network) is drawn as one tilted plane (see plane()), and the status
-   band runs slanted under it and off both edges of the screen; 発進 / LIFT-OFF also cuts in as a giant plate over the
+   The whole board (title, gate ribbon, readouts, network) is drawn as one flat sheet (see plane()), and the status
+   band runs under it; 発進 / LIFT-OFF also cuts in as a giant plate over the
    network, italic on top of the plane's slant. The board's fixed parts are drawn once, through the plane's map, into a
    full-screen layer keyed to size, era and fonts; the live parts are a few lines, small rectangles and cached text
    chips laid through the same map. */
@@ -40,40 +40,18 @@ const fB = (s, maxW, maxS, w = 800, sx = 1) =>
     );
 
 /* The board's plane (2026-12-11 redesign, layout I): the whole board is one flat sheet in board units, BW wide and
-   BH tall with the status band under it, laid onto the screen tilted like warnbig's slanted plate: rolled so it
-   rises to the right, sheared so its verticals lean, and (landscape) a little foreshortened. Landscape boards are
-   1600 wide, portrait ones 900 wide and as tall as the screen wants. Returns the board and its map, an affine
-   [a, b, c, d, e, f] in CSS px, fitted so the board and band fill the screen. */
+   BH tall with the status band under it, laid flat on the screen and scaled to fill it. It was laid on tilted like
+   warnbig's slanted plate (rolled, sheared and foreshortened); the owner asked for it straight (2026-12-12: "remove
+   the camera tilt"). Landscape boards are 1600 wide, portrait ones 900 wide, each as tall as the screen's shape wants.
+   Returns the board and its map, an affine [a, b, c, d, e, f] in CSS px. */
 function plane() {
   const port = W / H < 1.1,
     BW = port ? 900 : 1600,
-    BH = port ? clamp(BW * (H / W) * 0.86, 1150, 1750) : clamp(BW * (H / W) * 0.9, 760, 1000),
-    TH = BH + 18 + (port ? 100 : 90), // down to the band's foot
-    th = port ? 0.1 : 0.125, // roll, rad
-    sh = port ? -0.14 : -0.2, // lean
-    q = port ? 1 : 0.84, // foreshortening
-    co = Math.cos(th),
-    si = Math.sin(th),
-    // board → screen without scale or offset: shear (x += sh·y), squash (y ·= q), then roll (counter-clockwise)
-    a = co,
-    b = -si,
-    c = co * sh + si * q,
-    d = -si * sh + co * q,
-    pts = [
-      [0, 0],
-      [BW, 0],
-      [0, TH],
-      [BW, TH],
-    ].map(([x, y]) => [a * x + c * y, b * x + d * y]),
-    xs = pts.map(p => p[0]),
-    ys = pts.map(p => p[1]),
-    bw = Math.max(...xs) - Math.min(...xs),
-    bh = Math.max(...ys) - Math.min(...ys),
-    // the board's own corners may run a little off the screen; the content is inset from them
-    s = Math.min((W * (port ? 0.97 : 1.04)) / bw, (H * 0.99) / bh),
-    e = W / 2 - (s * (Math.max(...xs) + Math.min(...xs))) / 2,
-    f = H / 2 - (s * (Math.max(...ys) + Math.min(...ys))) / 2;
-  return { port, BW, BH, M: [a * s, b * s, c * s, d * s, e, f] };
+    bd = 18 + (port ? 100 : 90), // the band and its gap under the board
+    BH = port ? clamp(BW * (H / W) - bd, 1150, 1750) : clamp(BW * (H / W) - bd, 760, 1000),
+    TH = BH + bd,
+    s = Math.min((W * 0.98) / BW, (H * 0.98) / TH);
+  return { port, BW, BH, M: [s, 0, 0, s, (W - s * BW) / 2, (H - s * TH) / 2] };
 }
 
 // copies a full-canvas opaque layer 1:1 onto the device pixels: its top rv, for the print-in, the rest black
@@ -398,7 +376,7 @@ EV('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
   }
 
   // the plane itself, faint, out to the screen's edges round the board: a 100-unit grid with a cross at every fourth
-  // crossing, so the empty corners the tilt leaves read as more of the same sheet
+  // crossing, so the margins round the board read as more of the same sheet
   function planeGrid({ BW, BH }) {
     X.strokeStyle = A('a', 0.09);
     X.lineWidth = 1;

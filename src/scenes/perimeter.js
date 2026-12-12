@@ -50,7 +50,8 @@ const fitMemo = new Map(),
   fmz = z => FM(z);
 
 /* Perimeter sensors (外周警戒). Not in the reference videos: an original screen in the monitors' vocabulary, laid
-   out as one board sheared into a slanted plane (layout I, after warnbig's slanted plate). On the plane:
+   out as one flat board (layout I; sheared into a slant after warnbig's plate until the owner asked for it straight,
+   2026-12-12). On the board:
    - a status band along its top edge: the title block (外周警戒 / PERIMETER SENSORS), the state message, which
      swaps solid ↔ outline at 2.5 a second for 1.2 s at every change, and the clock;
    - the fence display: one stretch of the outer perimeter unrolled into a strip, the outer fence above, the inner
@@ -69,7 +70,7 @@ const fitMemo = new Map(),
    SENSOR FAULT, the other's beams reset, and the plate ends 誤報 / FALSE ALARM.
    Cost: the plane is drawn flat into one layer at its on-screen scale: frames and headings once a size, each zone
    column, table row, readout, list row and the band again only when what it shows changes; a frame is that layer
-   copied through the shear, with the beams, track, cones, rings, shutters and the plate (a cached picture) over it. */
+   copied onto the screen, with the beams, track, cones, rings, shutters and the plate (a cached picture) over it. */
 EV('perimeter', { tv: 1.2, eoe: 1.2, rb: 1.0 }, 'tension', () => {
   const once = mkOnce(),
     pin = new URLSearchParams(location.search).get('v'),
@@ -281,7 +282,7 @@ EV('perimeter', { tv: 1.2, eoe: 1.2, rb: 1.0 }, 'tension', () => {
   function geo(port) {
     const PW = port ? 800 : 1700,
       PH = port ? 1720 : 960,
-      g = { port, PW, PH, b: port ? -0.07 : -0.12, c: port ? 0.05 : 0.09, fs: port ? 25 : 19 };
+      g = { port, PW, PH, fs: port ? 25 : 19 };
     if (!port) {
       g.band = [0, 0, PW, 92];
       g.title = [0, 0, 500, 92];
@@ -315,11 +316,11 @@ EV('perimeter', { tv: 1.2, eoe: 1.2, rb: 1.0 }, 'tension', () => {
     g.u = Math.min(g.zw, mh * 0.5);
     return g;
   }
-  // where the plane sits on screen: centred, sheared, scaled to fit
+  // where the plane sits on screen: centred and scaled to fit, flat (it was sheared into a slant until the owner asked
+  // for it straight, 2026-12-12)
   function place(g) {
-    const s = Math.min(W / (g.PW + Math.abs(g.c) * g.PH), H / (g.PH + Math.abs(g.b) * g.PW)) * 0.93;
+    const s = Math.min(W / g.PW, H / g.PH) * 0.97;
     X.translate(W / 2, H / 2);
-    X.transform(1, g.b, g.c, 1, 0, 0);
     X.scale(s, s);
     X.translate(-g.PW / 2, -g.PH / 2);
     return s;

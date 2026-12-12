@@ -168,6 +168,42 @@ function fits(p) {
     return u > 0.004 && u < 0.996 && v > 0.004 && v < 0.996;
   });
 }
+// The free cam's frame-to-screen homography (ui/freecam.js): a camera anywhere in front of the screen. Units are screen
+// heights; the screen lies in the plane z = 0, centred on the origin, x to the right and y up, and the camera stands at
+// (x, y, z) with z > 0. yaw turns it right, pitch up and roll clockwise (the picture turns the other way), in radians;
+// fov is its lens across the frame's height, in degrees. Each pixel of the frame casts a ray, and the homography gives
+// where the ray meets the screen's plane, in the screen's own 0–1 coordinates; its w (the third value) is the ray's
+// speed toward the plane, so a pixel whose ray runs parallel to the plane or away from it gets w ≤ 0 and the CRT pass
+// draws it black. Unlike camH it holds however near the camera comes and wherever it looks.
+export function freeH(p) {
+  const ar = W / H,
+    F = 0.5 / Math.tan((p.fov * Math.PI) / 360),
+    cy = Math.cos(p.yaw),
+    sy = Math.sin(p.yaw),
+    cp = Math.cos(p.pitch),
+    sp = Math.sin(p.pitch),
+    cr = Math.cos(p.roll),
+    sr = Math.sin(p.roll),
+    f = [sy * cp, sp, -cy * cp], // forward
+    r0 = [cy, 0, sy], // right and up before the roll
+    u0 = [-sy * sp, cp, cy * sp],
+    r = r0.map((q, i) => q * cr - u0[i] * sr),
+    u = u0.map((q, i) => q * cr + r0[i] * sr),
+    // the ray through frame point (sx, sy) is N·(sx, sy, 1): columns ar·r, −u and F·f − ar/2·r + u/2
+    N = [0, 1, 2].map(i => [ar * r[i], -u[i], F * f[i] - (ar / 2) * r[i] + u[i] / 2]),
+    // a ray d meets the plane at (x − z·dx/dz, y − z·dy/dz); as screen coordinates times w = −dz:
+    A = [
+      [p.z / ar, 0, -p.x / ar - 0.5],
+      [0, -p.z, p.y - 0.5],
+      [0, 0, -1],
+    ],
+    h = [];
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 3; j++) h.push(A[i][0] * N[0][j] + A[i][1] * N[1][j] + A[i][2] * N[2][j]);
+  // scaled by a positive number only, so w keeps its sign
+  const m = Math.max(...h.map(Math.abs)) || 1;
+  return h.map(q => q / m);
+}
 // the frame-to-screen homography for camera values p (the current shot's by default); null if part of the screen
 // would be behind or too near the camera
 export function camH(p = GL.cam.a) {

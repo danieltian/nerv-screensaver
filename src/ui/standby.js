@@ -102,9 +102,12 @@ function layoutAt(g, { cap, lift }) {
     l0 = port ? 0 : cw + 4, // the content's left edge
     T = port ? bh + 4 : 0, // and its top
     r = Math.max(14, m * 0.055),
-    x0 = l0 + Math.max(16, m * 0.075),
+    x1 = l0 + Math.max(16, m * 0.075),
     x9 = Math.min(W - Math.max(48, m * 0.09), cap),
-    pw = Math.max(120, x9 - x0),
+    // the console is at most about one screen height wide, centred in the room beside the warning column: across the
+    // whole of a 16:9 screen it was "very wide" (owner, 2026-12-12)
+    pw = Math.max(120, Math.min(x9 - x1, Math.max(640, m))),
+    x0 = x1 + Math.max(0, (x9 - x1 - pw) / 2),
     // the plate's content at scale 1, so it can shrink to fit a narrow screen
     need = 22 + mw(g, '起動', MIN(64)) + 18 + mw(g, 'LAUNCH', ARC(44), 1.3) + 30 + 3 * 22 + 8 + 18,
     k = Math.min((m * 0.26) / 116, pw / need),

@@ -7,8 +7,8 @@ import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
 /* MAGI self-diagnostic (自己診断). Not in the reference videos: an original screen in the 1995 monitors' vocabulary,
-   laid out as one board tilted into a plane (layout I, after warnbig's slanted plate): rolled so it falls to the
-   right and sheared so its verticals lean the other way, the mirror of catapult's sheet. On the plane:
+   laid out as one flat board (layout I; until 2026-12-12 tilted after warnbig's slanted plate, rolled and sheared,
+   the mirror of catapult's sheet, when the owner asked for it straight). On the board:
    - a status band along its top edge, running on past both ends of the board and off the screen;
    - the title as a spine down the left edge (landscape: 自己診断 stacked, the English rotated beside it; portrait: a
      block across the top);
@@ -28,7 +28,7 @@ import { EV } from './registry.js';
    2 OF 3 OPERATIONAL.
    Cost: the plane is drawn flat into one layer at its on-screen scale, each part (band, step words, every grid
    column, bank label, unit column, ladder, readouts) again only when what it shows changes; a frame is a cached
-   background (the plane's grid of marks) and that layer copied through the tilt, plus the band's runs, one flashing
+   background (the plane's grid of marks) and that layer copied through the board's map, plus the band's runs, one flashing
    outline and the end plate (a cached picture). */
 
 const AF = 1 / 24,
@@ -189,41 +189,17 @@ function arrow(cx, cy, s, d, c) {
   X.fill();
 }
 
-/* The board's plane (layout I): the whole board is one flat sheet in board units, BW wide and BH tall, laid onto the
-   screen rolled clockwise (falling to the right), sheared so its verticals lean back the other way and (landscape)
-   a little foreshortened: the mirror of catapult's sheet, which rises to the right. Landscape boards are 1600 wide,
-   portrait ones 900 wide and as tall as the screen wants. Returns the board and its map, an affine [a, b, c, d, e, f]
-   in CSS px, fitted so the board fills the screen. */
+/* The board's plane (layout I): the whole board is one flat sheet in board units, BW wide and BH tall, laid flat on the
+   screen and scaled to fill it. It was laid on rolled, sheared and foreshortened (the mirror of catapult's sheet); the
+   owner asked for it straight (2026-12-12: "remove the camera tilt"). Landscape boards are 1600 wide, portrait ones
+   900 wide (phones 800, for larger type), each as tall as the screen's shape wants. Returns the board and its map, an
+   affine [a, b, c, d, e, f] in CSS px. */
 function plane() {
   const port = W / H < 1.1,
     BW = port ? (H / W > 1.6 ? 800 : 920) : 1600, // phones narrower, for larger type
-    th = port ? 0.07 : 0.1, // roll, rad
-    sh = port ? 0.1 : 0.2, // lean
-    q = port ? 1 : 0.88, // foreshortening
-    co = Math.cos(th),
-    si = Math.sin(th),
-    // board → screen without scale or offset: shear (x += sh·y), squash (y ·= q), then roll (clockwise)
-    a = co,
-    b = si,
-    c = co * sh - si * q,
-    d = si * sh + co * q,
-    // as tall as makes the tilted board's bounds the screen's shape
-    r = H / W,
-    BH = clamp((BW * (r * a - b)) / Math.max(0.2, d - r * c), port ? 1300 : 760, port ? 2100 : 1000),
-    pts = [
-      [0, 0],
-      [BW, 0],
-      [0, BH],
-      [BW, BH],
-    ].map(([x, y]) => [a * x + c * y, b * x + d * y]),
-    xs = pts.map(p => p[0]),
-    ys = pts.map(p => p[1]),
-    bw = Math.max(...xs) - Math.min(...xs),
-    bh = Math.max(...ys) - Math.min(...ys),
-    s = Math.min((W * (port ? 0.99 : 1.02)) / bw, (H * 0.98) / bh),
-    e = W / 2 - (s * (Math.max(...xs) + Math.min(...xs))) / 2,
-    f = H / 2 - (s * (Math.max(...ys) + Math.min(...ys))) / 2;
-  return { port, BW, BH, s, M: [a * s, b * s, c * s, d * s, e, f] };
+    BH = clamp(BW * (H / W), port ? 1300 : 760, port ? 2100 : 1000),
+    s = Math.min((W * 0.98) / BW, (H * 0.98) / BH);
+  return { port, BW, BH, s, M: [s, 0, 0, s, (W - s * BW) / 2, (H - s * BH) / 2] };
 }
 
 // a march element's run over the addresses: S steps on twos, n[i] addresses done after step i, st[q] the step that

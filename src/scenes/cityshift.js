@@ -31,7 +31,7 @@ const AF = 1 / 24,
 function planeDims() {
   const a = W / H,
     port = a < 1;
-  return [port ? 900 : clamp(900 * a, 1200, 1900), port ? clamp(900 / a, 1100, 1800) : 900, port];
+  return [port ? 900 : clamp(900 * a, 1200, 1900), port ? clamp(900 / a, 1100, 2000) : 900, port];
 }
 // the flat board: an offscreen canvas holding the plane at kp px a unit, drawn into with X, W and H pointing at it
 function onPlane(o, fn) {
@@ -93,14 +93,14 @@ function put(q) {
   X.restore();
 }
 /* City retraction (地上部収容). Not in the reference videos: an original board in the 1995 monitors' vocabulary for
-   the armoured city lowering its buildings into the base. The whole board is one plane seen in perspective and
-   rolled a few degrees (the owner's 2026-12-11 request to vary the boards' layouts; warnbig's slanted plate), its
-   near side the larger, chosen per showing:
+   the armoured city lowering its buildings into the base. The whole board is one flat sheet (it was seen in
+   perspective and rolled a few degrees, for the owner's 2026-12-11 request to vary the boards' layouts, until the
+   owner asked for it straight on 2026-12-12), the block plan on a side chosen per showing:
    - across the top of the plane, the status plate: the state as a giant slanted word with its Japanese, the full
      message and marching chevrons under it, the state tag, lamp and clock at its end; under it the title line;
-   - on the near side, the block plan: six lettered sectors of nine numbered blocks, each block a tile with its roof
+   - on that side, the block plan: six lettered sectors of nine numbered blocks, each block a tile with its roof
      (the height above ground in it), a ten-step height bar and a status strip;
-   - on the far side, an elevation along one row of the plan (the dashed X–X' line): the buildings standing on the
+   - on the other, an elevation along one row of the plan (the dashed X–X' line): the buildings standing on the
      ground line over their shafts, sinking into them, the armour plates closing over each one; under it the counts
      and a per-sector table.
    The arc: every building RAISED; the order comes, and sector by sector (a wave from one corner of each) the
@@ -114,8 +114,8 @@ function put(q) {
    Cost: the flat board is one layer at the plane's near-side resolution; its frames are drawn once a size, every
    tile, the elevation, counts, clock and plate drawn into it again only when what they show changes (at most once
    an anime frame); the elevation's scale, earth and shafts are a device-pixel copy laid back under its buildings at
-   each redraw. A frame lays the layer onto the plane's quad in thin vertical strips, each its own affine map (exact
-   down its middle; the roll keeps every column of the plane straight). */
+   each redraw. A frame lays the layer onto the screen in vertical strips (the map that once laid it on a
+   perspective quad; flat, every strip's map is the same). */
 EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
   const once = mkOnce(),
     pin = new URLSearchParams(location.search).get('v'),
@@ -182,9 +182,9 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
     N = B.length,
     tAll = Math.max(...B.map(b => b.ts)) + 0.3,
     secB = [0, 1, 2, 3, 4, 5].map(s => bl.filter(b => b.s === s));
-  // the plane's pose, chosen once a showing: its near (larger) side, and a roll lifting that side
-  const near = pick(['l', 'r']),
-    roll = rr(0.025, 0.055) * (near === 'r' ? 1 : -1);
+  // the side the block plan takes, chosen once a showing (it was the plane's near, larger side while the board was
+  // seen in perspective)
+  const near = pick(['l', 'r']);
 
   // ---- a building at time lt: its state and how far down it is (0 raised … 1 in its shaft), stepping on twos ----
   const dsc = (b, lt) => sm(clamp(quant(lt - b.td, 12) / b.dd, 0, 1));
@@ -232,8 +232,8 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
       nr = tall ? GC : GR;
     let plan, elev, cnt;
     if (!port) {
-      // the plan as wide as keeps its tiles about square, on the plane's near side where it is drawn largest; the
-      // section and the counts in a column on the far side
+      // the plan as wide as keeps its tiles about square, on the side chosen for it; the section and the counts in a
+      // column on the other
       const pw = Math.min((bw - G) * 0.6, ((body - BH - 26) / nr) * nc + 68),
         rw = bw - pw - G,
         eh = Math.round((body - G) * 0.56),
@@ -886,35 +886,28 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
     seven(clk, x + w - 10, y + (h - dh) / 2, dh, A('w'), 'rgba(0,0,0,0)', 'right');
   }
 
-  /* ---------- the plane's pose on the screen ----------
-     A trapezoid with its far edge the shorter (the near side chosen per showing), rolled, then scaled to fill the
-     screen (a phone's a little inside its edges). Its projective map, and the strips the flat board is laid on
-     it in: each strip's affine map is exact down the strip's middle column (a roll after a yaw keeps every column
-     straight and evenly divided), and runs a few layer pixels into its neighbour so no seam shows. */
+  /* ---------- the plane's place on the screen ----------
+     The board's rectangle, flat, scaled to fill the screen (a phone's a little inside its edges). Until 2026-12-12 it
+     was a trapezoid seen in perspective and rolled a few degrees; the owner asked for it straight ("remove the camera
+     tilt"). The projective map and the strips stay: they lay the flat board on any quad, here a rectangle, where every
+     strip's affine map is the same. Each runs a few layer pixels into its neighbour so no seam shows. */
   function pose(o) {
     const [dw, dh, port] = planeDims(),
-      r = port ? 0.86 : 0.76, // the far edge's height over the near edge's
-      th = port ? roll * 0.5 : roll,
-      wq = (W / H) * 0.97, // the plane's width, in near-edge heights
-      fl = near === 'r' ? r : 1,
-      fr = near === 'r' ? 1 : r,
+      wq = dw / dh, // the plane's width, in its heights: the board's own shape, so nothing is stretched
       pre = [
-        [-wq / 2, -fl / 2],
-        [wq / 2, -fr / 2],
-        [wq / 2, fr / 2],
-        [-wq / 2, fl / 2],
+        [-wq / 2, -0.5],
+        [wq / 2, -0.5],
+        [wq / 2, 0.5],
+        [-wq / 2, 0.5],
       ],
-      cs = Math.cos(th),
-      sn = Math.sin(th),
-      rot = pre.map(([x, y]) => [x * cs + y * sn, -x * sn + y * cs]),
-      xs = rot.map(p => p[0]),
-      ys = rot.map(p => p[1]),
+      xs = pre.map(p => p[0]),
+      ys = pre.map(p => p[1]),
       bw = Math.max(...xs) - Math.min(...xs),
       bh = Math.max(...ys) - Math.min(...ys),
       s = Math.min((W * (port ? 0.98 : 1.01)) / bw, (H * 1.01) / bh),
       cx = (Math.max(...xs) + Math.min(...xs)) / 2,
       cy = (Math.max(...ys) + Math.min(...ys)) / 2,
-      q = rot.map(([x, y]) => [W / 2 + (x - cx) * s, H / 2 + (y - cy) * s]),
+      q = pre.map(([x, y]) => [W / 2 + (x - cx) * s, H / 2 + (y - cy) * s]),
       P = homog(q),
       ds = X.canvas.width / W,
       // the layer's px a unit: the near side's scale, at most the canvas budget
@@ -985,7 +978,7 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
   };
   return flickered({
     dur: tAll + 2.5,
-    // the board draws its own perspective, so no random camera on top of it
+    // an original screen, always straight on (FLAT in app.js)
     cam: null,
     draw(lt) {
       once('in', true, () => sfx('stat'));

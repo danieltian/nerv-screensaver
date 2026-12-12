@@ -25,7 +25,7 @@ src/
   dev.js              test and capture mode (URL parameters, see Testing)
   core/
     state.js          `state`: shared scene-manager state (now, scene, trans, paused, eraMode, cyc …)
-    canvas.js         the 2D canvas (X), bloom canvas (G), W/H/DPR, status-bar heights, resize(), retarget()
+    canvas.js         the 2D canvas (X), bloom canvas (G), W/H/DPR, status-bar heights, resize(), retarget(), setSharp()
     util.js           seeded RNG (R, rr, ri, pick, chance), noise (n1, fbm), flip(t,hz), mkOnce …
     era.js            ERAS palettes, current era E, A(key,alpha) colours, setEra()
     type.js           fonts (FB, FC, FT, FV, FM, FX, FF), T() text, fit(), clipT()
@@ -58,7 +58,7 @@ src/
     dom.js            element lookups ($, hud, …)
     scene-picker.js   SCENES list, the scene listbox, ◀ ▶ arrows, scene lock, ← → keys (stepScene)
     gestures.js       swipes (touch strokes, trackpad horizontal wheel bursts) → stepScene (not while the free cam is on)
-    freecam.js        the free cam: C and the CAMERA row; drag to crane and tilt, wheel or pinch for the FOV (GL.free)
+    freecam.js        the free cam: C and the CAMERA row; W A S D R F Q E fly it, drag to look, wheel or pinch for the FOV (GL.free)
     previews.js       the listbox's square preview icons, each drawn by its scene's own code
     fps.js            the frame-rate counter under the options tab
     standby.js        the launch screen, drawn on the canvas until LAUNCH (by the frame loop while `state.standby`)
