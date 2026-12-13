@@ -1102,7 +1102,8 @@ body.nogear #gear {
   }
 }
 /* the free cam's touch controls, as a mobile first-person game lays them out (owner, 2026-12-12): a thumb stick
-   bottom left to fly, two buttons bottom right to tilt, a drag anywhere else to look, a pinch for the lens
+   bottom left to fly, bottom right two buttons to tilt and above them two to go up and down, a drag anywhere else to
+   look, a pinch for the lens
    (ui/freecam.js). Only on a touch screen with no mouse (the panel's icon rule), while the free cam is on and the
    settings are closed; in the panel's look: black plates in accent outlines, the hexagon for the stick. Idle, they
    dim until the next touch */
@@ -1202,7 +1203,8 @@ body.idle #pad {
 #stick.on .kn path {
   fill: var(--c);
 }
-#pad .tilt {
+#pad .tilt,
+#pad .lift {
   position: absolute;
   right: calc(54px + env(safe-area-inset-right, 0px));
   bottom: calc(34px + env(safe-area-inset-bottom, 0px));
@@ -1210,7 +1212,10 @@ body.idle #pad {
   gap: 10px;
   pointer-events: auto;
 }
-#pad .tilt button {
+#pad .lift {
+  bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+}
+#pad button {
   display: grid;
   place-items: center;
   width: 58px;
@@ -1222,7 +1227,7 @@ body.idle #pad {
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
-#pad .tilt svg {
+#pad button svg {
   width: 32px;
   height: 32px;
   fill: none;
@@ -1231,7 +1236,7 @@ body.idle #pad {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#pad .tilt button.on {
+#pad button.on {
   background: var(--c);
   color: #000;
 }

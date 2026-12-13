@@ -16,7 +16,6 @@ EV('bloodtype', { tv: 2, eoe: 1.2, rb: 1.6 }, 'battle', () => {
     idT = rr(1.4, 2.2);
   return {
     dur: 8,
-    cam: 'tilt',
     draw(lt) {
       FR(0, 0, W, H, '#000');
       const o = '#f0a020',

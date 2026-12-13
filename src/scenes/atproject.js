@@ -141,8 +141,6 @@ EV('atproject', { tv: 2, eoe: 1.6, rb: 1 }, 'battle', () => {
   }
   return {
     dur: 8,
-    // the framing is part of the shot, so no random camera on top of it
-    cam: null,
     draw(lt) {
       once('l', true, () => {
         sfx('stamp');

@@ -40,7 +40,7 @@ src/
   audio/
     engine.js         AU (context, buses, settings), impulse responses
     init.js           auInit(): builds the bus graph and room tone, pre-renders all samples
-    music.js          the soundtrack: load, loop, per-mood level (cue, setMood)
+    music.js          the soundtrack: load, loop, the picked track (musPick), per-mood level (cue, setMood)
     mech.js           modal-synthesis toolkit (pulse, bank, burst …) and buildSmp(): every mechanical sample
     synth.js          small oscillator and envelope helpers
     sfx.js            SFX table: the named effects the scenes call with sfx(name)
@@ -56,13 +56,13 @@ src/
     *.js              one file per full-screen scene (99)
   render/
     crt.js            WebGL CRT shader (GL_FS), glInit(), glDraw(); era bezels
-    camera.js         off-angle camera: camSet(kind), homography
+    camera.js         the free cam's homography (freeH) and the part of the screen it shows (viewBox)
   ui/
     dom.js            element lookups ($, hud, …)
     scene-picker.js   SCENES list, the scene listbox, ◀ ▶ arrows, scene lock, ← → keys (stepScene)
     gestures.js       swipes (touch strokes, trackpad horizontal wheel bursts) → stepScene (not while the free cam is on)
     freecam.js        the free cam: C and the CAMERA row; W A S D R F Q E fly it, drag to look, wheel or pinch for the FOV (GL.free);
-                      on a touch screen the pad (#pad): thumb stick, tilt buttons
+                      on a touch screen the pad (#pad): thumb stick, tilt and height buttons
     previews.js       the listbox's square preview icons, each drawn by its scene's own code
     fps.js            the frame-rate counter under the options tab
     standby.js        the launch screen, drawn on the canvas until LAUNCH (by the frame loop while `state.standby`)
@@ -87,7 +87,7 @@ docs/                 these notes
 
 **Scene durations:** each scene has a natural `dur`. The CYCLE setting overrides it (`applyDur`).
 
-**Moods:** each scene's mood picks the music track (`setMood`, see `docs/AUDIO.md`).
+**Moods:** each scene's mood sets the music's level (`setMood`, see `docs/AUDIO.md`); the track is the one picked in the settings.
 
 ## Shared state
 
@@ -115,7 +115,6 @@ docs/                 these notes
      const once = mkOnce();             // per-scene "do this once" helper for sounds
      return {
        dur: 10,                         // seconds
-       // cam: 'mon',                   // optional: force a camera kind, or null for none
        draw(lt, dt) {                   // lt = seconds since the scene started
          FR(0, 0, W, H, '#000');
          once('in', true, () => sfx('stat'));

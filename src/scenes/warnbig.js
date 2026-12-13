@@ -107,8 +107,6 @@ EV('warnbig', { tv: 1.8, eoe: 2.2, rb: 0.8 }, 'battle', () => {
   }
   return {
     dur: 8,
-    // framing is drawn into the scene, so no random camera on top of it
-    cam: null,
     draw(lt) {
       once('a', true, () => sfx('alarm3'));
       once('b', lt > 4, () => sfx('alarm3'));

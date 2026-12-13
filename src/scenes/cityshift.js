@@ -1038,8 +1038,6 @@ EV('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
   };
   return flickered({
     dur: tAll + 2.5,
-    // an original screen, always straight on (FLAT in app.js)
-    cam: null,
     draw(lt) {
       once('in', true, () => sfx('stat'));
       once('order', lt >= t0 - 0.25, () => sfx('klaxon'));

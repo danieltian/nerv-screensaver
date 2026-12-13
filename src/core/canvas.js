@@ -36,10 +36,10 @@ export function resize(w = innerWidth, h = innerHeight) {
   BOTH = Math.round(clamp(H * 0.032, 20, 30));
   setView(null);
 }
-/* The view: the part of the screen the canvas holds. Usually all of it, DPR canvas pixels to the CSS pixel. When a
-   camera looks closely at part of the screen (render/crt.js glView: the free cam flown up to a readout, a portrait
-   close-up) the canvas holds only that part, magnified to fill it, so what the camera sees is drawn at its own
-   resolution, sharp however near it comes, instead of a few canvas pixels stretched across the frame.
+/* The view: the part of the screen the canvas holds. Usually all of it, DPR canvas pixels to the CSS pixel. When the
+   free cam looks closely at part of the screen (render/crt.js glView: flown up to a readout) the canvas holds only
+   that part, magnified to fill it, so what the camera sees is drawn at its own resolution, sharp however near it
+   comes, instead of a few canvas pixels stretched across the frame.
    VZ: canvas pixels per CSS pixel; (VX, VY): the canvas's top-left corner in CSS pixels; VM: the root transform of
    the drawing target X (CSS px → its pixels), VZ·(p − (VX, VY)) for the screen's canvas. Anything that works in the
    canvas's own pixels starts from VM (root(), or X.getTransform()), never from DPR or cv.width / W. */

@@ -21,8 +21,9 @@ import { booted, wake } from './controls.js';
    - On a touch screen with no mouse it is flown as a mobile first-person game is (owner, 2026-12-12: "add in a
      virtual thumb stick like how mobile FPS games do it, with movement outside the virtual thumb stick controlling
      camera rotation. Also add in two buttons to control tilt left and tilt right. Pinch to zoom should still adjust
-     fov."): a thumb stick bottom left flies it (up forward, sideways sideways, as far as it is pushed), two buttons
-     bottom right tilt it while held, and any other finger looks (one) or sets the lens (two). The pad is #pad in
+     fov."; then "add in height adjustment buttons too for the free cam, one for up and one for down"): a thumb stick
+     bottom left flies it (up forward, sideways sideways, as far as it is pushed), two buttons bottom right tilt it
+     and two above them raise and lower it while held, and any other finger looks (one) or sets the lens (two). The pad is #pad in
      index.html, shown by styles.css only on such a screen, while the free cam is on (body.free).
    It takes the place of the scenes' own shots until it is turned off (C, or FREE CAM in the settings) and holds
    across scene changes; RESET puts it straight on again (26°, the shots' own lens, framing the whole screen). While
@@ -87,15 +88,16 @@ function step() {
   const now = performance.now(),
     dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (!held.size && !stick && !tilts.size) return;
+  if (!held.size && !stick && !presses.size) return;
   const P = GL.free.a,
     k = n => (held.has(n) ? 1 : 0),
     fast = k('ShiftLeft') || k('ShiftRight') ? 3 : 1,
     // the keys, and the touch pad: the stick as far as it is pushed, the tilt buttons held
     fw = clamp(k('KeyW') - k('KeyS') - (stick ? stick.vy : 0), -1, 1),
     sd = clamp(k('KeyD') - k('KeyA') + (stick ? stick.vx : 0), -1, 1),
-    up = k('KeyR') - k('KeyF'),
-    rl = clamp(k('KeyE') - k('KeyQ') + [...tilts.values()].reduce((a, b) => a + b, 0), -1, 1);
+    pad = kind => [...presses.values()].reduce((a, b) => a + (b[0] === kind ? b[1] : 0), 0),
+    up = clamp(k('KeyR') - k('KeyF') + pad('lift'), -1, 1),
+    rl = clamp(k('KeyE') - k('KeyQ') + pad('tilt'), -1, 1);
   if (!fw && !sd && !up && !rl) return;
   // speed: 0.7 of the camera's distance from the nearest point of the screen per second
   const ar = W / H,
@@ -166,10 +168,13 @@ const setFov = fov => {
 
 /* The touch pad. The stick: a finger put down on it takes it, the knob goes under the finger (as far as the rim) and
    the camera flies by how far and which way it is pushed, past a small dead centre; it springs back when the finger
-   lifts. A tilt button tilts the camera while a finger holds it. Their fingers never look or pinch, and their taps
+   lifts. A tilt button tilts the camera while a finger holds it, an up or down button raises or lowers it (as R and
+   F). Their fingers never look or pinch, and their taps
    never change the scene. */
 let stick = null; // { id, cx, cy, r, vx, vy }: its finger, the base's middle and the knob's reach, the push (−1…1)
-const tilts = new Map(); // finger → −1 (left) or 1 (right)
+// the buttons: what each does, as the keys do (tilt: Q −1, E +1; lift: F −1, R +1)
+const BTN = { tiltL: ['tilt', -1], tiltR: ['tilt', 1], liftU: ['lift', 1], liftD: ['lift', -1] },
+  presses = new Map(); // finger → [what, which way]
 function stickTo(x, y) {
   let dx = x - stick.cx,
     dy = y - stick.cy;
@@ -188,7 +193,7 @@ function stickTo(x, y) {
 function padDown(e) {
   const t = e.target,
     st = t.closest('#stick'),
-    tb = t.closest('#tiltL,#tiltR');
+    tb = t.closest('#pad button');
   if (!st && !tb) return false;
   e.preventDefault();
   try {
@@ -201,7 +206,7 @@ function padDown(e) {
     stickEl.classList.add('on');
     stickTo(e.clientX, e.clientY);
   } else {
-    tilts.set(e.pointerId, tb.id === 'tiltL' ? -1 : 1);
+    presses.set(e.pointerId, BTN[tb.id] || ['', 0]);
     tb.classList.add('on');
   }
   wake();
@@ -215,10 +220,10 @@ function padUp(id) {
     knob.style.transform = '';
     return true;
   }
-  if (!tilts.delete(id)) return false;
-  const on = new Set(tilts.values());
-  $('tiltL').classList.toggle('on', on.has(-1));
-  $('tiltR').classList.toggle('on', on.has(1));
+  if (!presses.delete(id)) return false;
+  // a button stays lit while any finger still holds it
+  const on = [...presses.values()];
+  for (const b in BTN) $(b).classList.toggle('on', on.includes(BTN[b]));
   return true;
 }
 
@@ -237,7 +242,7 @@ addEventListener('pointerdown', e => {
   if (padDown(e) || skip(e.target)) return;
   if (!pts.size) steered = false;
   // a tap while the pad is in use is part of flying, not a tap on the screen
-  if (stick || tilts.size) steered = true;
+  if (stick || presses.size) steered = true;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   // keep the pointer's moves and its release even if it leaves the window
   try {
@@ -328,5 +333,5 @@ addEventListener('blur', () => {
   pts.clear();
   drag = pinch = null;
   if (stick) padUp(stick.id);
-  [...tilts.keys()].forEach(padUp);
+  [...presses.keys()].forEach(padUp);
 });

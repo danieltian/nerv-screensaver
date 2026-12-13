@@ -339,8 +339,6 @@ EV('netmap', { tv: 2, eoe: 1.8, rb: 1.2 }, 'battle', () => {
   let port = null; // the portrait layout for the current height
   return {
     dur: 12,
-    // v1-S29: flat, front-on, no bezel
-    cam: null,
     draw(lt) {
       FR(0, 0, W, H, '#000');
       once('c', true, () => sfx('chatter'));

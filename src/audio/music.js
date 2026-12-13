@@ -4,21 +4,16 @@ import { toast } from '../ui/toast.js';
 import { AU } from './engine.js';
 
 /* music: "Decisive Battle" and "Spending Time In Preparation" are one arrangement at one tempo (100 BPM).
-   Both play at once, locked to the sample, and each scene only moves a crossfader between them: decisive for
-   alerts and combat, preparation for monitors and deliberation. The offset, the slight speed difference and the
-   loop points were measured from the two files.
-   History: the crossfader used to snap with the scene (about 0.1 s into Decisive). The owner found that jarring
-   and asked for Spending Time alone (2026-12-11), then for the crossfade back "in a way that's not so jarring:
-   crossfading when one verse ends and another begins, or crossfading slower". The bars could not be found reliably
-   (the beat shifts by a third of a beat around 60–80 s and the bass doesn't mark the downbeat), so the change is
-   slower and steadier instead (see SWITCH): a scene has to want the other track for a moment before it moves, the
-   move is a slow equal-power crossfade, and a track stays for a while before the next move. A change of level on
-   the same track (quieter under the title cards) still glides with the scene.
-   The settings can also hold one track (owner, 2026-12-11: "pick between the two songs, as well as an auto
-   setting, which does the crossfade that it currently does"): MZ.pick is 'auto' (the crossfader follows the
-   screens as above), 'db' or 'st' (that track stays, whatever the screen wants; its level still follows). A pick
-   is heard at once: a 3 s crossfade starts right away instead of waiting out the hold and dwell that pace the
-   screens' requests. */
+   Both play at once, locked to the sample, and a crossfader picks the one heard. The offset, the slight speed
+   difference and the loop points were measured from the two files.
+   The settings pick the track (the 音楽 / MUSIC row): MZ.pick is 'db' or 'st', Decisive Battle unless another pick
+   was saved. A pick is a deliberate choice, so it is heard almost at once: a 1 s equal-power crossfade.
+   History: the crossfader used to follow the screens (decisive for alerts and combat, preparation for monitors and
+   deliberation), first snapping with the scene, then slowly and steadily, with an AUTO setting beside the two songs
+   (2026-12-11). The owner removed AUTO (2026-12-12: "set the default music to Decisive Battle and remove the auto
+   selector ... Keep the ability to switch between the two songs and lower the crossfade time, since now the user
+   is deliberately selecting which song they want"). The screens still set the level on the track playing (quieter
+   under the title cards), which glides with the scene. */
 const TRK = { db: 'music/Decisive Battle.mp3', st: 'music/Spending Time In Preparation.mp3' };
 const MAP_A = 1.16331,
   MAP_B = 1.00015635; // time in Spending = MAP_A + MAP_B × time in Decisive
@@ -28,9 +23,8 @@ const LOOP = { db: [14.973, 117.3075], st: [16.1386, 118.48871] }; // seamless j
 // less; Spending: 320 kb/s, to 119.3 s, 0.84 MB less). A server that ignores the range sends the whole file,
 // which decodes the same. If a file is replaced, measure these again with LOOP.
 const BYTES = { db: 1894125, st: 4775227 };
-// the crossfader: the other track must be wanted this long (s) before it moves, the move takes xf s, and the next
-// move waits until the track has played dwell s
-const SWITCH = { hold: 3, xf: 6, dwell: 20 };
+// the crossfade to a picked track (s)
+const XF = 1;
 // settles once the music is in or known to be missing: the sound effects wait for it before loading in the
 // background, so the two don't share the connection (src/audio/cues.js)
 let settle;
@@ -41,31 +35,20 @@ export const MZ = {
   src: {},
   g: {},
   t0: 0,
-  want: 'st', // the track the crossfader is heading for: the screen's, or the one picked in the settings
-  scene: 'st', // the track the screen asks for
-  pick: ['auto', 'db', 'st'].includes(LS.get('nerv-track', 'auto')) ? LS.get('nerv-track', 'auto') : 'auto',
-  on: 'st', // the track playing (or being faded to)
+  // the track picked in the settings (a saved 'auto', from when the music followed the screens, is the default)
+  pick: ['db', 'st'].includes(LS.get('nerv-track', 'db')) ? LS.get('nerv-track', 'db') : 'db',
+  on: 'db', // the track playing (or being faded to)
   lvl: 1,
   cur: '',
   gain: { db: 0.9, st: 1.2 },
   loop: null,
   off: MAP_A,
   rate: MAP_B,
-  since: 0, // when the scene started wanting a track other than MZ.on (context time; 0: it doesn't)
-  moved: -1e9, // when the last crossfade finished
   xfEnd: 0, // when the crossfade under way finishes
 };
-// a saved pick: the music opens on that track
-if (MZ.pick !== 'auto') MZ.want = MZ.on = MZ.pick;
-const MOODMAP = {
-  battle: ['db', 1],
-  tension: ['db', 0.85],
-  plan: ['st', 1],
-  ambient: ['st', 1],
-  organ: ['st', 0.55],
-  choir: ['st', 0.55],
-  silent: ['st', 0.3],
-};
+MZ.on = MZ.pick;
+// a scene's mood sets the level of the track playing
+const MOODLVL = { battle: 1, tension: 0.85, plan: 1, ambient: 1, organ: 0.55, choir: 0.55, silent: 0.3 };
 function decodeAB(ab) {
   return new Promise((res, rej) => {
     try {
@@ -228,7 +211,6 @@ export function musPrep(db, st) {
   MZ.loop = { db: [fr.db[0] / sr, fr.db[1] / sr], st: [fr.st[0] / sr, fr.st[1] / sr] };
   MZ.rate = (fr.st[1] - fr.st[0]) / (fr.db[1] - fr.db[0]);
 }
-let tick = 0;
 function musStart() {
   const C = AU.C;
   if (!C || MZ.state !== 'ready' || MZ.src.db) return;
@@ -249,15 +231,11 @@ function musStart() {
     MZ.src[k] = s;
     MZ.g[k] = g;
   }
-  // the music opens on the track the screen wants, with no crossfade
-  MZ.on = MZ.want;
-  MZ.since = 0;
-  MZ.moved = t;
+  // the music opens on the picked track, with no crossfade
+  MZ.on = MZ.pick;
   MZ.xfEnd = 0;
   MZ.cur = '';
   musApply(1.4);
-  clearInterval(tick);
-  tick = setInterval(musTick, 250);
 }
 // an equal-power curve from a to b over 64 points (a quarter turn of sine or cosine), for setValueCurveAtTime
 function curve(a, b, up) {
@@ -269,21 +247,6 @@ function curve(a, b, up) {
   }
   return c;
 }
-// the crossfader, checked four times a second: moves to the wanted track once it has been wanted for SWITCH.hold s
-// and the current one has played SWITCH.dwell s
-function musTick() {
-  const C = AU.C;
-  if (!C || !MZ.src.db) return;
-  const n = C.currentTime;
-  if (n < MZ.xfEnd) return; // a crossfade is under way
-  if (MZ.want === MZ.on) {
-    MZ.since = 0;
-    return;
-  }
-  if (!MZ.since) MZ.since = n;
-  if (n - MZ.since < SWITCH.hold || n - MZ.moved < SWITCH.dwell) return;
-  xfade(MZ.want, SWITCH.xf);
-}
 // an equal-power crossfade from the track playing to `to` over xf s, from wherever the gains are now (so a pick in
 // the middle of a crossfade turns it round smoothly)
 function xfade(to, xf) {
@@ -293,9 +256,7 @@ function xfade(to, xf) {
     from = to === 'db' ? 'st' : 'db',
     t = n + 0.05;
   MZ.on = to;
-  MZ.since = 0;
   MZ.xfEnd = t + xf;
-  MZ.moved = MZ.xfEnd;
   MZ.cur = to + MZ.lvl;
   for (const [k, b, up] of [
     [from, 0, false],
@@ -309,13 +270,14 @@ function xfade(to, xf) {
   }
   musUI();
 }
-// the settings' pick: 'auto', 'db' or 'st' (saved); the crossfade to it starts at once
+// the settings' pick: 'db' or 'st' (saved); the crossfade to it starts at once (before the music has started, the
+// music opens on it)
 export function musPick(k) {
-  if (!['auto', 'db', 'st'].includes(k)) return;
+  if (!['db', 'st'].includes(k)) return;
   MZ.pick = k;
   LS.set('nerv-track', k);
-  MZ.want = k === 'auto' ? MZ.scene : k;
-  if (MZ.want !== MZ.on) xfade(MZ.want, 3);
+  if (!MZ.src.db) MZ.on = k;
+  else if (k !== MZ.on) xfade(k, XF);
   musUI();
 }
 // the level on the track playing: glides with the scene (about a second); also the fade-in when the music starts.
@@ -342,17 +304,15 @@ export function musApply(fadeIn) {
     p.setTargetAtTime(v, n + 0.015, fadeIn || 0.9);
   }
 }
-// a scene's music: the track it wants (the crossfader follows as above) and the level
+// a scene's music: the level on the track playing. trk is the track the moment calls for ('db' as a scene turns to
+// combat); since the music stopped following the screens it only marks the moment, and the level comes up with it
 export function cue(trk, lvl = 1) {
   if (AU.hush) return; // a scene drawn as a preview doesn't steer the music
-  MZ.scene = trk;
-  MZ.want = MZ.pick === 'auto' ? trk : MZ.pick;
   MZ.lvl = lvl;
   musApply();
 }
 export function setMood(m) {
-  const q = MOODMAP[m] || MOODMAP.ambient;
-  cue(q[0], q[1]);
+  cue(null, MOODLVL[m] ?? 1);
 }
 export function musUI() {
   const el = document.getElementById('musS'),
@@ -361,11 +321,7 @@ export function musUI() {
   if (lb) lb.hidden = MZ.state !== 'missing';
   el.textContent =
     MZ.state === 'ready'
-      ? `MUSIC  //  NOW: ${MZ.on === 'db' ? 'DECISIVE BATTLE' : 'SPENDING TIME IN PREPARATION'}  —  ${
-          MZ.pick === 'auto'
-            ? 'AUTO: the two tracks run in sync and crossfade slowly with the screen'
-            : 'held here; AUTO crossfades with the screen'
-        }`
+      ? `MUSIC  //  NOW: ${MZ.on === 'db' ? 'DECISIVE BATTLE' : 'SPENDING TIME IN PREPARATION'}  —  the two tracks run in sync; a pick crossfades in a second`
       : MZ.state === 'loading'
         ? 'MUSIC  //  LOADING THE TWO TRACKS…'
         : MZ.state === 'missing'

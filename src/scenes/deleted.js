@@ -71,7 +71,6 @@ function records(once) {
   const bez = { tv: '#0a4c56', eoe: '#2c2e33', rb: '#24262d' }[E.id] || '#0a4c56';
   return {
     dur: 10,
-    cam: 'tilt',
     draw(lt) {
       const { por, x0, x1, y0, y1, mid, lh, f } = geo(),
         af = Math.floor(lt * 24),

@@ -1,9 +1,9 @@
 # Scenes
 
-Every full-screen scene, its file, its mood (which music track it brings up, see `docs/AUDIO.md`) and its era weights (how often random mode picked it in each era, until 2026-12-11: random play is now uniform over the scene list, so they no longer change anything). The last column lists the reference shots it follows. They are catalogued frame by frame in `docs/video/`: search those files for the shot id, e.g. `v4-S10`.
+Every full-screen scene, its file, its mood (the music's level under it, and until 2026-12-12 which music track it brought up, see `docs/AUDIO.md`) and its era weights (how often random mode picked it in each era, until 2026-12-11: random play is now uniform over the scene list, so they no longer change anything). The last column lists the reference shots it follows. They are catalogued frame by frame in `docs/video/`: search those files for the shot id, e.g. `v4-S10`.
 
 - `dash` is the monitor wall: a BSP layout of the 45 widgets in `src/dash/widgets/`. The widgets `slant` (slot board), `life` and `pump` follow v4 shots too; `slant` and `life` share their drawing with the `slots` and `life` scenes.
-- Scenes marked "— (original)" are always shot straight on, with no off-angle camera (`FLAT` in `src/app.js`, owner, 2026-12-11); the free cam still turns them.
+- Every scene is shot straight on since 2026-12-12 (the scenes' off-angle camera was removed); the free cam still turns them. Scenes marked "— (original)" were the first to lose it (2026-12-11).
 
 | id | name in the picker | mood | era weights | reference shots |
 |---|---|---|---|---|
@@ -123,7 +123,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
   - The scene returns `snd: v` (the variant name), which picks the variant's own sound cue.
 - **alert** (`?v=<ALERTS word>`): the chevron entries are the red card with static V/Λ bands, cycling CAUTION bar → word → stepped fade.
 - **warnbig**:
-  - A stencil WARNING, rotated 11–15° and drawn in-scene (`cam: null`).
+  - A stencil WARNING, rotated 11–15° and drawn in-scene.
   - The reference's 12-frame loop alternates a clean cel with 4 cached noise cels, at the footage's speed; the gold static is about half as dense and half as bright (owner).
 - **lost**: a VANISHED list strobing with black while rising at 21 % H/s, then the LOST pulse card.
 - **atproject**: an extreme close-up with LOST flashing every other anime frame from the start.

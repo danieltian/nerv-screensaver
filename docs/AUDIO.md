@@ -16,21 +16,18 @@ bed (mains hum, room tone, equipment fans) → sbus, fades with SOUND
 cues (sfx/*.wav, dry) → cue → sbus
 ```
 
-## Music: two tracks, one slow crossfader (since 2026-12-11)
+## Music: two tracks, picked in the settings (since 2026-12-12)
 
-*Decisive Battle* and *Spending Time In Preparation* play at once, locked to the sample (see *Measured alignment*), and each scene's mood moves a crossfader between them. The owner found the original snap (0.1 s into Decisive Battle, below) jarring and had the music cut to Spending Time alone for a day, then asked for the crossfade back "in a way that's not so jarring".
+*Decisive Battle* and *Spending Time In Preparation* play at once, locked to the sample (see *Measured alignment*), and a crossfader picks the one heard.
 
-- **Which track:** the scene's mood, never random (the table below). `setMood(m)` at each scene; some scenes call `cue('db'|'st', level)` mid-scene.
-- **Or one track, picked in the settings** (2026-12-11, the 音楽 / MUSIC row: AUTO, DECISIVE BATTLE, SPENDING TIME): `MZ.pick` is `'auto'` (as above) or the track to hold, saved as `nerv-track`. A held track stays whatever the screen wants; the scene's level still applies. A pick is heard at once: `musPick` starts a 3 s equal-power crossfade right away instead of waiting out the hold and dwell, and the music opens on a saved pick.
-- **When it moves** (`SWITCH` in `music.js`, checked four times a second):
-  - **Hold, 3 s:** the scene must want the other track for 3 s first, so a short scene, or a quick alert between monitors, doesn't move it.
-  - **Crossfade, 6 s:** equal-power (`setValueCurveAtTime` with a sine for the incoming track and a cosine for the outgoing one), so the loudness holds steady through the middle: halfway, the gains are about 0.76 and 0.68.
-  - **Dwell, 20 s:** a track plays at least 20 s, counted from the end of the last crossfade (or the start of the music), before the next move.
-  - A level change on the playing track (quieter under the title cards) still glides with τ = 0.9 s. During a crossfade it waits for the crossfade to end.
+- **Which track:** the one picked in the 音楽 / MUSIC row (DECISIVE BATTLE or SPENDING TIME), saved as `nerv-track`; Decisive Battle unless another pick was saved (a saved `'auto'` from before is read as the default). The scenes no longer choose it (owner, 2026-12-12: "set the default music to Decisive Battle and remove the auto selector ... lower the crossfade time, since now the user is deliberately selecting which song they want").
+- **A pick:** `musPick` starts a 1 s equal-power crossfade at once (`setValueCurveAtTime` with a sine for the incoming track and a cosine for the outgoing one, so the loudness holds steady through the middle). A pick made before the music has started is where it opens.
+- **Level:** each scene's mood still sets the level on the track playing (`setMood` → `MOODLVL`: quieter under the title cards, 0.3; SEELE and Instrumentality 0.55; tension 0.85; the rest 1), and `cue(trk, level)` mid-scene brings it up; the level glides with τ = 0.9 s, waiting for a crossfade under way to end.
+- **Until 2026-12-12** the crossfader followed the screens (decisive for alerts and combat, preparation for monitors and deliberation), with an AUTO setting beside the two songs: the scene had to want the other track for 3 s (hold), the move was a 6 s crossfade, and a track played at least 20 s (dwell); a pick crossfaded in 3 s.
 - **Phrase timing was tried and dropped:** the tempo is a steady 100.06 BPM, but the beat shifts by about a third of a beat between 60 and 80 s, and the bass doesn't mark a consistent downbeat, so changes can't be put on bar lines reliably.
 - **Fetching:** each file as a byte range, up to 0.8 s past its loop end: Decisive Battle (128 kb/s) its first 1,894,125 bytes, to 118.1 s; Spending Time (320 kb/s) its first 4,775,227, to 119.3 s. Both decode sample for sample like the whole files up to the loop end.
 
-### The first crossfader (until 2026-12-11)
+### The first crossfader (until 2026-12-11, history)
 
 Both files are the same arrangement at the same tempo, measured at **100.04 BPM**. They play simultaneously, and each scene sets a target: `cue('db'|'st', level)`, or `setMood(m)` through `MOODMAP`.
 

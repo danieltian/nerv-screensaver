@@ -168,7 +168,6 @@ EV('reserve', { tv: 1.6, eoe: 1.3, rb: 0.8 }, 'tension', () => {
   }
   return flickered({
     dur: tOut + 1.3,
-    cam: null,
     draw(lt) {
       const rb = E.id === 'rb',
         teal = rb ? '#40e8ff' : '#78d0c8',

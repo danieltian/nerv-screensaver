@@ -1077,7 +1077,6 @@ EV('selftest', { tv: 1.2, eoe: 1.2, rb: 1.2 }, 'plan', () => {
   };
   return flickered({
     dur,
-    cam: null,
     draw(lt) {
       once('in', true, () => sfx('stat'));
       UNITS.forEach((_, u) =>

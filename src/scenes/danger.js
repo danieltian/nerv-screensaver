@@ -152,8 +152,6 @@ EV('danger', { tv: 2.6, eoe: 2, rb: 1 }, 'battle', () => {
     dur: 9,
     // the variant picks its own sound cue (src/audio/cues.js)
     snd: v,
-    // the DANGER and ERROR inserts are full-bleed and head-on (v1-S14, v1-S15)
-    cam: v === 'danger' || v === 'error' ? null : undefined,
     draw(lt) {
       const f = AF(lt);
       if (v === 'danger') {

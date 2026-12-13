@@ -1,6 +1,6 @@
 import { state } from './core/state.js';
 import { G, H, RM, W, X, cv, gc, root, zoomed } from './core/canvas.js';
-import { R, chance, clamp, pick, rngState, rr } from './core/util.js';
+import { R, chance, clamp, pick, rr } from './core/util.js';
 import { LS } from './core/storage.js';
 import { A, CEL, E, ERAS, setEra } from './core/era.js';
 import { CJK, FB, FM, T } from './core/type.js';
@@ -12,7 +12,6 @@ import { makeDash } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
 import { EVS, loadScene } from './scenes/registry.js';
 import { GL, glDraw, glView } from './render/crt.js';
-import { camSet } from './render/camera.js';
 import { SCN, goScene, scnI } from './ui/scene-picker.js';
 import { drawStandby } from './ui/standby.js';
 
@@ -41,18 +40,9 @@ export function applyDur(s) {
   s.nat = s.dur;
   if (state.cyc > 0) s.dur = state.cyc;
 }
-export const DASH_MOOD = { normal: 'ambient', caution: 'plan', alert: 'battle' },
-  // scenes always shot straight on, never with the off-angle camera (nor the portrait close-ups): a few from the
-  // footage, and every original screen, the ones not based on a reference still ("(original)" in docs/SCENES.md;
-  // owner, 2026-12-11: "remove the off axis camera mode" for them). The free cam still turns them.
-  FLAT = new Set([
-    ...['title', 'seele', 'tree', 'sysboot'],
-    ...['plugdepth', 'restraint', 'orbit', 'blast', 'geofront', 'selfdestruct', 'seismic', 'catapult', 'radar'],
-    ...['sonar', 'shelters', 'recon', 'thermal', 'bulkhead', 'turrets', 'lissajous', 'cityshift', 'weather'],
-    ...['comms', 'cardio', 'horizon', 'bakelite', 'cable', 'cipher', 'freight', 'teletype', 'jamming', 'satlink'],
-    ...['traffic', 'grid', 'perimeter', 'spectrum', 'chrono', 'airlock', 'crane', 'vault', 'radiation'],
-    ...['lifesupport', 'tapelib', 'analyzer', 'access', 'firesupp', 'selftest'],
-  ]);
+// every scene is shot straight on: the scenes' off-angle camera was removed (owner, 2026-12-12: "Remove the off-axis
+// camera for each scene"); only the free cam (ui/freecam.js) moves
+export const DASH_MOOD = { normal: 'ambient', caution: 'plan', alert: 'battle' };
 // the palette (TV, End of Evangelion, Rebuild) changes by itself, quietly, on about one scene change in five; the
 // settings no longer choose or announce it (owner, 2026-12-11). Capture URLs pin it (dev.js sets eraMode).
 function shiftEra() {
@@ -65,12 +55,10 @@ export function startDash() {
   state.scene = makeDash();
   state.scene.t0 = state.now;
   applyDur(state.scene);
-  camSet(state.dashN > 1 && chance(0.2) ? 'dash' : null, state.scene.dur);
   setMood(DASH_MOOD[state.scene.alert]);
   cueScene('dash'); // cuts the last scene's sound with the picture
   if (state.scene.alert === 'alert') sfx('alarm3');
 }
-// events can ask for a camera ('ev' angled close-up, 'mon' monitor with bezel, 'tilt' dutch angle); otherwise about a third are shot off-angle
 // A random pick is made among the scenes whose code has loaded (the rest are still arriving in the background,
 // scenes/registry.js), all equally likely; explicit picks are loaded first by goScene (ui/scene-picker.js).
 export function startEvent(id) {
@@ -84,18 +72,10 @@ export function startEvent(id) {
   }
   shiftEra();
   state.lastEv = e.id;
-  // the random state the scene is made from: the camera's look at the scene (render/focus.js) makes its copy from
-  // it, so the copy has the same layout
-  const seed = rngState(),
-    o = e.make();
-  state.scene = { type: 'ev', id: e.id, dur: o.dur, draw: o.draw, t0: state.now, snd: o.snd, seed };
+  const o = e.make();
+  state.scene = { type: 'ev', id: e.id, dur: o.dur, draw: o.draw, t0: state.now, snd: o.snd };
   applyDur(state.scene);
   cueScene(e.id, o.snd);
-  camSet(
-    FLAT.has(e.id) ? null : o.cam !== undefined ? o.cam : chance(0.3) ? pick(['ev', 'ev', 'low', 'mon']) : null,
-    state.scene.dur,
-    { id: e.id, seed }
-  );
   setMood(e.mood);
 }
 export function advance() {

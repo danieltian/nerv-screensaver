@@ -1,6 +1,6 @@
 import { H, VM, W, X } from '../core/canvas.js';
 import { CHIP, onLayer, putLayer, viewKey } from '../core/layer.js';
-import { TAU, chance, hash, mkOnce, pad, pick, ri } from '../core/util.js';
+import { TAU, hash, mkOnce, pad, pick, ri } from '../core/util.js';
 import { FB, MW, T } from '../core/type.js';
 import { FR, banner } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
@@ -117,7 +117,6 @@ EV('protect', { tv: 0.8, eoe: 3, rb: 0.7 }, 'plan', () => {
   }
   return {
     dur: 13,
-    cam: chance(0.4) ? 'ev' : null,
     draw(lt) {
       FR(0, 0, W, H, '#000');
       const G = geo(),

@@ -181,7 +181,6 @@ EV('hexemerg', { tv: 2.4, eoe: 2.2, rb: 1 }, 'battle', () => {
 
   return {
     dur,
-    cam: steep ? null : undefined,
     draw(lt) {
       FR(0, 0, W, H, '#000');
       if (!pats) pats = noise.map(c => X.createPattern(c, 'repeat'));

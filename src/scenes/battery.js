@@ -82,7 +82,6 @@ EV('battery', { tv: 3, eoe: 2, rb: 1 }, 'tension', () => {
   const dashes = Array.from({ length: 60 }, (_, i) => i);
   return {
     dur: full ? 11 + intro : start - stop + 4.5,
-    cam: chance(0.8) ? pick(['low', 'low', 'ev', 'mon', 'tilt']) : null,
     draw(lt) {
       const ext = lt < intro,
         scr = ext && lt >= intro - 1 / 24, // one anime frame of segment garbage

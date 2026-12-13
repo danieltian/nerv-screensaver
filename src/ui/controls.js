@@ -179,8 +179,8 @@ function engage(withSound) {
   }
   wake(4500);
 }
-// the music track (owner, 2026-12-11): AUTO lets the crossfader follow the screens; either song holds that track
-const TRK = { auto: $('trkAuto'), db: $('trkDb'), st: $('trkSt') };
+// the music track (owner, 2026-12-11; AUTO, the crossfader following the screens, removed 2026-12-12): either song
+const TRK = { db: $('trkDb'), st: $('trkSt') };
 export function trkUI() {
   for (const [k, b] of Object.entries(TRK)) b.setAttribute('aria-pressed', String(MZ.pick === k));
 }

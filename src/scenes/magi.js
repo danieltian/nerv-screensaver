@@ -301,7 +301,6 @@ EV('magi', { tv: 2.4, eoe: 2.5, rb: 1.5 }, 'plan', () => {
   }
   return {
     dur: mode === 'code' ? endBanner + 2.6 : hack ? endBanner + 1.8 : endBanner + 2.6,
-    cam: hack ? (chance(0.7) ? 'tilt' : 'ev') : mode === 'vote' ? (chance(0.45) ? 'ev' : null) : undefined,
     draw(lt) {
       FR(0, 0, W, H, '#000');
       once('c', true, () => sfx('chatter'));

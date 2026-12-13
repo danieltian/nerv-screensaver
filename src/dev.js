@@ -5,7 +5,6 @@
 //   ?t=4.4               fast-forward the scene to 4.4 s
 //   ?freeze=1            hold that frame (pauses the clock)
 //   ?hud=0               hide the start dialog, emblem button, settings and toasts
-//   ?cam=ev|mon|tilt|low|dash|none   force (or suppress) the off-angle camera
 //   ?free=x,y,z,yaw,pitch,roll,fov   the free cam, on: its place in screen heights from the screen's middle (+ right,
 //                        + up, out from the screen), its heading and roll in degrees and its lens (ui/freecam.js)
 //   ?seed=123            repeatable randomness
@@ -34,7 +33,6 @@ import { makeDash, makePanel } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
 import { EVS, loadAll } from './scenes/registry.js';
 import { GL } from './render/crt.js';
-import { camSet } from './render/camera.js';
 import { applyDur, startEvent } from './app.js';
 
 const STEP = 1 / 30;
@@ -360,12 +358,6 @@ export async function setup(q) {
     applyDur(state.scene);
   }
   if (q.has('wid')) forceWidgets(q.get('wid').split(','));
-  if (q.has('cam'))
-    camSet(q.get('cam') === 'none' ? null : q.get('cam'), state.scene.dur, {
-      yaw: +q.get('yaw') || 0,
-      id: id !== 'dash' ? id : null,
-      seed: state.scene.seed,
-    });
   if (q.has('free') && GL.on) {
     const [x = 0, y = 0, z = 2.2, yaw = 0, pitch = 0, roll = 0, fov = 25.6] = q.get('free').split(',').map(Number),
       r = Math.PI / 180;

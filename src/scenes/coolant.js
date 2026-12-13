@@ -314,7 +314,6 @@ EV('coolant', { tv: 1.5, eoe: 1, rb: 0.8 }, 'tension', () => {
   }
   return {
     dur: tp + 6.4,
-    cam: null,
     draw(lt) {
       once('c', true, () => sfx('chatter'));
       if (lt < tp) pumpChart(lt);

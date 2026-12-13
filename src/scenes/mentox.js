@@ -1,5 +1,5 @@
 import { H, W, X } from '../core/canvas.js';
-import { chance, clamp, hash, mkOnce, pick, quant, rr } from '../core/util.js';
+import { chance, clamp, hash, mkOnce, quant, rr } from '../core/util.js';
 import { E } from '../core/era.js';
 import { FB, FC, MW, T, fit } from '../core/type.js';
 import { DS, FR, L } from '../core/draw.js';
@@ -203,7 +203,6 @@ EV('mentox', { tv: 1.8, eoe: 1.6, rb: 0.8 }, 'tension', () => {
   }
   return {
     dur: tp + cd,
-    cam: chance(0.6) ? pick(['ev', 'low']) : null,
     draw(lt) {
       FR(0, 0, W, H, '#000');
       once('in', true, () => sfx('stat'));

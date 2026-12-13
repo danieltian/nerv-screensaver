@@ -2,49 +2,57 @@ import { state } from '../core/state.js';
 import { DEV, H, VX, VY, VZ, W, cv, gc, setView, zoomed } from '../core/canvas.js';
 import { R, chance, n1 } from '../core/util.js';
 import { CEL, E } from '../core/era.js';
-import { camH, freeH, viewBox } from './camera.js';
+import { freeH, viewBox } from './camera.js';
 
 /* ---------- CRT: a WebGL pass that films the flat canvas the way the anime's monitor shots look ----------
    soft focus and halation around anything bright, chroma bleeding sideways, radial colour fringing,
    ~330 visible scanlines with bright lines fattening, a faint aperture grille, film grain and dust,
    frame-to-frame exposure flicker and gate weave, a rolling band, slight tube curvature and vignetting.
-   It also carries the camera: off-angle close-ups of a screen, with the monitor bezel when it comes into frame.
-   The screen is found through the camera's homography (Hm); the canvas holds the part in view (vw, the view of
-   core/canvas.js: where that part sits on the screen and how far it is magnified), and the screen point is moved
-   onto the canvas before anything is sampled. The weave, line jitter, fringes, blur and glow taps are measured on
-   the canvas, so they keep their size on screen however far the view is magnified; only the screen's edge and the
-   bezel stay where they are on the screen. */
-// cam: the shot the scene asked for (render/camera.js camSet); free: the free cam (ui/freecam.js), which takes its
-// place while it is on: its position, heading and lens (render/camera.js freeH), and step, which ui/freecam.js sets
-// to move it by the keys held down, once a frame before it is drawn; h: this frame's homography (glView); whole: the
-// canvas always holds the whole screen, magnified by the camera as it was before the view (a test switch, ?view=0)
+   It also carries the free cam (ui/freecam.js): the screen from anywhere in front of it, with the monitor bezel when
+   it comes into frame. Otherwise the screen is filmed straight on.
+   The canvas holds the part of the screen in view (vw, the view of core/canvas.js: where that part sits on the
+   screen and how far it is magnified). The camera's homography (Hm) takes each frame point straight onto the canvas,
+   the view folded in on the CPU (a magnification applied after the fact would magnify the shader's rounding too),
+   and the screen point (sc) is worked back from it for the screen's edge and the bezel. The weave, line jitter,
+   fringes, blur and glow taps are measured on the canvas, so they keep their size on screen however far the view is
+   magnified. */
+// free: the free cam (ui/freecam.js) while it is on: its position, heading and lens (render/camera.js freeH), and
+// step, which ui/freecam.js sets to move it by the keys held down, once a frame before it is drawn; h: this frame's
+// homography (glView); whole: the canvas always holds the whole screen, magnified by the camera as it was before the
+// view (a test switch, ?view=0)
 export const GL = {
   on: false,
   crt: true,
-  cam: { on: 0, a: null, b: null, t0: 0, dur: 1 },
   free: { on: 0, a: { x: 0, y: 0, z: 2.2, yaw: 0, pitch: 0, roll: 0, fov: 25.6 }, step: null },
   h: null,
 };
 const GL_VS = 'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
-const GL_FS = `precision mediump float;
-varying vec2 v;uniform sampler2D T0,T1;uniform vec2 R;uniform float fr,crt,glw,cam,flk,roll;uniform mat3 Hm;uniform vec3 bz;uniform vec2 wv;uniform vec4 vw;
+// the screen point is worked out in high precision where the GPU has it: a phone's mediump is 16-bit, which put a
+// close-up's samples pixels off (the edges came out ragged); the colours stay mediump
+const GL_FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define HP highp
+#else
+#define HP mediump
+#endif
+precision mediump float;
+varying HP vec2 v;uniform sampler2D T0,T1;uniform HP vec2 R;uniform float fr,crt,glw,cam,flk,roll;uniform HP mat3 Hm;uniform vec3 bz;uniform HP vec2 wv;uniform HP vec4 vw;
 float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 vec3 tx(vec2 u){return texture2D(T0,u).rgb;}
 void main(){
- vec2 c=v-.5;float r2=dot(c,c);
- vec2 uv=.5+c*(1.+crt*(.028*r2+.012*r2*r2));
- vec2 su=uv;if(cam>.5){vec3 q=Hm*vec3(uv,1.);su=q.z>1e-6?q.xy/q.z:vec2(-9.);}
- su+=wv/vw.zw;
- vec2 e=min(su,1.-su);float ed=min(e.x,e.y);
- su=(su-vw.xy)*vw.zw;
- float ln=floor(su.y*R.y*.5);su.x+=crt*(h12(vec2(ln,fr*97.))-.5)*.0007;
- vec2 px=1./R;vec2 d=su-.5;vec2 ca=d*crt*.0016+vec2(crt*2.*px.x,crt*.35*px.y);
+ HP vec2 c=v-.5;HP float r2=dot(c,c);
+ HP vec2 uv=.5+c*(1.+crt*(.028*r2+.012*r2*r2));
+ HP vec2 su=(uv-vw.xy)*vw.zw;if(cam>.5){HP vec3 q=Hm*vec3(uv,1.);su=q.z>1e-6?q.xy/q.z:vec2(-99.);}
+ su+=wv;
+ HP vec2 sc=su/vw.zw+vw.xy;
+ vec2 e=min(sc,1.-sc);float ed=min(e.x,e.y);
+ HP float ln=floor(su.y*R.y*.5);su.x+=crt*(h12(vec2(ln,fr*97.))-.5)*.0007;
+ HP vec2 px=1./R;HP vec2 d=su-.5;HP vec2 ca=d*crt*.0016+vec2(crt*2.*px.x,crt*.35*px.y);
  vec3 col=vec3(tx(su+ca).r,tx(su).g,tx(su-ca).b);
  vec3 bl=(tx(su+vec2(px.x*1.5,0.))+tx(su-vec2(px.x*1.5,0.))+tx(su+vec2(0.,px.y*1.5))+tx(su-vec2(0.,px.y*1.5)))*.25;
  col=mix(col,bl,crt*.2);
  vec3 smr=(tx(su+vec2(px.x*4.,0.))+tx(su-vec2(px.x*4.,0.))+tx(su+vec2(px.x*8.,0.)))/3.;
  float Y=dot(col,vec3(.299,.587,.114));col=mix(col,vec3(Y)+(smr-dot(smr,vec3(.299,.587,.114))),crt*.16);
- vec2 bp=4.*px;
+ HP vec2 bp=4.*px;
  vec3 g1=texture2D(T1,su).rgb;
  vec3 g2=((texture2D(T1,su+vec2(bp.x*3.,0.))+texture2D(T1,su-vec2(bp.x*3.,0.))+texture2D(T1,su+vec2(0.,bp.y*3.))+texture2D(T1,su-vec2(0.,bp.y*3.))
   +texture2D(T1,su+bp*2.2)+texture2D(T1,su-bp*2.2)+texture2D(T1,su+vec2(bp.x,-bp.y)*2.2)+texture2D(T1,su-vec2(bp.x,-bp.y)*2.2))*.125).rgb;
@@ -149,7 +157,7 @@ const BEZ = { tv: [0.13, 0.44, 0.44], eoe: [0.2, 0.2, 0.22], rb: [0.16, 0.17, 0.
 const view = { box: null, z: 0, size: '', h: null, still: 0 };
 export function glView() {
   if (GL.free.on && GL.free.step) GL.free.step();
-  const h = !GL.on ? null : GL.free.on ? freeH(GL.free.a) : GL.cam.on ? camH(GL.cam.a) : null,
+  const h = GL.on && GL.free.on ? freeH(GL.free.a) : null,
     b = h && !GL.whole && viewBox(h),
     moved = !h || !view.h || h.some((q, i) => Math.abs(q - view.h[i]) > 1e-7);
   GL.h = h;
@@ -209,10 +217,22 @@ export function glDraw() {
   const h = GL.h,
     vs = cv.width / VZ; // CSS px across the canvas
   gl.uniform1f(U.cam, h ? 1 : 0);
-  if (zoomed()) gl.uniform4f(U.vw, VX / W, VY / H, W / vs, (H * cv.width) / (vs * cv.height));
-  else gl.uniform4f(U.vw, 0, 0, 1, 1);
+  const vw = zoomed() ? [VX / W, VY / H, W / vs, (H * cv.width) / (vs * cv.height)] : [0, 0, 1, 1];
+  gl.uniform4f(U.vw, vw[0], vw[1], vw[2], vw[3]);
   if (h) {
-    gl.uniformMatrix3fv(U.Hm, false, [h[0], h[3], h[6], h[1], h[4], h[7], h[2], h[5], h[8]]);
+    // the frame to the canvas: the homography to the screen, then the view (screen → canvas: (s − vw.xy)·vw.zw)
+    const m = [
+      vw[2] * (h[0] - vw[0] * h[6]),
+      vw[2] * (h[1] - vw[0] * h[7]),
+      vw[2] * (h[2] - vw[0] * h[8]),
+      vw[3] * (h[3] - vw[1] * h[6]),
+      vw[3] * (h[4] - vw[1] * h[7]),
+      vw[3] * (h[5] - vw[1] * h[8]),
+      h[6],
+      h[7],
+      h[8],
+    ];
+    gl.uniformMatrix3fv(U.Hm, false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
   }
   const bz = BEZ[E.id] || BEZ.tv;
   gl.uniform3f(U.bz, bz[0], bz[1], bz[2]);

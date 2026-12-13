@@ -153,8 +153,6 @@ EV('magihex', { tv: 1.6, eoe: 2.4, rb: 1 }, 'tension', () => {
   }
   return {
     dur: 11,
-    // v1-S30 is a flat, full-frame view
-    cam: null,
     draw(lt) {
       FR(0, 0, W, H, '#000');
       once('c', true, () => sfx('chatter'));

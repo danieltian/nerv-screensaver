@@ -9,8 +9,7 @@ import { EVS, loadScene, loaded } from '../scenes/registry.js';
 import { makeDash } from '../dash/layout.js';
 import { drawDash } from '../dash/chrome.js';
 
-// the moment each scene is shown at (s from its start); 3 s unless another moment reads better. Also where the
-// camera looks for an element to frame in a portrait close-up (render/focus.js).
+// the moment each scene is shown at (s from its start); 3 s unless another moment reads better
 export const AT = {
   coolant: 1,
   trace: 0.5,

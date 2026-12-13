@@ -76,7 +76,6 @@ EV('levelwall', { tv: 1.5, eoe: 1.1, rb: 1 }, 'tension', () => {
   }
   return flickered({
     dur,
-    cam: null,
     draw(lt) {
       const rb = E.id === 'rb',
         mint = rb ? '#5cf0ff' : field ? '#58faa4' : '#4ef8a0',
