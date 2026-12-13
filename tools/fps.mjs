@@ -1,7 +1,8 @@
 // Frame cost of the launch screen and every scene on the real GPU path: for each frame, the time from the frame's
 // start until the GPU has finished it (the scene's 2D drawing, its raster, the CRT shader), measured by waiting
 // on the WebGL context (gl.finish) after the app's frame. Each scene plays its whole natural length once.
-//   node tools/fps.mjs [--size 3840x2160] [--era tv] [--only id,id] [--v variant] [--min 120]
+//   node tools/fps.mjs [--size 3840x2160] [--era tv] [--only id,id] [--v variant] [--ver nerv] [--min 120]
+//   (--ver nerv: the NERV versions of the scenes that have two, src/ui/version.js)
 // Waiting for the GPU every frame stops the CPU and GPU overlapping, so the cost is an upper bound: a frame rate of
 // 1000 / cost or better is sustainable. The browser keeps its normal frame cadence: with the frame-rate cap and vsync
 // off the GPU saturates and the page stalls for 15–150 ms at random, which a capped display never sees, and headless
@@ -15,7 +16,7 @@ const [width, height] = String(o.size || '3840x2160')
   .split('x')
   .map(Number);
 const era = o.era || 'tv',
-  vq = o.v ? `&v=${o.v}` : '', // pins a scene variant, as in tools/shoot.mjs
+  vq = (o.v ? `&v=${o.v}` : '') + (o.ver ? `&ver=${o.ver}` : ''), // a scene variant and the version, as in tools/shoot.mjs
   min = +(o.min || 120),
   only = o.only ? String(o.only).split(',') : null;
 const srv = await serve();
@@ -54,7 +55,8 @@ console.log(
   `FRAME COST ${width}x${height} era=${era} gpu=${gpu}\n(avg ms / 1% low as fps / slowest frame ms @ scene time, its JS ms)`
 );
 await new Promise(r => setTimeout(r, 1000));
-if (!only || only.includes('standby')) row('standby', JSON.parse(await page.eval(`(${SAMPLE})(4000).then(JSON.stringify)`)));
+if (!only || only.includes('standby'))
+  row('standby', JSON.parse(await page.eval(`(${SAMPLE})(4000).then(JSON.stringify)`)));
 await page.goto(srv.url + `?scene=dash&hud=0&era=${era}&seed=7${vq}`);
 await page.waitFor('document.fonts.status==="loaded"');
 await new Promise(r => setTimeout(r, 1500));

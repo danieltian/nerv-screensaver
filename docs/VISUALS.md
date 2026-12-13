@@ -84,6 +84,19 @@ The scenes are always shot **straight on** (owner, 2026-12-12: "Remove the off-a
 
 - **Text:** `T` fills a line, `TS` fills it over an outline. `TI` takes `T`'s arguments plus an outline width last, and draws the line as a cached picture placed on whole device pixels. Use it for large words that stay the same for many frames (titles, headers, status bands). The GPU caches glyphs per size, and at 4K a board of big words at a dozen sizes overflows that cache, so the frame rasterises every glyph again (restraint's ending cost 11 ms a frame, its 1% low 68 fps). Changing numbers stay on `T` or `seven()`. Outlined text (`TS`, `strokeText`) is never cached by the browser, so a screen full of it is set once into a layer (`sysboot`).
 
+## The NERV versions (2026-12-12)
+
+The original scenes' second versions (`src/scenes/<id>.nerv.js`, DECISIONS.md §13) follow the reference stills more strictly than the originals:
+
+- a black field and one subject per screen, big;
+- two or three era colours per screen (`A(key)`), black text on filled slabs;
+- a few small boxed labels at the corners or on the subject (`lbox`, `mbox`, `cap()`);
+- giant condensed words (`big()`, cached through `TI`), giant Mincho, flat slabs, fat bars;
+- thin vector line work for data, and repetition (columns of bars, a wall of one word, a hex lattice);
+- no panels with title bars, no tables of many rows, no gradients, nothing tilted.
+
+Each borrows one device from the stills; SCENES.md lists which. They lay out on `stage()` (`src/core/nerv.js`): a stage whose short side is 900 units, so 1600 × 900 on 16:9 and 900 × about 1950 on a tall phone, with a portrait arrangement of their own.
+
 ## Reference material
 
 - `screenshots\` in the reference folder outside the repo: 173 frames grabbed from the reference videos.

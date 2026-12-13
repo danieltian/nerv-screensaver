@@ -5,7 +5,7 @@ import { retarget } from '../core/canvas.js';
 import { state } from '../core/state.js';
 import { E } from '../core/era.js';
 import { AU } from '../audio/engine.js';
-import { EVS, loadScene, loaded } from '../scenes/registry.js';
+import { EVS, VER, loadScene, loaded, makeOf } from '../scenes/registry.js';
 import { makeDash } from '../dash/layout.js';
 import { drawDash } from '../dash/chrome.js';
 
@@ -98,7 +98,7 @@ function render(id) {
       clear();
       drawDash(0);
     } else {
-      const o = EVS[id].make(),
+      const o = makeOf(EVS[id])(),
         at = AT[id] ?? 3;
       for (let t = 0; t < at - 1e-9; t += STEP) {
         clear();
@@ -154,8 +154,9 @@ function next() {
 }
 // build (or rebuild after an era change) the icons of the list items: items = [[scene id, icon canvas], ...]
 export function buildPreviews(items) {
-  if (era === E.id) return;
-  era = E.id;
+  // the version slider (ui/version.js) changes the icons of the scenes that have two versions too
+  if (era === E.id + VER.v) return;
+  era = E.id + VER.v;
   queue = items.slice();
   if (!busy) {
     busy = true;

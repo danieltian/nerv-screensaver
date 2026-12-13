@@ -128,6 +128,17 @@ docs/                 these notes
 3. Add `['<id>', 'Display name']` to `SCENES` in `src/ui/scene-picker.js` so the scene shows in the picker. Its preview icon is drawn at 3 s; if another moment reads better, add it to `AT` in `src/ui/previews.js`.
 4. Check it with `node tools/shoot.mjs <id> --t 3`, then run `node tools/stress.mjs`.
 
+### Two versions of a scene (the NERV versions, 2026-12-12)
+
+The original scenes (`plugdepth` and every scene after it in the picker) each have a second, NERV version while the owner picks between them (DECISIONS.md §13):
+
+- **Files:** `src/scenes/<id>.nerv.js` beside `src/scenes/<id>.js`. It calls `EVN('<id>', <same era weights>, '<same mood>', make)` from `scenes/registry.js`, imported on its own line (`import { EVN } from './registry.js';`). `npm run scenes` adds its loader as a fifth item on the original's row of `scenes/index.js` and fails if the id, era weights or mood differ from the original's.
+- **Registry:** `EVS[id].alt` holds the NERV version's `make` and loader; `loadScene` loads both files and `loaded(id)` waits for both. `makeOf(e)` returns the make() of the version that plays (`VER.v`, 'orig' or 'nerv'); `startEvent` and the scene previews go through it.
+- **The slider:** `src/ui/version.js` (`#ver` in `index.html`) shows while the scene on screen has two versions. Its swap replays the scene's random state (`state.scene.rng`, `rngState()`/`setSeed()` in `core/util.js`) into the other version's make(), so a NERV version rolls its random draws in the same order as its original's make().
+- **Look:** `src/core/nerv.js` holds the versions' shared pieces: `stage()` (a black screen and a stage whose short side is 900 units), `cap()`, `big()`, `pen()`. `src/scenes/restraint.nerv.js` is the worked example.
+- **Tests:** `?ver=nerv` (`tools/shoot.mjs --ver nerv`) plays the NERV versions; the stress and perf runs draw both versions of every such scene (`<id>.nerv` in their reports). A version file not yet listed loads with `--import scenes/<id>.nerv.js`.
+- **Settling:** `node tools/keep-version.mjs nerv|orig <ids>` keeps one version and deletes the other file, then rewrites the list.
+
 ### Conventions
 
 - **Design space:**

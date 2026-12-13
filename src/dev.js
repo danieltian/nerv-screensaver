@@ -9,6 +9,8 @@
 //                        + up, out from the screen), its heading and roll in degrees and its lens (ui/freecam.js)
 //   ?seed=123            repeatable randomness
 //   ?v=error             pin a scene variant (scenes with variants read it themselves)
+//   ?ver=nerv|orig       which version plays where a scene has two (ui/version.js; not saved). The stress and perf
+//                        runs draw both versions of every such scene whatever it says.
 //   ?wid=hex,osc,route   monitor wall whose panels use these widgets, in order (repeats if needed)
 //   ?crt=0               no CRT pass
 //   ?view=0              the canvas holds the whole screen even in a close-up (render/crt.js GL.whole), to compare
@@ -31,8 +33,9 @@ import { machineryStart } from './audio/machinery.js';
 import { WID } from './dash/widget.js';
 import { makeDash, makePanel } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
-import { EVS, loadAll } from './scenes/registry.js';
+import { EVS, VER, loadAll } from './scenes/registry.js';
 import { GL } from './render/crt.js';
+import { setVer } from './ui/version.js';
 import { applyDur, startEvent } from './app.js';
 
 const STEP = 1 / 30;
@@ -95,16 +98,20 @@ function stress(only) {
       setEra(ERAS[era]);
       for (const id in EVS) {
         if (!want(id)) continue;
-        try {
-          startEvent(id);
-          for (let lt = 0; lt < state.scene.dur + 0.5; lt += 0.1) {
-            state.now += 0.1;
-            state.scene.draw(state.now - state.scene.t0, 0.1);
-            n++;
+        // both versions where the scene has two (scenes/registry.js)
+        for (const v of EVS[id].alt ? ['orig', 'nerv'] : ['orig'])
+          try {
+            VER.v = v;
+            startEvent(id);
+            for (let lt = 0; lt < state.scene.dur + 0.5; lt += 0.1) {
+              state.now += 0.1;
+              state.scene.draw(state.now - state.scene.t0, 0.1);
+              n++;
+            }
+          } catch (e) {
+            errs.push(`${era}/${id}${v === 'nerv' ? '.nerv' : ''}@${w}x${h}: ${e.message}`);
           }
-        } catch (e) {
-          errs.push(`${era}/${id}@${w}x${h}: ${e.message}`);
-        }
+        VER.v = 'orig';
       }
       for (let rep = 0; rep < (only ? 0 : 4); rep++) {
         try {
@@ -159,7 +166,15 @@ function stress(only) {
 
 function perf() {
   const rows = [];
-  for (const id in EVS) {
+  for (const [id, v] of Object.keys(EVS).flatMap(id =>
+    EVS[id].alt
+      ? [
+          [id, 'orig'],
+          [id, 'nerv'],
+        ]
+      : [[id, 'orig']]
+  )) {
+    VER.v = v;
     const t0 = performance.now();
     startEvent(id);
     const make = performance.now() - t0;
@@ -179,8 +194,9 @@ function perf() {
         mx = Math.max(mx, d);
       }
     }
-    rows.push([id, make, tot / 140, mx]);
+    rows.push([id + (v === 'nerv' ? '.nerv' : ''), make, tot / 140, mx]);
   }
+  VER.v = 'orig';
   rows.sort((a, b) => b[2] - a[2]);
   state.scene = makeDash();
   state.scene.t0 = state.now;
@@ -190,7 +206,7 @@ function perf() {
       rows
         .map(
           r =>
-            `${r[0].padEnd(11)} ${r[1].toFixed(1).padStart(6)} ${r[2].toFixed(2).padStart(7)} ${r[3].toFixed(1).padStart(7)}`
+            `${r[0].padEnd(16)} ${r[1].toFixed(1).padStart(6)} ${r[2].toFixed(2).padStart(7)} ${r[3].toFixed(1).padStart(7)}`
         )
         .join('\n')
   );
@@ -346,6 +362,7 @@ export async function setup(q) {
     GL.on = false;
     document.body.classList.remove('gl');
   }
+  if (q.has('ver')) setVer(q.get('ver'), false);
   if (q.get('stress') === '1') return stress(q.has('only') ? q.get('only').split(',') : null);
   if (q.get('audiotest') === '1') return audioTest();
   if (q.get('perf') === '1') return perf();

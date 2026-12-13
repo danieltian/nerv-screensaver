@@ -10,7 +10,7 @@ import { stepScene } from './scene-picker.js';
    - Trackpads (macOS): a two-finger horizontal swipe arrives as a burst of horizontal wheel events, momentum
      included; one burst steps once. Horizontal wheel events are taken from the browser, so its back/forward swipe
      doesn't leave the page (styles.css also sets overscroll-behavior). */
-const SKIP = '#hud,#gear,#boot,#fps,#fpsG,#scList,#sceneToast,#pad';
+const SKIP = '#hud,#gear,#boot,#fps,#fpsG,#scList,#sceneToast,#pad,#ver';
 const skip = t => t && t.closest && t.closest(SKIP);
 
 let stroke = null,

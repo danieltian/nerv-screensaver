@@ -108,6 +108,56 @@ Every full-screen scene, its file, its mood (the music's level under it, and unt
 | `firesupp` | Fire suppression | battle | `{tv:1.3,eoe:1.3,rb:1}` | — (original) |
 | `selftest` | MAGI self-diagnostic | plan | `{tv:1.2,eoe:1.2,rb:1.2}` | — (original) |
 
+## NERV versions (2026-12-12)
+
+Every original scene (`plugdepth` and everything after it in the picker) also has a NERV version, `src/scenes/<id>.nerv.js`, redrawn in the 1995 monitors' language (DECISIONS.md §13, VISUALS.md → *The NERV versions*). The slider at the foot of the screen picks which plays; `?ver=nerv` / `tools/shoot.mjs --ver nerv` capture them. Each keeps its original's timeline, variants (`?v=`) and sounds, and rolls the same random draws, so both versions show the same run. Stills are `videoframe_<n>.png` in the reference folder's `screenshots\`.
+
+| id | device | stills | what it shows |
+|---|---|---|---|
+| `plugdepth` | sparse bars on an axis (LIFE) | 57855 | four slab bars (LCL fill, pressure, O2, temperature) on ±0 with a SAFETY LINE, one depth ruler, giant ENTRY PLUG |
+| `restraint` | START / DECONTAM columns | 93823, 102843 | a column per lock group, a fat bar per bolt, red until it lets go; ALL RELEASED card |
+| `orbit` | concentric rings | 16327, 51226 | the Earth as a ring, orbits, radar fixes, impact bands narrowing in steps, TIME TO IMPACT |
+| `blast` | topographic map | 27397 | red contour line work, damage rings stepping out, giant yield, 総員退避 slab |
+| `geofront` | section line work | 28400, 103217 | one-colour cross-section, the car stepping down the shaft, giant 断面, outlined depth |
+| `selfdestruct` | word card + MAGI slabs | 8875, 5747 | the MAGI vote as flat slabs, then a red card with the giant countdown; CANCELLED or NO SIGNAL |
+| `seismic` | vertical signal traces | 5217 | one green trace per station, P and S ticks, a red time line, giant magnitude |
+| `catapult` | stepped line (BORDER LINE) | 23228 | the route as a staircase of sections, points throwing, ROUTE SET / LAUNCH / 発進 LIFT-OFF |
+| `radar` | concentric defense screen | 16327 | rings and spokes, a flat sweep stepping on twos, one boxed hostile, TIME TO INTERCEPT |
+| `sonar` | noise field | 7983, 11470 | the waterfall as speckle with one white track, ping ticks, CLASSIFYING |
+| `shelters` | hex lattice | 12250, 12904 | a hexagon per shelter filling and sealing, giant 避難 / 状況, a held gate in red |
+| `recon` | topographic map | 27397 | red topo line work, hard zoom steps ×1–×64, ENHANCE, TARGET ACQUIRED |
+| `thermal` | rainbow surface | 34356 | the heat field as flat posterised bands under green + crosses, the tracking box, OVER RANGE / SOURCE LOCKED |
+| `bulkhead` | MAGI line shot | 103217 | giant 隔壁 / 閉鎖, a code block, the thin-line cutaway with red doors dropping |
+| `turrets` | rows of segmented bars | 87242 | a row of ammunition bars per battery, volleys, CEASE FIRE / EFFECT: NONE |
+| `lissajous` | wave weave | 3098 | one scope frame, the X-Y figure as a weave of its last drawings, giant ratio, SYNC LOCKED |
+| `cityshift` | diagonal-stripe columns | 28871, 32412 | every building a striped column sinking to its ground line, dashed ghosts, a giant step word |
+| `weather` | contour lines with corner numbers | 9694, 10062 | isobars and level lines, eight-place corner numbers, giant AZ / EL |
+| `comms` | support-line diagram | 17830 | numbered plates on thick lines round the HQ hexagon; cut lines red and broken |
+| `cardio` | psychograph frame | 6492, 169946 | the line grid with crosses, one ECG trace, TACHYCARDIA boxes, sedative cells |
+| `horizon` | capture ellipse in a frame | 81120 | the drop zone as a flat ellipse, the horizon as one line, release countdown |
+| `bakelite` | sparse bars on an axis (CIRCULATION PUMP) | 70494 | the resin level as a stepped line, sections curing into bar stacks, the pumps on the floor |
+| `cable` | giant word card | 8875 | EXTERNAL flipping to INTERNAL, the cable as one thick line, the 5:00 countdown |
+| `cipher` | wall of one word | 135877, 4304 | a wall of ENCODED resolving a column at a time into the plain text |
+| `freight` | tall labelled columns | 21233, 111157 | a thin ladder per shaft, the cars as blocks, a giant count at destination |
+| `teletype` | terminal dump | 10477, 66166 | a full screen of green monospace printing on twos, the big job number |
+| `jamming` | intruder bands | 104987 | the band as full-height colour bands, jammers red, boxed LINK labels, LINK LOST card |
+| `satlink` | hexagon node network | 16558, 20027 | a honeycomb of links, the route lighting hop by hop, giant AZ / EL |
+| `traffic` | + grid with labels | 877 | the road network over the + grid, closed roads red, the detour dashed green |
+| `grid` | support-line diagram (upright bus) | 17830 | supplies and feeders as thick lines, breakers as slabs, giant frequency |
+| `perimeter` | giant boxed word + a column of labels | 153212, 14527 | one giant word (SECURE … BREACHED) and the zones as rows of beam bars |
+| `spectrum` | sparse bars on an axis | 70494 | the spectrum as thin bars, picked lines boxed with their element, giant match % |
+| `chrono` | red field with a giant time | 108904 | the master time giant on red, the stations locking in a black band |
+| `airlock` | word card (DANGER) | 8875 | the step word giant in a black band, boxed Mincho above, the pressure below |
+| `crane` | plate overlay | 31191, 31258 | the load as flat plates with red callout lines, the hook route as one line |
+| `vault` | MAGI outline shot | 103217 | a framed line drawing of the door, boxed corner kanji, a code block, bolts withdrawing |
+| `radiation` | energy observation field | 165892 | the dose as a stepped green field, the excess barred orange, giant Mincho steps |
+| `lifesupport` | stacked boxes + stepped line | 23228 | scrubber and fan boxes with lamps, CO2 as bars against a BORDER LINE |
+| `tapelib` | orange data sheets | 7729, 8077 | three orange catalogue sheets, the picker on its lane, the drives |
+| `analyzer` | psychograph frame, stepped traces | 169946, 169654 | the bus lines as stepped traces in the line grid, decode, a boxed glitch |
+| `access` | PASSWORD prompt + LOST card | 72833, 89841 | a badge prompt, DENIED cards, the plan as one thin line drawing |
+| `firesupp` | DANGER card | 8875 | the countdown to release giant in a black band between boxed kanji, four zone bars |
+| `selftest` | MAGI slabs + giant Mincho | 5747, 119694 | the three MAGI as flat slabs, giant 自己診断, the memory wall, the fault code |
+
 ## Variants, arcs and decisions
 
 Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.mjs --v`) where noted.

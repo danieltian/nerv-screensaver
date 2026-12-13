@@ -7,6 +7,7 @@
 // Options: --era tv|eoe|rb (tv)  --t seconds (4)  --size 1280x720  --free x,y,z,yaw,pitch,roll,fov (the free cam)
 //          --seed n (7)  --wid ids  --crt 0  --out dir (shots)  --nogpu  --import scenes/new.js
 //          --t also takes a list: --t 0.5,1,2.25 shoots each time;  --v <variant> pins a scene variant
+//          --ver nerv  the NERV version of a scene that has two (src/ui/version.js) → shots/tv-plugdepth.nerv-t4.png
 import path from 'node:path';
 import { ROOT, args, launch, serve } from './browser.mjs';
 
@@ -45,6 +46,7 @@ for (const id of ids)
     if (o.free) q.set('free', String(o.free));
     // --v <variant>: scenes with variants (danger, word, alert …) pin one for the capture
     if (o.v) q.set('v', String(o.v));
+    if (o.ver) q.set('ver', String(o.ver));
     // --import scenes/new.js[,…]: modules not yet listed in scenes/index.js (new scenes in progress)
     if (o.import)
       String(o.import)
@@ -56,7 +58,7 @@ for (const id of ids)
     await page.waitFor('window.__nerv');
     await page.eval('document.fonts.ready.then(()=>new Promise(r=>setTimeout(r,400)))');
     await page.frames(3);
-    const file = path.join(out, `${era}-${id}${o.v ? '-' + o.v : ''}-t${t}.png`);
+    const file = path.join(out, `${era}-${id}${o.ver === 'nerv' ? '.nerv' : ''}${o.v ? '-' + o.v : ''}-t${t}.png`);
     await page.screenshot(file);
     const errs = page.errors.slice(before);
     if (errs.length) failed++;

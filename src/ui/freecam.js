@@ -30,7 +30,7 @@ import { booted, wake } from './controls.js';
    it is on, the steering keys steer (so F and S don't toggle full screen and sound: their buttons do), and a drag, a
    pinch or a swipe never changes the scene (ui/gestures.js); a click without a drag still does. The camera's values
    live in GL.free (render/crt.js); the CRT pass calls step() below once a frame before it draws them. */
-const SKIP = '#hud,#gear,#boot,#fps,#fpsG,#scList,#sceneToast,#pad',
+const SKIP = '#hud,#gear,#boot,#fps,#fpsG,#scList,#sceneToast,#pad,#ver',
   skip = t => t && t.closest && t.closest(SKIP),
   DEG = 180 / Math.PI,
   FOV = [8, 120],
