@@ -70,7 +70,7 @@ src/
     launch/
       index.js        the launch screen designs (id, name, loader) and PICKER (the evaluation bar); tools/keep-launch.mjs
       kit.js          their shared pieces: lstage, the warning, the checkboxes (boxes, tick), hit marks, key caps, the note
-      *.js            one file per design (37 while the owner chooses): export function draw(t, S)
+      *.js            one file per design (12 kept of 37, the bar still on): export function draw(t, S)
     controls.js       settings panel, keyboard, click-to-advance, LAUNCH (engage), SOUND (effects) and MUSIC switches
     toast.js          on-screen notices
 tools/                headless-browser tools (see Testing)

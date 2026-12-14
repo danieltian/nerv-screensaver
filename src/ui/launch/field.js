@@ -3,6 +3,7 @@
    left, in a row across the top on a tall screen); beside it LAUNCH black with accent type (inverted while the pointer
    is on it), the checkboxes and the note in black, and the warning in heavy red on a black slab. All type on the
    field is heavy so the glow doesn't smear it. */
+import { fontKey } from '../../core/type.js';
 import { AUDIO, CTA, EN, FB, FM, FR, JP, N1, N2, O, RED, SR, TOUCH, X, hit, hov, tick, tx, wd } from './kit.js';
 
 const K = '#000';
@@ -149,11 +150,23 @@ function slabK(w, h, stack) {
 }
 
 // the fan note in heavy black type, each sentence from a new line, wrapped to mw at z in lines of even length;
-// returns the height
+// returns the height. The breaks are found once per width, size and font state (a search of some 900 text
+// measurements, 1.6 ms a frame at 4K when it ran every frame)
+const NL = new Map();
 function noteK(x, y, mw, z, draw = true) {
   const f = FB(z, 800),
     ls = z * 0.05,
-    wrap = (s, mw) => {
+    key = `${mw.toFixed(1)}|${z}|${fontKey()}`,
+    L = NL.get(key) || noteLines(mw, f, ls);
+  if (!NL.has(key)) {
+    if (NL.size > 16) NL.clear();
+    NL.set(key, L);
+  }
+  if (draw) L.forEach((l, i) => tx(l, x, y + z * 0.74 + i * z * 1.45, f, K, 'left', 'alphabetic', 1, ls));
+  return z * 0.74 + (L.length - 1) * z * 1.45;
+}
+function noteLines(mw, f, ls) {
+  const wrap = (s, mw) => {
       const L = [];
       let cur = '';
       for (const wo of s.split(' ')) {
@@ -179,8 +192,7 @@ function noteK(x, y, mw, z, draw = true) {
     }
     L.push(...wrap(s, hi));
   }
-  if (draw) L.forEach((l, i) => tx(l, x, y + z * 0.74 + i * z * 1.45, f, K, 'left', 'alphabetic', 1, ls));
-  return z * 0.74 + (L.length - 1) * z * 1.45;
+  return L;
 }
 
 export function draw(t, { w, h, port }) {
