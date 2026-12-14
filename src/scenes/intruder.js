@@ -9,7 +9,9 @@ import { EV } from './registry.js';
 // one magenta spearhead pushes out of the column, narrowing in steps from partition to partition. Its tip probes —
 // jumping back and forth by 10–15 % of the width every 2–5 anime frames — while it advances: #2 at 0.1 s, back,
 // #3 at 1.2 s, a needle into #4 at 1.6 s, then the tip shimmers. The reference shot ends there (3.4 s); here a
-// second push takes #5 and a last one runs the needle off the screen.
+// second push takes #5 and a last one runs the needle off the screen. The whole spear also pulses (owner,
+// 2026-12-13, from the footage): every 2–3 anime frames it is redrawn at a new size, its steps between ~0.6× and
+// 1.15× their height (the first block between ~20 % and 40 % of the screen), and it swells over the shot.
 // colours sampled from the reference, set at about 4/7 of their value: the CRT glow lifts big saturated areas ~1.75×
 const BANDS = [
     [0, 0.225, ['#4a0006', '#610008', '#660009']],
@@ -46,12 +48,14 @@ const BANDS = [
     [7.8, 1.04],
   ],
   GROW = [
-    [0, 0.4],
-    [1.6, 1],
-    [3.4, 1],
-    [4.6, 1.2],
-    [7.8, 1.4],
-  ];
+    [0, 0.45],
+    [1.6, 1.05],
+    [3.4, 1.35],
+    [4.6, 1.45],
+    [7.8, 1.6],
+  ],
+  // the pulse: the largest size a drawing can take, as a factor of the spear's height
+  PMAX = 1.15;
 const track = (K, t) => {
   for (let i = 1; i < K.length; i++)
     if (t < K[i][0]) return lerp(K[i - 1][1], K[i][1], (t - K[i - 1][0]) / (K[i][0] - K[i - 1][0]));
@@ -75,6 +79,17 @@ EV('intruder', { tv: 2, eoe: 2.6, rb: 1 }, 'battle', () => {
       d = v;
     }
     return d;
+  };
+  // pulsing: a new size every 2–3 anime frames, for the whole spear and a little for each step on its own
+  const pulse = [];
+  for (let f = 0; f < 24 * 12; f += ri(2, 3)) pulse.push([f, rr(0.6, PMAX), STEPS.map(() => rr(0.86, 1.12))]);
+  const pulseAt = f => {
+    let p = pulse[0];
+    for (const q of pulse) {
+      if (q[0] > f) break;
+      p = q;
+    }
+    return p;
   };
   return flickered(
     {
@@ -109,7 +124,8 @@ EV('intruder', { tv: 2, eoe: 2.6, rb: 1 }, 'battle', () => {
           X.fillRect(a * W - W * 0.012, 0, W * 0.024, H);
         });
         // the spear: steps up to the tip, then a needle; the needle tip shimmers on every anime frame
-        const g = track(GROW, lt),
+        const [, pk, pj] = pulseAt(f),
+          g = track(GROW, lt) * pk,
           tip = Math.max(0.23, track(TIP, lt) + (lt > 0.12 ? probeAt(f) : 0)),
           sh = (hash(f * 1.93) - 0.5) * 0.012,
           cy = H * yc;
@@ -118,10 +134,10 @@ EV('intruder', { tv: 2, eoe: 2.6, rb: 1 }, 'battle', () => {
         X.shadowBlur = SH * 0.018;
         X.fillStyle = '#7a1354';
         let x0 = 0.225;
-        for (const [x1, hh] of STEPS) {
+        for (const [i, [x1, hh]] of STEPS.entries()) {
           if (tip <= x0) break;
           const e = Math.min(x1, tip),
-            h = hh * g * SH;
+            h = Math.min(hh * g * pj[i], i ? 1 : 0.4) * SH;
           X.fillRect(x0 * W, cy - h, (e - x0) * W + 1, h * 2);
           x0 = x1;
         }
@@ -190,7 +206,7 @@ EV('intruder', { tv: 2, eoe: 2.6, rb: 1 }, 'battle', () => {
           // runs off the right edge
           const m = MW('INTRUDER', FB(100, 900)) / 100,
             fit = ax => Math.min(H * 0.1, (W * 0.97 - ax) / (m * 0.8 + 0.14)),
-            base = cy + STEPS[0][1] * GROW[GROW.length - 1][1] * SH,
+            base = cy + Math.min(0.4, STEPS[0][1] * GROW[GROW.length - 1][1] * PMAX * 1.12) * SH,
             ax = H * 0.93 - fit(W * 0.24) * 2.62 > base ? W * 0.24 : W * 0.36,
             room = W * 0.97 - ax,
             af = fit(ax),

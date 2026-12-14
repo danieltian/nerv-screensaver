@@ -187,9 +187,9 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
   - `vote`: asymmetric blinks (4/2, 審議中 9/3).
   - `hack`: the ep-13 intrusion timeline with a blocky blue dissolve.
   - `code`: CODE:132, a fresh random set of lit panels every anime frame.
-- **netmap / net3d / magihex**: strict two-cel swaps every anime frame; net3d's one-cel elements (ray fans, node rings, status panels) at about half strength (owner). Over the scene, the netmap web thickens, net3d's links are cut, and the "696" rows bury the MAGI badge (the footage reads 666; ours reads 696 at the owner's request).
+- **netmap / net3d / magihex**: strict two-cel swaps every anime frame; net3d's one-cel elements (ray fans, node rings, status panels) at about half strength (owner); the yellow ray fans a little stronger since 2026-12-13 (.62 opacity, was .45: "a little more opaque"). Over the scene, the netmap web thickens, net3d's links are cut, and the "696" rows bury the MAGI badge (the footage reads 666; ours reads 696 at the owner's request).
 - **protect**: nothing rotates. A 1 s cycle of hold → dark ripple → counters tick (`000,000 sec.`). It reads PROTECT NO. 696 (666 in the footage, changed at the owner's request); the mint field is groups of 6-9-6, turned upright in the lower half so none read 969.
-- **intruder**: a stepped magenta spear probing forward, under the CRT flicker with its occasional tears (`crtFlicker`).
+- **intruder**: a stepped magenta spear probing forward, under the CRT flicker with its occasional tears (`crtFlicker`). As in v4-S34a it pulses (since 2026-12-13, owner: "supposed to pulse more"): a new size every 2–3 anime frames, 0.6–1.15× (each step a little on its own), swelling over the shot.
 - **logic**: green → red state machine, ending in the MAIN close-up.
 
 ### Graphs
@@ -235,7 +235,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
   - The lists counter-scroll.
   - An original armoured giant (not the series' unit): a streaked helmet-and-shoulders profile on the left and the whole figure from a low three-quarter angle on the right, framed and coloured after the footage, under the CRT flicker.
   - Alarm state in 75 % of showings: the lists red out, then the middle block strobes at 12 Hz.
-- **bodymesh**: a meshed human body 7.5 heads tall, lofted from smooth cross-section tubes with clean silhouettes and joint seams, pale ring markers (fingertips too); framings joined by a 0.37 s right-to-left hard wipe.
+- **bodymesh** (`?v=head|hand`): a meshed human body 7.5 heads tall, lofted from smooth cross-section tubes with clean silhouettes and joint seams, pale ring markers (fingertips too); framings joined by a 0.37 s right-to-left hard wipe. The second close-up is the head (with the neck and a shoulder) or the reaching hand, picked at random (2026-12-13; it framed the crotch before).
 - **deleted**:
   - `records`: in-scene bezel; DELETED wipes on twos.
   - `board`: slots breaking.

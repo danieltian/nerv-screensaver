@@ -1,5 +1,5 @@
 import { H, W, X } from '../core/canvas.js';
-import { TAU, clamp, mkOnce, rr } from '../core/util.js';
+import { TAU, chance, clamp, mkOnce, rr } from '../core/util.js';
 import { L } from '../core/draw.js';
 import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
@@ -639,9 +639,13 @@ EV('bodymesh', { tv: 1.6, eoe: 1.4, rb: 1.2 }, 'plan', () => {
     });
     return c;
   };
-  // the close-ups' centres and zooms, chosen once; the framings are painted again if the screen turns
-  const c1 = [rr(1.05, 1.25), rr(0.3, 0.4), rr(2, 2.3)],
-    c2 = [rr(0.55, 0.8), rr(0.6, 0.72), 2.1],
+  // the close-ups' centres and zooms, chosen once; the framings are painted again if the screen turns. The second
+  // is the head (with the neck and a shoulder; it sits at 1.76, 0.16) or the reaching hand (≈0.54, 0.31), not the
+  // crotch it used to frame (owner, 2026-12-13); ?v=head|hand pins one
+  const pin = new URLSearchParams(location.search).get('v'),
+    head = pin === 'head' || (pin !== 'hand' && chance(0.5)),
+    c1 = [rr(1.05, 1.25), rr(0.3, 0.4), rr(2, 2.3)],
+    c2 = head ? [rr(1.56, 1.64), rr(0.2, 0.26), 2.2] : [rr(0.5, 0.58), rr(0.29, 0.35), 2.4],
     HOLD = 2.4,
     WIPE = 22 / 60;
   let shots;

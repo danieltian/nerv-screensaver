@@ -294,10 +294,11 @@ EV('net3d', { tv: 1.4, eoe: 1.2, rb: 1.8 }, 'tension', () => {
       X.closePath();
       X.stroke();
       if (celA) {
-        // cel A: the ray fans, thinning as links are cut
+        // cel A: the ray fans, thinning as links are cut (at .45 opacity from 2026-12-11; "a little more opaque",
+        // owner 2026-12-13: .62)
         const tq = (tf * 5) / 24;
         let n = 0;
-        X.strokeStyle = 'rgba(244,234,168,.45)';
+        X.strokeStyle = 'rgba(244,234,168,.62)';
         X.lineWidth = 1.5;
         X.beginPath();
         fan.forEach((f, i) => {
