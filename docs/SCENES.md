@@ -193,7 +193,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 - **logic**: green → red state machine, ending in the MAIN close-up.
 
 ### Graphs
-- **brain**: four looks (calm, active, dark red, dying). Traces always scroll down.
+- **brain** (`?v=calm|active|red|dying`): four looks (calm, active, dark red, dying). Traces always scroll down; the dying look's held steps only shrink the signal (until 2026-12-13 they were still pictures, which read as "the lines not moving at all").
 - **fieldlines**: a one-way relaxation with a colour sweep; readouts loop 5 values per anime frame and shrink to zero.
 - **harmonics**: the bundle never travels; three colour copies converge, then snap to pale pink. Rei variant in 35 % of showings. Strands and ties are pre-rasterised masks, tinted and blitted per bundle (see DECISIONS §12, Frame rate).
 - **psycho**:

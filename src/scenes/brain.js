@@ -37,7 +37,9 @@ const VAR = {
     tr: '#92e3a9',
     lw: 2,
   },
-  // v4-S40c: indigo → grey-blue → olive, thin pale traces dying in held steps; the tops turn violet
+  // v4-S40c: indigo → grey-blue → olive, thin pale traces dying in held steps; the tops turn violet. The traces
+  // scroll down like the others (owner, 2026-12-13: held stills read as "the lines not moving at all"); each step
+  // draws a new, smaller signal
   dying: {
     g0: ['#3d398e', '#676e96', '#66705a'],
     g1: ['#3d1a6e', '#5c5e8c', '#5c6440'],
@@ -46,12 +48,14 @@ const VAR = {
     lw: 1.3,
   },
 };
+// ?v=calm|active|red|dying pins a look (test and capture URLs)
+const pinQ = () => new URLSearchParams(location.search).get('v') || '';
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 // the CRT glow roughly doubles large flat fields, so the bars are drawn at ~55 % of the sampled colours
 const mix = (a, b, k) => `rgb(${a.map((v, i) => Math.round(lerp(v, b[i], k) * 0.55)).join(',')})`;
 
 EV('brain', { tv: 2, eoe: 1.6, rb: 1 }, 'plan', () => {
-  const kind = pick(['calm', 'calm', 'active', 'red', 'dying']),
+  const kind = VAR[pinQ()] ? pinQ() : pick(['calm', 'calm', 'active', 'red', 'dying']),
     V = VAR[kind],
     g0 = V.g0.map(rgb),
     g1 = V.g1.map(rgb),
@@ -157,8 +161,8 @@ EV('brain', { tv: 2, eoe: 1.6, rb: 1 }, 'plan', () => {
           } else if (kind === 'dying') {
             a = step >= nStep ? 0 : Math.pow(0.68, step) * (0.35 + 0.65 * sm(clamp((u - 0.25) * 2, 0, 1)));
           }
-          // dying: each held drawing is a new still; red: noisy channels boil on every anime frame
-          const pos = kind === 'dying' ? u + step * 3.7 : s + (kind === 'red' ? hash(af + c) * 0.01 : 0),
+          // dying: each step a new, smaller signal, still scrolling; red: noisy channels boil on every anime frame
+          const pos = kind === 'dying' ? s + step * 3.7 : s + (kind === 'red' ? hash(af + c) * 0.01 : 0),
             v = a ? sig(c, pos, af) : 0,
             x = tx + v * a * amp * (STY[c] === 'sine' ? 0.9 : 0.62);
           y ? X.lineTo(x, y) : X.moveTo(x, y);
