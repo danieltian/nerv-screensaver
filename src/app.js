@@ -18,6 +18,7 @@ import { verShow } from './ui/version.js';
 
 state.cyc = +LS.get('nerv-cycle', '0') || 0;
 AU.mus = LS.get('nerv-mus', '1') === '1';
+AU.fx = LS.get('nerv-fx', '1') === '1';
 AU.vol = clamp(+LS.get('nerv-vol', '70') / 100, 0, 1);
 // a change of screen: usually the 0.8 s glitch with a black midpoint; sometimes a hard cut as in the footage,
 // either one white field between the two screens (v4-S23b–S26) or about three black frames (v4-S19 → S20a, v4-S20b)

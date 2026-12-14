@@ -65,8 +65,13 @@ src/
                       on a touch screen the pad (#pad): thumb stick, tilt and height buttons
     previews.js       the listbox's square preview icons, each drawn by its scene's own code
     fps.js            the frame-rate counter under the options tab
-    standby.js        the launch screen, drawn on the canvas until LAUNCH (by the frame loop while `state.standby`)
-    controls.js       settings panel, keyboard, click-to-advance, start dialog, sound on/off
+    standby.js        the launch screen's host: picks a design, draws it until LAUNCH (frame loop, `state.standby`),
+                      lays #bGo #bFx #bMu over it, the evaluation bar (#lvar), the SOUND / MUSIC checkboxes' state
+    launch/
+      index.js        the launch screen designs (id, name, loader) and PICKER (the evaluation bar); tools/keep-launch.mjs
+      kit.js          their shared pieces: lstage, the warning, the checkboxes (boxes, tick), hit marks, key caps, the note
+      *.js            one file per design (17 while the owner chooses): export function draw(t, S)
+    controls.js       settings panel, keyboard, click-to-advance, LAUNCH (engage), SOUND (effects) and MUSIC switches
     toast.js          on-screen notices
 tools/                headless-browser tools (see Testing)
 docs/                 these notes
@@ -193,6 +198,7 @@ All tools start the static server on a free port and drive headless Edge or Chro
 | `npm run scenes` (`node tools/scene-list.mjs [--check]`) | rewrites `src/scenes/index.js` from the scenes' `EV()` calls (`--check`: fail if it is out of date) |
 | `node tools/host-test.mjs` | before republishing the artifact: serves only the published files (no `music/`) and checks the show starts and hand-loaded MP3s play and survive a reload (`--list` prints the file set) |
 | `node tools/perf.mjs --size 1920x1080` | per-scene setup and draw cost (worst case: each draw is forced to finish) |
+| `node tools/launch-shots.mjs [ids] [--t 2] [--sizes desk,phone]` | the launch screen designs at eight screen shapes (16:9, 21:9, 4:3, square, phone both ways as touchscreens, 3:4 tablet, 9:16), held at `?lt=`; a sheet per design in `shots/launch/` |
 | `node tools/fps.mjs [--size 3840x2160] [--only id,id]` | live frame cost of the launch screen and every scene over its whole run on the real GPU path (drawing, raster, CRT shader), with the 1% low as fps; the 120 fps check |
 | `python tools/video/analyze.py <NERV folder>/videos/x.mp4 out/` | frame-by-frame segmentation of a reference video (see `docs/VIDEO-ANALYSIS.md`) |
 | `npm test` | stress plus audio test |

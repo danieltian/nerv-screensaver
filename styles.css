@@ -1031,10 +1031,79 @@ body.ver #sceneToast {
   border: 0;
   cursor: pointer;
 }
-#bGo:focus-visible,
-#bQuiet:focus-visible {
+#bGo:focus,
+#bFx:focus,
+#bMu:focus {
+  outline: none;
+}
+body.kbd #bGo:focus-visible,
+body.kbd #bFx:focus-visible,
+body.kbd #bMu:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 5px;
+}
+/* on the launch screen the options tab and the frame counter are hidden until LAUNCH (owner, 2026-12-13;
+   main.js sets the class, controls.js engage takes it off) */
+body.standby #gear,
+body.standby #fps,
+body.standby #fpsG {
+  display: none;
+}
+/* while the owner chooses between the launch screens (src/ui/launch/index.js PICKER): a bar at the foot naming the one
+   showing, with the previous and next ones either side, in the strip the drawing leaves clear (standby.js FOOT) */
+#boot #lvar {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  height: 40px;
+  border: 2px solid var(--c);
+  background: #000;
+  color: var(--c);
+  -webkit-tap-highlight-color: transparent;
+}
+#boot #lvar[hidden] {
+  display: none;
+}
+#boot #lvar button {
+  position: static;
+  width: 48px;
+  display: grid;
+  place-items: center;
+  color: var(--c);
+}
+#lvar button svg {
+  width: 12px;
+  height: 14px;
+}
+#lvP {
+  border-right: 2px solid var(--c) !important;
+}
+#lvX {
+  border-left: 2px solid var(--c) !important;
+}
+#lvar button:hover {
+  background: var(--c);
+  color: #000;
+}
+#lvar button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+#lvN {
+  display: flex;
+  align-items: center;
+  min-width: 230px;
+  justify-content: center;
+  padding: 0 16px;
+  font:
+    700 16px/1 'Archivo Narrow',
+    'Arial Narrow',
+    sans-serif;
+  letter-spacing: 0.1em;
+  white-space: pre;
 }
 .vh {
   position: absolute;

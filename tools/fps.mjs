@@ -9,7 +9,9 @@
 // frame intervals are not representative either, so neither is used. Unlike tools/perf.mjs there is no pixel
 // readback, so the canvas stays on the GPU as it does in use.
 // Prints per scene: average cost, the 1% worst (as fps), the slowest frame and when it happened, and its JS share.
-import { args, launch, serve } from './browser.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT, args, launch, serve } from './browser.mjs';
 
 const o = args();
 const [width, height] = String(o.size || '3840x2160')
@@ -55,8 +57,16 @@ console.log(
   `FRAME COST ${width}x${height} era=${era} gpu=${gpu}\n(avg ms / 1% low as fps / slowest frame ms @ scene time, its JS ms)`
 );
 await new Promise(r => setTimeout(r, 1000));
+// the launch screen: each of its designs (src/ui/launch/index.js), 'standby' in --only for all of them
 if (!only || only.includes('standby'))
-  row('standby', JSON.parse(await page.eval(`(${SAMPLE})(4000).then(JSON.stringify)`)));
+  for (const [, id] of fs
+    .readFileSync(path.join(ROOT, 'src/ui/launch/index.js'), 'utf8')
+    .matchAll(/^\s*\['([\w-]+)'/gm)) {
+    await page.goto(srv.url + `?era=${era}&seed=7&launch=${id}`);
+    await page.waitFor(`document.body.dataset.launch === '${id}' && !document.getElementById('load')`);
+    await new Promise(r => setTimeout(r, 500));
+    row('launch:' + id, JSON.parse(await page.eval(`(${SAMPLE})(3000).then(JSON.stringify)`)));
+  }
 await page.goto(srv.url + `?scene=dash&hud=0&era=${era}&seed=7${vq}`);
 await page.waitFor('document.fonts.status==="loaded"');
 await new Promise(r => setTimeout(r, 1500));

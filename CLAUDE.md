@@ -46,9 +46,13 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 - **Sound:**
   - Since 2026-12-10 the effects are the ones in the three sound-design videos (v1–v3, not v4) and, since 2026-12-11, the owner's "new set" of three clips, cut per shot into `sfx/` and played with the scene that draws that shot (`src/audio/cues.js`, `docs/AUDIO.md`).
   - Since 2026-12-11 synthesized machinery plays among them for variety and more mechanical sound: a layer under every scene's bed that follows the cut effects' profile, and part of each event (`src/audio/machinery.js`).
+  - SOUND (the effects) and MUSIC are separate switches since 2026-12-13, set at LAUNCH by the launch screen's checkboxes; the audio runs while either is on.
   - A scene's sound lasts the **whole scene**: its shots are joined and looped seamlessly until the next scene. The owner rejected sub-second snippets.
   - The synthesized set is the fallback (hosted copy, or before extraction). Its brief still stands: mechanical and 1990s (keyboards, relays, switches, counters, drives, printer, bells, buzzers, freight lift), never tonal "beep boop", modal synthesis.
-- **Launch screen:** no dialog box: the canvas draws the whole launch screen (`src/ui/standby.js`, the "console": a hazard column with the epilepsy warning, and the LAUNCH plate with its controls in a black, outlined panel over the hex lattice, since 2026-12-11 so it stands out; at most about one screen height wide, centred, since 2026-12-12); `#boot` only holds transparent buttons over the drawn plates. The 設定 / OPTIONS tab is shown dimmed and disabled until LAUNCH.
+- **Launch screen:** no dialog box: the canvas draws the whole launch screen; `#boot` only holds transparent buttons over the drawn places.
+  - **Seventeen designs under evaluation (2026-12-13):** one file each in `src/ui/launch/` (listed in `index.js`, shared pieces in `kit.js`, host `src/ui/standby.js`); each load picks one at random, and a bar at the foot names it with ◀ ▶ to step through them (← → too). When the owner has chosen: `node tools/keep-launch.mjs <ids>` (deletes the rest and turns the bar off; more than one kept stays random per load). See DECISIONS.md §14.
+  - Every design keeps the epilepsy warning (nothing flashes beside it), LAUNCH, the 音響 SOUND and 音楽 MUSIC checkboxes (no START WITHOUT SOUND) and the fan note.
+  - The 設定 / OPTIONS tab and the FPS counter are hidden until LAUNCH (2026-12-13).
 - **Loading:** show the page as soon as possible and preload the rest behind it (2026-12-11).
   - `index.html` shows a plain loading screen (system monospace, TV orange) from the first paint until the launch console's own fonts are in (at most 3 s). The web-font stylesheet never blocks.
   - Effects are fetched as Ogg Opus (`tools/sfx/compress.mjs`, WAV as the fallback). Audio loads the music first (only the part that plays), then the scene on screen's cues, then the rest. See `docs/AUDIO.md`.
@@ -73,6 +77,7 @@ A full-screen generative screensaver that recreates the command-centre monitors 
 Tools live in `tools/` and need the server running. See `docs/ARCHITECTURE.md` → *Testing*.
 
 - **Screenshots of a scene at a fixed time and era:** `index.html?scene=psycho&era=tv&t=4.4&freeze=1&hud=0`, rendered by headless Edge (`tools/shoot.mjs`).
+- **Launch screen designs:** `index.html?era=tv&launch=signon&lt=2` holds one at 2 s; `node tools/launch-shots.mjs [ids]` shoots them at eight screen shapes (`shots/launch/`).
 - **Stress test:** every scene, widget and era at sizes from 300×200 to 4K (`tools/stress.mjs`).
 - **Audio test:** renders every effect offline and reports levels and NaNs (`tools/audio-test.mjs`).
 - **Per-scene detail:**

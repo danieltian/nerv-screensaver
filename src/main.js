@@ -1,6 +1,5 @@
 import './dash/widgets/index.js';
 import { state } from './core/state.js';
-import { APP } from './paths.js';
 import { resize } from './core/canvas.js';
 import { pick } from './core/util.js';
 import { IDB, LS } from './core/storage.js';
@@ -15,6 +14,7 @@ import { DASH_MOOD, applyDur, frame } from './app.js';
 import { $, bMus, vol } from './ui/dom.js';
 import { cycUI, trkUI, volFill } from './ui/controls.js';
 import { freeUI } from './ui/freecam.js';
+import { launchFonts } from './ui/standby.js';
 import './ui/fps.js';
 import './ui/gestures.js';
 
@@ -69,19 +69,16 @@ async function usedGlyphs() {
   nx.putImageData(id, 0, 0);
   $('noise').style.backgroundImage = `url(${nc.toDataURL()})`;
 }
-// The launch console's own faces and kanji come first, and the loading screen waits for these alone; then every
-// face and every kanji the scenes draw. The console's kanji are read from its own source, so they can't drift.
+// The launch screen's own faces and kanji come first, and the loading screen waits for these alone; then every
+// face and every kanji the scenes draw. The launch screen's kanji are read from its own source (ui/standby.js
+// launchFonts, which also loads the design picked for this visit), so they can't drift. (These run once this module
+// has, so state.standby is known: test and capture URLs load no launch screen.)
 const consoleFonts = !document.fonts
-  ? Promise.resolve()
+  ? Promise.resolve().then(() => state.standby && launchFonts())
   : fontCss()
       .then(() =>
-        fetch(new URL('src/ui/standby.js', APP), { cache: 'force-cache' })
-          .then(r => r.text())
-          .catch(() => '')
-      )
-      .then(t =>
         Promise.all([
-          document.fonts.load('900 40px "Noto Serif JP"', [...new Set(t.match(/[　-ヿ㐀-鿿＀-￯]/g) || [])].join('')),
+          state.standby && launchFonts(),
           document.fonts.load('900 20px "Archivo"'),
           document.fonts.load('800 20px "Archivo"'),
           document.fonts.load('700 20px "Archivo Narrow"'),
@@ -133,9 +130,13 @@ volFill();
 bMus.setAttribute('aria-pressed', String(AU.mus));
 state.scene = makeDash();
 state.scene.t0 = 0;
-// until LAUNCH the frame loop draws the launch screen (ui/standby.js), not a scene; test and capture URLs (any
-// query beyond ?era= and ?seed=) draw scenes from the start as before
-state.standby = [...new URLSearchParams(location.search).keys()].every(k => k === 'era' || k === 'seed');
+// until LAUNCH the frame loop draws the launch screen (ui/standby.js), not a scene, with the options tab and the frame
+// counter hidden (styles.css body.standby); test and capture URLs (any query beyond ?era=, ?seed=, ?launch= and ?lt=) draw
+// scenes from the start as before
+state.standby = [...new URLSearchParams(location.search).keys()].every(k =>
+  ['era', 'seed', 'launch', 'lt'].includes(k)
+);
+document.body.classList.toggle('standby', !!state.standby);
 // the loading screen (index.html): the program is running; it comes off once the web fonts are in, so the launch
 // console appears in its own type, or after 3 s with whatever has arrived. Test and capture URLs skip it.
 {

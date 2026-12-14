@@ -58,8 +58,8 @@ let bytes = 0;
    plus a chunk for the test-mode code that only capture URLs load (dev.js), each with a linked source map holding
    the original sources. styles.css is minified with its own map. Non-ASCII text stays literal (charset utf8): main.js
    reads the loaded scripts for the kanji they draw, to ask the web font for those glyphs early. The bundle keeps the
-   files' places that are looked up by URL: src/paths.js sits in src/ as the bundle does, and the launch console's
-   source (src/ui/standby.js) is copied as it is, since main.js reads its kanji first. */
+   files' places that are looked up by URL: src/paths.js sits in src/ as the bundle does, and the launch screens'
+   sources (src/ui/launch/) are copied as they are, since ui/standby.js reads their kanji first. */
 const skip = new Set();
 let preload = [];
 if (bundle) {
@@ -107,7 +107,8 @@ if (bundle) {
   for (const o of [...Object.keys(r.metafile.outputs), ...Object.keys(css.metafile.outputs)])
     bytes += fs.statSync(path.join(ROOT, o)).size;
   for (const f of files)
-    if ((f.startsWith('src/') && f.endsWith('.js') && f !== 'src/ui/standby.js') || f === 'styles.css') skip.add(f);
+    if ((f.startsWith('src/') && f.endsWith('.js') && !f.startsWith('src/ui/launch/')) || f === 'styles.css')
+      skip.add(f);
 }
 for (const f of files) {
   if (skip.has(f)) continue;

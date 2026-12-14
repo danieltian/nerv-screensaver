@@ -23,7 +23,7 @@ export function auInit(ctx) {
   AU.master.connect(AU.out);
   AU.mbus = aGN(AU.mus ? 1 : 0);
   AU.mbus.connect(AU.master);
-  AU.sbus = aGN(0.9);
+  AU.sbus = aGN(AU.fx ? 0.9 : 0); // the effects (SOUND)
   AU.sbus.connect(AU.master);
   const sr = C.sampleRate,
     nb = C.createBuffer(1, sr * 2, sr),

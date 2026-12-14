@@ -7,14 +7,16 @@ All sound uses the Web Audio API. There are three parts: the **music engine** (t
 ```
 effects → spk (console speakers) ┐
           pa  (hall PA horn)     │
-          room (cage / hangar)   ├→ sbus ┐
-          desk (console tops)    │       ├→ master (volume) → compressor → output
-          line (intercom band)   ┘       │
-music  → mbus (MUSIC toggle) ────────────┘
+          room (cage / hangar)   ├→ sbus (SOUND) ┐
+          desk (console tops)    │               ├→ master (volume) → compressor → output
+          line (intercom band)   ┘               │
+music  → mbus (MUSIC) ───────────────────────────┘
           hall (3 s IR) and small (0.5 s IR) convolvers fed by sends
 bed (mains hum, room tone, equipment fans) → sbus, fades with SOUND
 cues (sfx/*.wav, dry) → cue → sbus
 ```
+
+SOUND (the effects, `AU.fx`) and MUSIC (`AU.mus`) are separate switches (since 2026-12-13): each opens or closes its own bus, and the audio runs (`AU.on`, the context resumed, master at the volume) while either is on. The launch screen's 音響 SOUND and 音楽 MUSIC checkboxes set them at LAUNCH; S and M toggle them afterwards. Before, SOUND switched everything and MUSIC only the music under it.
 
 ## Music: two tracks, picked in the settings (since 2026-12-12)
 

@@ -25,10 +25,14 @@ if (o.nosmoke) {
   const b = /errors=(\d+)/.exec(result);
   process.exit(b && +b[1] ? 1 : 0);
 }
-// smoke test of the real show: start without sound, then step through scenes with SPACE and number keys
+// smoke test of the real show: clear the launch screen's SOUND and MUSIC checkboxes and launch, then step through
+// scenes with SPACE and number keys
 await page.goto(srv.url);
-await page.waitFor('document.getElementById("bQuiet")');
-await page.eval('document.getElementById("bQuiet").click()');
+await page.waitFor('document.body.dataset.launch && !document.getElementById("load")');
+await page.eval(
+  `for (const id of ['bFx', 'bMu']) { const b = document.getElementById(id); if (b.getAttribute('aria-checked') === 'true') b.click(); }`
+);
+await page.eval('document.getElementById("bGo").click()');
 const steps = +(o.steps || 30);
 for (let i = 0; i < steps; i++) {
   const key = i % 3 === 2 ? String(1 + (i % 9)) : ' ';

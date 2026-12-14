@@ -12,6 +12,8 @@ import { advance, go, startDash } from '../app.js';
 import { $, bCrt, bMus, bPause, bSnd, hud, vol } from './dom.js';
 import { SCN, goScene, scnI, stepScene } from './scene-picker.js';
 import { steerKey, toggleFree } from './freecam.js';
+import { stepLaunch, toggleAud } from './standby.js';
+import { AUDIO } from './launch/kit.js';
 
 export let idleT,
   gearHidden = false,
@@ -102,7 +104,9 @@ function togglePause() {
   bPause.setAttribute('aria-pressed', String(state.paused));
   toast(state.paused ? 'PAUSED // 停止' : 'RESUMED // 再開');
 }
-function soundOn() {
+/* SOUND (the effects, AU.fx) and MUSIC (AU.mus) are separate switches (owner, 2026-12-13: the launch screen's two
+   checkboxes, and S and M in the settings): each has its own bus, and the audio runs (AU.on) while either is on. */
+function audioOn() {
   if (!auInit()) {
     toast('AUDIO UNAVAILABLE IN THIS BROWSER');
     return false;
@@ -114,16 +118,13 @@ function soundOn() {
   AU.master.gain.cancelScheduledValues(C.currentTime);
   AU.master.gain.setTargetAtTime(AU.vol, C.currentTime, 0.05);
   AU.bed.gain.setTargetAtTime(1, C.currentTime, 0.6);
-  bSnd.setAttribute('aria-pressed', 'true');
-  LS.set('nerv-snd', '1');
+  AU.sbus.gain.setTargetAtTime(AU.fx ? 0.9 : 0, C.currentTime, 0.1);
   musLoad();
   musApply();
   return true;
 }
-function soundOff() {
+function audioOff() {
   AU.on = false;
-  bSnd.setAttribute('aria-pressed', 'false');
-  LS.set('nerv-snd', '0');
   if (AU.C) {
     const C = AU.C;
     AU.master.gain.setTargetAtTime(0, C.currentTime, 0.05);
@@ -137,14 +138,11 @@ const afterResume = f => {
   const p = AU.C && AU.C.resume && AU.C.resume();
   Promise.resolve(p).then(f, () => {});
 };
-function toggleSound() {
-  if (AU.on) {
-    soundOff();
-    toast('SOUND // OFF');
-  } else if (soundOn()) {
-    toast(AU.mus ? 'SOUND // ON  —  MUSIC + EFFECTS' : 'SOUND // ON  —  EFFECTS ONLY');
-    afterResume(() => sfx('ok'));
-  }
+function setFx(on) {
+  AU.fx = on;
+  LS.set('nerv-fx', on ? '1' : '0');
+  bSnd.setAttribute('aria-pressed', String(on));
+  if (AU.C) AU.sbus.gain.setTargetAtTime(on ? 0.9 : 0, AU.C.currentTime, 0.1);
 }
 function setMusic(on) {
   AU.mus = on;
@@ -152,27 +150,40 @@ function setMusic(on) {
   bMus.setAttribute('aria-pressed', String(on));
   if (AU.C) AU.mbus.gain.setTargetAtTime(on ? 1 : 0, AU.C.currentTime, 0.1);
 }
+// the audio follows the two switches: on while either is, off (and the context suspended) when neither is
+function audioFollow() {
+  if (AU.fx || AU.mus) return AU.on || audioOn();
+  if (AU.on) audioOff();
+  return false;
+}
+function toggleSound() {
+  setFx(!AU.fx);
+  if (audioFollow() && AU.fx) afterResume(() => sfx('ok'));
+  toast(AU.fx ? 'SOUND // ON' : 'SOUND // OFF');
+}
 function toggleMusic() {
   setMusic(!AU.mus);
+  audioFollow();
   toast(AU.mus ? 'MUSIC // ON' : 'MUSIC // OFF');
 }
-function engage(withSound) {
+function engage() {
   if (booted) return;
   booted = true;
-  gear.disabled = false; // the options tab, dimmed and inert on the launch screen (index.html, styles.css)
+  gear.disabled = false; // the options tab and the frame counter, hidden on the launch screen (styles.css)
+  document.body.classList.remove('standby');
   if (state.standby) state.standby = 'leaving';
   bootEl.classList.add('gone');
   setTimeout(() => {
     bootEl.hidden = true;
   }, 700);
-  if (withSound) {
-    setMusic(true);
-    if (soundOn())
-      afterResume(() => {
-        sfx('stamp');
-        setTimeout(() => sfx('chatter'), 350);
-      });
-  }
+  // what plays is what the launch screen's checkboxes say (ui/standby.js)
+  setFx(AUDIO.fx);
+  setMusic(AUDIO.mus);
+  if (audioFollow() && AU.fx)
+    afterResume(() => {
+      sfx('stamp');
+      setTimeout(() => sfx('chatter'), 350);
+    });
   if (!state.trans) {
     if (scnI > 0) goScene(SCN[scnI][0]);
     else go(startDash);
@@ -235,8 +246,7 @@ addEventListener('click', e => {
 });
 addEventListener('mousemove', () => wake());
 addEventListener('pointerdown', () => wake());
-$('bGo').addEventListener('click', () => engage(true));
-$('bQuiet').addEventListener('click', () => engage(false));
+$('bGo').addEventListener('click', engage);
 gear.addEventListener('click', toggleHud);
 $('hudX').addEventListener('click', closeHud);
 $('bLoadMus').addEventListener('click', () => $('musIn').click());
@@ -266,11 +276,16 @@ addEventListener('keydown', e => {
   const tg = e.target.tagName;
   if (tg === 'SELECT' || tg === 'INPUT') return;
   const k = e.key.toLowerCase();
+  // the launch screen: Enter (or Space) launches, S and M tick the checkboxes, ← → step through the designs
   if (!booted) {
-    if (k === 'escape') engage(false);
-    else if ((k === 'enter' || k === ' ') && tg !== 'BUTTON') {
+    if ((k === 'enter' || k === ' ') && tg !== 'BUTTON') {
       e.preventDefault();
-      engage(true);
+      engage();
+    } else if (k === 's') toggleAud('fx');
+    else if (k === 'm') toggleAud('mus');
+    else if (k === 'arrowright' || k === 'arrowleft') {
+      e.preventDefault();
+      stepLaunch(k === 'arrowright' ? 1 : -1);
     }
     return;
   }

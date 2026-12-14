@@ -216,6 +216,7 @@ async function audioTest() {
   const SR = 48000,
     oc = new OfflineAudioContext(2, SR * 180, SR);
   const t0 = performance.now();
+  AU.fx = AU.mus = true;
   auInit(oc);
   const initMs = Math.round(performance.now() - t0);
   AU.on = true;

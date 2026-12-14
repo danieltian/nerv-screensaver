@@ -3,8 +3,9 @@ import { R } from '../core/util.js';
 /* ---------- audio: the two soundtrack files locked together, plus modelled NERV sound effects ---------- */
 // hush: set while a scene is drawn as a preview, so its sound events and music cues do nothing
 export const AU = {
-  on: false,
-  mus: true,
+  on: false, // the audio is running: while the effects or the music (or both) are on
+  fx: true, // SOUND: the effects
+  mus: true, // MUSIC
   vol: 0.7,
   C: null,
   test: false,
