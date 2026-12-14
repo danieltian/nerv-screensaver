@@ -194,7 +194,7 @@ Several scenes pick a variant per showing. Pin one with `?v=` (or `tools/shoot.m
 
 ### Graphs
 - **brain** (`?v=calm|active|red|dying`): four looks (calm, active, dark red, dying). Traces always scroll down; the dying look's held steps only shrink the signal (until 2026-12-13 they were still pictures, which read as "the lines not moving at all").
-- **fieldlines**: a one-way relaxation with a colour sweep; readouts loop 5 values per anime frame and shrink to zero.
+- **fieldlines**: a one-way relaxation with a colour sweep; readouts loop 5 values per anime frame and shrink to zero. The lines are evenly spaced contours that never cross or curl (owner, 2026-12-13: the start had "a bunch of curled circles" the footage doesn't): straight lines turned from horizontal to vertical, bent by twists that fade out (the hooks by the right gutter, the lower half's hill), then pinched to an X at zero at the centre gutter and collapsed onto it. Redrawn once per anime frame, as a cached path.
 - **harmonics**: the bundle never travels; three colour copies converge, then snap to pale pink. Rei variant in 35 % of showings. Strands and ties are pre-rasterised masks, tinted and blitted per bundle (see DECISIONS §12, Frame rate).
 - **psycho**:
   - A fresh complete scribble on every flash (the owner's request), in the reference's B C D E F E F G order.

@@ -1,5 +1,5 @@
 import { H, W, X } from '../core/canvas.js';
-import { chance, clamp, cycle, flip, hash, lerp, mkOnce, n1, pad, quant, ri, rr, sm } from '../core/util.js';
+import { chance, clamp, cycle, flip, hash, lerp, mkOnce, pad, quant, ri, rr, sm } from '../core/util.js';
 import { A } from '../core/era.js';
 import { FB, T } from '../core/type.js';
 import { FR } from '../core/draw.js';
@@ -7,8 +7,13 @@ import { sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
 // Field lines (v1-S12, v2-S09, v3-S09, v4-S06a): a static green-above / red-below reference grid cut by two black
-// gutters, and over it a family of field lines that relax one way, tangled horizontals → a vertical comb pinched at
-// the left gutter → collapse onto that gutter, sweeping violet → blue → cyan → cream → orange → dim red.
+// gutters, and over it a family of field lines that relax one way: smooth horizontal streams with S-bends and hooks
+// near the right gutter (and a hill in the lower half) → tilting up to the right → a vertical comb pinched into an X
+// at zero at the centre gutter → collapse onto that gutter, sweeping violet → blue → cyan → cream → orange → dim red.
+// The lines are evenly spaced contours that never cross or close into loops (owner, 2026-12-13: ours started "with
+// a bunch of curled circles", which the footage doesn't have). Each is a straight line, turned from horizontal to
+// vertical, then bent by smooth maps of the plane that can't make two lines meet: twists round a few centres (the
+// tangle, fading out), a pinch toward zero at the gutters, and the collapse.
 // The true-speed arc is ≈2.8 s (v4-S06a); v2-S09 shows the screen resetting and replaying it, so we loop it.
 const ARC = 3.15,
   NL = 16,
@@ -36,23 +41,85 @@ const ramp = u => {
 EV('fieldlines', { tv: 1.8, eoe: 1.2, rb: 1.6 }, 'plan', () => {
   const once = mkOnce(),
     t0 = rr(0.15, 0.35),
-    // per arc: fresh tangles and fresh readouts (four readouts × 8 decades × a 5-value loop)
+    sg = () => (chance(0.5) ? 1 : -1),
+    // per arc: a fresh tangle and fresh readouts (four readouts × 8 decades × a 5-value loop). The tangle is a few
+    // twists, each turning the plane round its centre (x in W, y in H from the zero line, up) by up to `a` radians,
+    // falling off over `s` (H): small ones by the right gutter make the hooks and S-bends, wide gentle ones the waves
+    // and the lower half's hill. Under ~2.2 rad a line folds back once at most, never round into a curl.
     arcs = Array.from({ length: 6 }, () => ({
-      half: [1, -1].map(h => ({
-        b: Array.from({ length: NL }, () => rr(h > 0 ? 14 : 30, 92)).sort((a, b) => a - b),
-        // the loops near the right gutter (x 72–88 %W)
-        lx: rr(0.7, 0.76),
-        lw: rr(0.1, 0.15),
-        nl: rr(0.9, 1.5),
-        rx: rr(0.04, 0.07),
-        ry: rr(10, 22) * (chance(0.5) ? -1 : 1),
-        sag: rr(0.3, 0.55),
-        ph: rr(0, 99),
-      })),
+      tw: [
+        { x: rr(0.74, 0.82), y: rr(0.14, 0.3), s: rr(0.06, 0.1), a: rr(1.7, 2.2) * sg() },
+        { x: rr(0.72, 0.82), y: -rr(0.14, 0.3), s: rr(0.06, 0.1), a: rr(1.7, 2.2) * sg() },
+        { x: rr(0.6, 0.72), y: rr(-0.08, 0.08), s: rr(0.09, 0.14), a: rr(0.6, 1.1) * sg() },
+        { x: rr(0.35, 0.6), y: -rr(0.32, 0.45), s: rr(0.22, 0.3), a: rr(0.9, 1.3) * sg() },
+        { x: rr(0.2, 0.5), y: rr(0.3, 0.45), s: rr(0.2, 0.28), a: rr(0.6, 1) * sg() },
+      ],
       rd: Array.from({ length: 4 }, () =>
         Array.from({ length: 8 }, (_, d) => Array.from({ length: 5 }, () => ri(10 ** (7 - d), 10 ** (8 - d) - 1)))
       ),
     }));
+  // the field lines at arc time tau, in screen px. Coordinates are worked in H units (x from the left edge, y up from
+  // the zero line), so the twists turn true circles.
+  //   0.15–1.85 s the tangle relaxes (the twists fade out);
+  //   0.35–1.6 s the lines turn from horizontal (their values ±12 … ±82) to vertical (the comb, 12–80 %W), rising to
+  //             the right as they go; line k from the bottom becomes line k from the right, so at every angle their
+  //             spacing keeps its order and no two meet;
+  //   0.6–1.6 s the comb is pinched toward zero at the centre gutter (an X), more weakly at the right one;
+  //   1.95–2.65 s the comb collapses onto the centre gutter.
+  const lines = (arc, tau) => {
+    const R = W / H,
+      y0 = H * 0.485,
+      gx = 0.485 * R,
+      g2 = 0.825 * R,
+      fl = 1 - sm(clamp((tau - 0.15) / 1.7, 0, 1)),
+      rp = sm(clamp((tau - 0.35) / 1.25, 0, 1)),
+      ct = Math.cos((rp * Math.PI) / 2),
+      st = Math.sin((rp * Math.PI) / 2),
+      pk = 0.9 * sm(clamp((tau - 0.6) / 1, 0, 1)),
+      pk2 = 0.5 * sm(clamp((tau - 0.7) / 0.9, 0, 1)),
+      cl = 0.9 * sm(clamp((tau - 1.95) / 0.7, 0, 1)),
+      L = 0.6 + R,
+      NS = 420,
+      p = new Path2D();
+    for (let k = 0; k < NL; k++) {
+      const v = (k < NL / 2 ? -82 + 10 * k : 12 + 10 * (k - NL / 2)) * 0.00465,
+        ax = lerp(0.5 * R, (0.8 - (0.68 * k) / (NL - 1)) * R, rp),
+        ay = lerp(v, 0, rp);
+      for (let i = 0; i <= NS; i++) {
+        const s = -L + (2 * L * i) / NS;
+        let x = ax + s * ct,
+          y = ay + s * st;
+        // the tangle: each twist turns the point round its centre, by less the further away it is
+        if (fl > 0)
+          for (const q of arc.tw) {
+            const cx = q.x * R + tau * 0.03,
+              dx = x - cx,
+              dy = y - q.y,
+              a = q.a * fl * Math.exp(-(dx * dx + dy * dy) / (2 * q.s * q.s));
+            if (a > 1e-3 || a < -1e-3) {
+              const c = Math.cos(a),
+                sn = Math.sin(a);
+              x = cx + dx * c - dy * sn;
+              y = q.y + dx * sn + dy * c;
+            }
+          }
+        // the pinch toward zero at the gutters (x shrinks toward the gutter less than it grows: order is kept)
+        let d = x - gx;
+        x = gx + d * (1 - pk * Math.exp(-(d * d) / 0.02 - (y * y) / 0.035));
+        d = x - g2;
+        x = g2 + d * (1 - pk2 * Math.exp(-(d * d) / 0.006 - (y * y) / 0.02));
+        // the collapse onto the centre gutter
+        x = gx + (x - gx) * (1 - cl);
+        const px = x * H,
+          py = y0 - y * H;
+        i ? p.lineTo(px, py) : p.moveTo(px, py);
+      }
+    }
+    return p;
+  };
+  // the lines as one path, made again on each anime frame (the footage redraws them on every drawing)
+  let path = null,
+    pathKey = '';
   return {
     dur: 11,
     draw(lt) {
@@ -102,78 +169,26 @@ EV('fieldlines', { tv: 1.8, eoe: 1.2, rb: 1.6 }, 'plan', () => {
         tau = lt < t0 ? 0 : lq - n * ARC,
         arc = arcs[n % arcs.length],
         af = Math.floor(lt * 24),
-        m = sm(clamp((tau - 0.15) / 1.75, 0, 1)),
-        col = sm(clamp((tau - 1.85) / 0.75, 0, 1)),
         fade = 1 - 0.4 * clamp((tau - 2.15) / 0.65, 0, 1),
         // v3-S09: in the last frames two stills alternate on every frame, one brighter
         endFl = tau > ARC - 0.32,
         rgb = ramp(clamp(tau / 2.85, 0, 1)),
-        al = fade * (endFl ? (flip(lt, 24) ? 1 : 0.55) : 1),
-        e = sm(m);
+        al = fade * (endFl ? (flip(lt, 24) ? 1 : 0.55) : 1);
       once('a' + n, true, () => sfx(n ? 'relay' : 'chatter'));
       once('z' + n, tau > 1.9, () => sfx('tick'));
+      const key = [n, Math.floor(lq * 24), W, H].join('|');
+      if (key !== pathKey) {
+        pathKey = key;
+        path = lines(arc, tau);
+      }
+      X.save();
+      X.beginPath();
+      X.rect(ax + lwd, Y(97), W - ax - lwd, Y(-97) - Y(97));
+      X.clip();
       X.lineWidth = Math.max(1.2, H / 520);
       X.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${al})`;
-      X.beginPath();
-      for (const hp of arc.half) {
-        const h = arc.half.indexOf(hp) ? -1 : 1;
-        for (let j = 0; j < NL; j++) {
-          const b = hp.b[j],
-            // the comb: low lines become the left verticals, high ones the right (nested, never crossing)
-            comb = W * (0.095 + (0.8 * (j + 0.5)) / NL),
-            cx0 = lerp(W * (1.04 + (0.3 * j) / NL), comb, e),
-            // pinch at the left gutter (the X at zero), a weaker one at the right gutter, then the collapse
-            pk =
-              Math.exp(-(((comb - gx) / (W * 0.11)) ** 2)) * 0.92 +
-              Math.exp(-(((comb - W * 0.825) / (W * 0.05)) ** 2)) * 0.35,
-            cx = lerp(cx0, gx + (comb - gx) * 0.14, col),
-            dx0 = gx - cx,
-            pin = pk * e * (1 - col),
-            yj = lerp(b, 2.5, Math.pow(e, 0.8)),
-            // nested corners: inner lines turn tighter
-            r = W * lerp(0.16, 0.008 + (0.024 * j) / NL, e),
-            xe = cx + dx0 * pin - r,
-            xs = lerp(-W * 0.02, xe - W * 0.02, Math.pow(e, 3)),
-            amp = (1 - m) * (1 - m),
-            wob = (1 - m) * 2.2,
-            // each line curls a little differently
-            q = hash(j * 3.1 + hp.ph),
-            lx = hp.lx + (q - 0.5) * 0.07,
-            nl = hp.nl * (0.75 + 0.5 * hash(j * 5.3 + hp.ph)),
-            ry = hp.ry * (0.5 + hash(j * 7.1 + hp.ph)),
-            rx = hp.rx * (0.6 + 0.8 * q);
-          // horizontal run (with the sag toward zero and the loops near the right gutter)
-          const NH = 120;
-          for (let i = 0; i <= NH; i++) {
-            const s = i / NH,
-              x = lerp(xs, xe, s),
-              xf = x / W,
-              th = Math.PI * 2 * nl * clamp((xf - lx) / hp.lw, 0, 1),
-              v =
-                yj * (1 - hp.sag * amp * Math.sin(Math.PI * clamp(xf / 0.74, 0, 1))) +
-                amp * ry * (1 - Math.cos(th)) * 0.5 +
-                n1(xf * 7 + hp.ph + j * 0.7 + af * 0.15) * wob,
-              px = x + amp * W * rx * Math.sin(th),
-              py = Y(h * Math.max(0.5, v));
-            i ? X.lineTo(px, py) : X.moveTo(px, py);
-          }
-          // rounded corner, then the vertical up (or down) to ±97, bending into the pinch near zero
-          const cy = Y(h * yj);
-          for (let i = 1; i <= 12; i++) {
-            const a = (Math.PI / 2) * (i / 12);
-            X.lineTo(xe + r * Math.sin(a), cy - h * r * (1 - Math.cos(a)));
-          }
-          const yTop = Y(h * 97),
-            yc = cy - h * r;
-          for (let i = 1; i <= 24; i++) {
-            const f = i / 24,
-              y = lerp(yc, yTop, f),
-              x = cx + dx0 * pin * Math.pow(1 - f, 3) + n1(f * 5 + j + hp.ph + af * 0.2) * wob * W * 0.003;
-            X.lineTo(x, y);
-          }
-        }
-      }
-      X.stroke();
+      X.stroke(path);
+      X.restore();
 
       // readouts: each loops 5 values per anime frame; every ≈0.4 s the loop is one decade smaller, down to ~0
       const d = Math.min(7, Math.floor(tau / 0.4)),
