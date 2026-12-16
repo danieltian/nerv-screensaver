@@ -1,7 +1,7 @@
 import { X } from '../core/canvas.js';
 import { chance, flip, mkOnce, pad, pick, ri, rr } from '../core/util.js';
 import { A } from '../core/era.js';
-import { FB, FC, FM, T } from '../core/type.js';
+import { FB, FC, FM, MW, T, TI, fit } from '../core/type.js';
 import { FR, SR, flickered, lbox } from '../core/draw.js';
 import { big, cap, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
@@ -9,16 +9,19 @@ import { EVN } from './registry.js';
 
 const AF = 1 / 24;
 
-/* Restraint release, NERV version: the START / DECONTAM columns (v4-S29's tail, the bars under START): one column
-   per lock group, a fat bar per bolt, red while it holds and green once it lets go; the groups go in order.
-   - each column is headed by the group's name in a box with its Japanese name under it, and ends in its state:
-     LOCKED (red outline), RELEASING (orange, blinking), RELEASED (solid green);
-   - a bolt lets go with one white cel, then its bar is green;
-   - in about half the showings one bolt sticks (?v=stuck|clean pins it): its bar swaps red and black, the column
-     ends in ERROR and a red NOT RELEASED box names it; RETRY, and it goes;
-   - the count of released bolts at the foot; at the end a green ALL RELEASED card over the middle, flashing on
-     and off twice, then held.
-   Same groups, timing and sounds as the original (restraint.js). */
+/* Restraint release, NERV version: the intruder bands (104987: colour bands running the full height of the screen,
+   a boxed label set vertically in each).
+   - each lock group is one band from top to bottom, the five of them spanning the width (wider for the groups of
+     six); a band is red while its group holds, its group's name boxed vertically in its lower part with the
+     Japanese name set downward beside it;
+   - its bolts are fat black notches cut across its upper part; as a bolt lets go its notch closes up in two
+     drawings on twos and is gone, so the band runs whole; when the last one goes the band takes one white cel and
+     turns green. The group at work has its name box swapping solid and outline;
+   - in about half the showings one bolt sticks (?v=stuck|clean pins it): its notch swaps white and black, the
+     band's box reads ERROR and a white NOT RELEASED box names the bolt; RETRY, and it goes;
+   - across the middle a black band holds the boxed title and the released count, giant;
+   - at the end the whole field is green with 拘束解除 and RELEASED giant in black, held.
+   Same random draws, timeline and sounds as the original (restraint.js). */
 EVN('restraint', { tv: 1.4, eoe: 1, rb: 1.2 }, 'tension', () => {
   const once = mkOnce(),
     unit = pick(['00', '01', '02', '01']),
@@ -58,62 +61,59 @@ EVN('restraint', { tv: 1.4, eoe: 1, rb: 1.2 }, 'tension', () => {
     tAll = gs[gs.length - 1].t1 + 0.3,
     stuck = bolts.find(b => b.tf != null);
 
-  // the columns' boxes: five in a row, or three over two on a tall screen
-  function cols(w, h, port) {
-    if (!port) {
-      const m = 70,
-        gp = 44,
-        cw = (w - m * 2 - gp * 4) / 5;
-      return gs.map((g, i) => [m + i * (cw + gp), 150, cw, 620]);
-    }
-    const m = 50,
-      gp = 34,
-      cw = (w - m * 2 - gp * 2) / 3,
-      ch = Math.min(640, (h - 560) / 2);
-    return gs.map((g, i) => [m + (i % 3) * (cw + gp), 230 + Math.floor(i / 3) * (ch + 50), cw, ch]);
+  /* ---------- layout ----------
+     The bands span the width edge to edge, a gap between them, each as wide as 2 + its bolts; the black band
+     across the middle (mid), the notches above it (nt0–nt1), the labels under it (lb0–lb1). */
+  function geo(w, h, port) {
+    const gap = port ? 10 : 16,
+      wt = gs.map(g => 2 + g.n),
+      sw = wt.reduce((a, b) => a + b, 0),
+      u = (w - gap * (gs.length - 1)) / sw;
+    let x = 0;
+    const bands = gs.map((g, i) => {
+      const r = [x, wt[i] * u];
+      x += wt[i] * u + gap;
+      return r;
+    });
+    if (!port) return { port, bands, mid: [352, 200], nt: [44, 316], lb: [592, 836] };
+    const my = Math.round(h * 0.42);
+    return { port, bands, mid: [my, 300], nt: [70, my - 40], lb: [my + 400, h - 60] };
   }
-  function column(g, [x, y, cw, ch], lt) {
-    const O = A('a'),
-      cx = x + cw / 2,
-      top = y + 96,
-      bot = y + ch - 74,
-      pitch = (bot - top) / 6,
-      bh = pitch * 0.7,
-      fs = cw < 200 ? 16 : 19;
-    cap(g.en, g.jp, cx, y, fs, 'a', 'center');
-    let err = false;
-    for (let k = 0; k < 6; k++) {
-      const by = top + k * pitch,
-        b = g.b[k];
-      if (!b) {
-        // a spare slot: an outline only
-        SR(x + 40, by, cw - 40, bh, A('a', 0.35), 1.5);
-        continue;
-      }
-      T(pad(b.no), x + 30, by + bh / 2, FC(17, 700), O, 'right', 'middle');
-      const fail = b.tf != null && lt >= b.tf && lt < b.t;
-      if (fail) err = true;
-      const c = lt >= b.t ? (lt - b.t < AF ? '#fff' : A('g')) : fail ? (flip(lt, 5) ? A('r') : '#000') : A('r');
-      FR(x + 40, by, cw - 40, bh, c);
-      if (fail) {
-        SR(x + 41, by + 1, cw - 42, bh - 2, A('r'), 2);
-        T(
-          flip(lt, 5) ? 'ERROR' : '',
-          x + 40 + (cw - 40) / 2,
-          by + bh / 2 + 1,
-          FB(bh * 0.5, 900),
-          '#000',
-          'center',
-          'middle',
-          0.8
-        );
-      }
-    }
-    const sy = y + ch - 44;
-    if (lt >= g.t1) lbox('RELEASED', cx, sy, 20, 'g', true, 'center');
-    else if (err) lbox('ERROR', cx, sy, 20, 'r', flip(lt, 2.5), 'center');
-    else if (lt >= g.t0) lbox('RELEASING', cx, sy, 20, 'a', flip(lt, 3), 'center');
-    else lbox('LOCKED', cx, sy, 20, 'r', false, 'center', null);
+  // a bolt's notch height at lt: whole while it holds, closing up in two drawings on twos as it lets go, then 0
+  function notch(b, lt, nh) {
+    if (lt < b.t) return nh;
+    const s = Math.floor((lt - b.t) * 12);
+    return s === 0 ? nh * 0.55 : s === 1 ? nh * 0.2 : 0;
+  }
+  // the name box set vertically, reading downward, and the Japanese name set downward beside it
+  function label(g, x, bw, y0, y1, ink, solid, word, port, bc) {
+    let fs = port ? 42 : 28,
+      jf = Math.min(port ? 40 : 28, (y1 - y0) / (g.jp.length * 1.04));
+    // narrow bands take smaller words
+    const k = Math.min(1, (bw - 24) / (fs * 1.5 + 10 + jf));
+    fs *= k;
+    jf *= k;
+    const f = FB(fs, 900),
+      en = word || g.en,
+      tw = MW(en, f) * 0.9,
+      bh = fs * 1.5, // the box's thickness across the band
+      bl = Math.min(y1 - y0, tw + fs * 1.2),
+      gw = bh + 10 + jf,
+      bx = x + bw / 2 - gw / 2;
+    X.save();
+    X.translate(bx + bh, y0);
+    X.rotate(Math.PI / 2);
+    if (solid) FR(0, 0, bl, bh, ink);
+    else SR(2, 2, bl - 4, bh - 4, ink, 4);
+    T(en, bl / 2, bh / 2 + 1, f, solid ? bc : ink, 'center', 'middle', 0.9);
+    X.restore();
+    const jx = bx + bh + 10 + jf / 2;
+    [...g.jp].forEach((ch, i) => TI(ch, jx, y0 + jf * (i * 1.04 + 0.52), FM(jf, 900), ink, 'center', 'middle'));
+  }
+  // a group's state at lt: 'r' locked or at work, 'w' its white cel, 'g' released
+  function gst(g, lt) {
+    if (lt < g.t1) return 'r';
+    return lt - g.t1 < 2 * AF ? 'w' : 'g';
   }
 
   return flickered({
@@ -129,46 +129,106 @@ EVN('restraint', { tv: 1.4, eoe: 1, rb: 1.2 }, 'tension', () => {
       }
       once('all', lt >= tAll, () => sfx('ok'));
       const { w, h, port } = stage(),
+        g = geo(w, h, port),
         fin = lt >= tAll,
-        done = bolts.filter(b => lt >= b.t).length;
-      cap('RESTRAINT RELEASE', '拘束具 解除   LOCK BOLT RELEASE SEQUENCE', port ? 50 : 70, 44, 30, fin ? 'g' : 'a');
-      cap('EVA-' + unit, 'CAGE ' + pad(cage), w - (port ? 50 : 70), port ? 130 : 44, 30, 'a', 'right');
-      const cs = cols(w, h, port);
-      gs.forEach((g, i) => column(g, cs[i], lt));
-      // the foot: the stuck bolt, the elapsed time, the count
-      const fy = port ? h - 150 : 868,
-        lx = port ? 50 : 70,
-        rx = w - lx;
-      if (stuck && lt >= stuck.tf && lt < stuck.t) {
-        const retry = lt >= stuck.tf + 0.55;
-        lbox(
-          retry ? 'RETRY  No.' + pad(stuck.no) : 'No.' + pad(stuck.no) + '  NOT RELEASED',
-          lx,
-          fy - (port ? 120 : 62),
-          24,
-          'r',
-          !retry && flip(lt, 2.5)
-        );
-      }
-      T('ELAPSED  00:00:' + pad(Math.floor(Math.min(lt, tAll))), lx, fy, FC(20, 700), A('a'));
-      T('RELEASED', rx, fy - 52, FC(20, 700), A(fin ? 'g' : 'a'), 'right');
-      big(pad(done) + ' / ' + pad(N), rx, fy, 44, A(fin ? 'g' : 'b'), 'right', 0.7);
-      // the end: the card over the middle, on and off twice on twos, then held
+        done = bolts.filter(b => lt >= b.t).length,
+        M = port ? 44 : 60;
+
+      /* --- the end: the whole field green, the giant words in black, held --- */
       if (fin) {
-        const s = lt - tAll,
-          on = s > 0.5 || Math.floor(s * 12) % 2 === 0;
-        if (on) {
-          const cw = Math.min(w - 120, 980),
-            chh = 230,
-            cx = w / 2,
-            cy = port ? h / 2 : 460;
-          X.save();
-          FR(cx - cw / 2 - 10, cy - chh / 2 - 10, cw + 20, chh + 20, '#000');
-          FR(cx - cw / 2, cy - chh / 2, cw, chh, A('g'));
-          big('ALL RELEASED', cx, cy + 34, 96, '#000', 'center', 0.62);
-          T('拘束具 全解除', cx, cy + 86, FM(30, 900), '#000', 'center', 'middle');
-          X.restore();
-        }
+        const G = A('g');
+        FR(0, 0, w, h, G);
+        const jz = Math.min(
+            port ? 260 : 250,
+            fit('拘束解除', z => FM(z, 900), w - 2 * M, 999)
+          ),
+          cy = port ? h * 0.4 : h * 0.4,
+          ez = Math.min(
+            port ? 170 : 150,
+            fit('RELEASED', z => FB(z / 0.72, 900), w - 2 * M, 999, 0.62)
+          );
+        TI('拘束解除', w / 2, cy, FM(jz, 900), '#000', 'center', 'middle');
+        big('RELEASED', w / 2, cy + jz * 0.62 + ez + 20, ez, '#000', 'center', 0.62);
+        FR(0, cy + jz * 0.62 + ez + 70, w, 8, '#000');
+        T(
+          `ALL ${pad(N)} BOLTS RELEASED  //  拘束具 全解除  //  EVA-${unit}  CAGE ${pad(cage)}`,
+          w / 2,
+          cy + jz * 0.62 + ez + 120,
+          FC(
+            Math.min(
+              port ? 30 : 28,
+              fit(
+                `ALL ${pad(N)} BOLTS RELEASED  //  拘束具 全解除  //  EVA-${unit}  CAGE ${pad(cage)}`,
+                z => FC(z, 700),
+                w - 2 * M,
+                99
+              )
+            ),
+            700
+          ),
+          '#000',
+          'center',
+          'middle'
+        );
+        lbox('RESTRAINT RELEASE', M, port ? 60 : 44, port ? 30 : 28, '#000', false, 'left', null);
+        return X.restore();
+      }
+
+      /* --- the bands --- */
+      const [nt0, nt1] = g.nt,
+        [lb0, lb1] = g.lb,
+        nh = port ? 64 : 34;
+      gs.forEach((gg, i) => {
+        const [x, bw] = g.bands[i],
+          s = gst(gg, lt),
+          col = A(s);
+        FR(x, 0, bw, h, col);
+        // the notches, spread down the upper part
+        const pitch = (nt1 - nt0) / gg.n;
+        gg.b.forEach((b, k) => {
+          const cy = nt0 + pitch * (k + 0.5),
+            fail = b.tf != null && lt >= b.tf && lt < b.t,
+            hh = notch(b, lt, nh);
+          if (hh <= 0) return;
+          FR(x, cy - hh / 2, bw, hh, fail && flip(lt, 5) ? A('w') : '#000');
+        });
+        // the name, set vertically: solid while its group is at work (swapping) or stuck
+        const busy = lt >= gg.t0 && lt < gg.t1,
+          err = gg.b.some(b => b.tf != null && lt >= b.tf && lt < b.t);
+        label(gg, x, bw, lb0, lb1, '#000', err ? flip(lt, 5) : busy && flip(lt, 3), err ? 'ERROR' : null, port, col);
+      });
+
+      /* --- the black band across the middle: the title and the count --- */
+      const [my, mh] = g.mid,
+        O = A('a');
+      FR(0, my, w, mh, '#000');
+      const cz = port ? 170 : 132,
+        cs = `${pad(done)}/${pad(N)}`,
+        cf = FB(cz / 0.72, 900);
+      if (!port) {
+        cap('RESTRAINT RELEASE', `拘束具 解除   EVA-${unit}  CAGE ${pad(cage)}`, M, my + 40, 30, 'a');
+        T('RELEASED  解除数', w - M, my + 34, FB(24, 900), O, 'right', 'middle');
+        T(cs, w - M, my + mh - 22, cf, O, 'right', 'alphabetic', 0.62);
+      } else {
+        cap('RESTRAINT RELEASE', `拘束具 解除   EVA-${unit}  CAGE ${pad(cage)}`, M, my + 30, 30, 'a');
+        T('RELEASED  解除数', w - M, my + 40, FB(26, 900), O, 'right', 'middle');
+        T(cs, w / 2, my + mh - 24, cf, O, 'center', 'alphabetic', 0.62);
+      }
+      // the stuck bolt named in a white box: in the middle of the band, or just under it on a tall screen
+      if (stuck && lt >= stuck.tf && lt < stuck.t) {
+        const retry = lt >= stuck.tf + 0.55,
+          s2 = retry ? 'RETRY  No.' + pad(stuck.no) : 'No.' + pad(stuck.no) + '  NOT RELEASED',
+          fs = port ? 34 : 34;
+        lbox(
+          s2,
+          port ? w / 2 : w * 0.48,
+          port ? my + mh + 24 : my + mh / 2 - fs * 0.72,
+          fs,
+          'w',
+          !retry && flip(lt, 5),
+          'center',
+          '#000'
+        );
       }
       X.restore();
     },

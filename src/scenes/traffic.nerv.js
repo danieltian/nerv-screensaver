@@ -1,9 +1,10 @@
 import { X } from '../core/canvas.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, MW, T, TI, fit } from '../core/type.js';
+import { A, E } from '../core/era.js';
+import { FB, FC, FM, MW, T, TI, fit, fontKey } from '../core/type.js';
 import { FR, SR, flickered, lbox } from '../core/draw.js';
-import { big, cap, pen, stage } from '../core/nerv.js';
+import { boardLayer, putBoard } from '../core/layer.js';
+import { cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
@@ -15,23 +16,28 @@ const GATES = [
   ['TUNNEL', 'トンネル'],
   ['RAMP', '斜路'],
 ];
-const GREEK = ['α', 'β', 'γ', 'δ', 'ε'];
 
-/* Traffic control, NERV version: the grid of + marks with labels (877): every intersection of the district is a +
-   with its label (row α–ε, column offset ±00 from the middle avenue), between two green rulers; the roads are thin
-   lines between them.
-   - the three evacuation routes get their green wave: crosses turn green one after another, three anime frames
-     apart, and the road behind them becomes a thick green line with gaps marching to the exit on twos; the other
-     roads thin out as they empty;
-   - in the jam variant (?v=jam|clean) one crossing on a route jams: a red box round its +, the road behind it
-     thick red; a detour round the block opens as a dashed green line and the status box reads DETOUR OPEN;
-   - from about 6.5 s the roads close: the other crosses go red in a sweep across the map, each route goes red
-     behind its last vehicles and its exit's boxed gate label goes CLOSING (two-cel), one white cel, CLOSED (solid
-     red); closed roads are thick red;
-   - one count: the vehicles cleared; the status box swaps solid / outline at each change and ends ROADS CLEARED
-     AND CLOSED / 道路閉鎖完了.
-   On a tall screen the map is turned a quarter (columns down the screen). Same random draws, timeline and sounds
-   as the original (traffic.js). */
+/* Traffic control, NERV version: a 1990s traffic control mimic board, drawn as the support-line diagram draws its lines
+   (17830: fat flat bands shading green → yellow → red between boxed labels), with the big solid triangles of the
+   INTRUDER TRACE PATH screen (108904 / 108988). The district's road map fills the frame, edge to edge:
+   - each road a fat band with a dashed black centre line, the avenues and the ring road wider than the streets, on
+     black; the blocks between them black, a thin outline and their number (PARK, its outline dashed); the roads
+     beyond the district's crossings dim; the avenues' and streets' names boxed at the edges;
+   - each segment's band coloured by its flow: green free, yellow slow, red jammed (its load as the original's,
+     draining once the evacuation priority is out); each crossing a box with a two-lamp signal head (GO green, or
+     yellow on the change; STOP red);
+   - the three evacuation routes: big white triangles stepping along their bands to the exits on twos, crossing by
+     crossing three anime frames apart (the green wave), each route's letter at its start; each exit a box at the
+     frame's edge with its gate's name;
+   - in the jam variant (?v=jam|clean) a crossing on a route jams: a red box and JAM 渋滞, the road behind it red; a
+     detour round the block lights with yellow triangles;
+   - from about 6.5 s the roads close: hazard-striped barriers drop across every segment, sweeping across the map,
+     the closed bands grey; each route closes behind its last vehicles, its exit's barrier CLOSING (two-cel), one
+     white cel, then down and the box red, CLOSED;
+   - in the foot the title, the state on a slab (swapping solid and outlined at each change, ending on a green
+     道路閉鎖完了 / ROADS CLOSED), a key, and at the bottom right the vehicles cleared giant over the clock;
+   - on a tall screen the map is turned a quarter (the avenues across the screen), the title above it.
+   Same random draws, timeline and sounds as the original (traffic.js). */
 EVN('traffic', { tv: 1.2, eoe: 1.1, rb: 1.0 }, 'plan', () => {
   const once = mkOnce(),
     pin = new URLSearchParams(location.search).get('v'),
@@ -264,82 +270,286 @@ EVN('traffic', { tv: 1.2, eoe: 1.1, rb: 1.0 }, 'plan', () => {
     return { mode: 'norm', inv: false, k: 'a' };
   }
   const MSG = {
-    norm: ['NORMAL TRAFFIC FLOW', '通常交通'],
-    prio: ['EVACUATION PRIORITY SIGNALS', '優先信号'],
-    det: ['DETOUR OPEN // REROUTING', '迂回誘導'],
-    close: ['CLOSING ROADS AND GATES', '道路閉鎖中'],
-    fin: ['ROADS CLEARED AND CLOSED', '道路閉鎖完了'],
+    norm: ['NORMAL FLOW', '通常交通'],
+    prio: ['EVACUATION PRIORITY', '優先信号'],
+    jam: ['CONGESTION', '渋滞発生'],
+    det: ['DETOUR OPEN', '迂回誘導'],
+    close: ['CLOSING ROADS', '道路閉鎖中'],
+    fin: ['ROADS CLOSED', '道路閉鎖完了'],
   };
 
-  // ---- layout: the map between two rulers; on a tall screen turned a quarter ----
+  /* ---------- layout: the mimic board over the foot (title, slab, key, the count); turned a quarter on a tall
+     screen, with the title above it ---------- */
+  const AW = 26, // an avenue's band
+    NB = 36; // a crossing's box
+  let gk = '',
+    G = null;
   function geo(w, h, port) {
-    const map = port ? [130, 330, w - 260, h - 760] : [220, 210, w - 440, h - 470],
-      [x, y, mw, mh] = map,
-      cols = port ? NR : NC,
-      rows = port ? NC : NR;
-    return {
+    const key = `${w}|${h}`;
+    if (key === gk) return G;
+    gk = key;
+    const short = port && h < 1500,
+      map = port ? [0, short ? 116 : 150, w, h - (short ? 116 : 150) - (short ? 330 : 440)] : [0, 0, w, h - 216],
+      [mx, my, mw, mh] = map,
+      nx = f => (f - xs[0]) / (xs[NC - 1] - xs[0]),
+      ny = f => (f - ys[0]) / (ys[NR - 1] - ys[0]),
+      // the avenues run along the screen's x (y on a tall screen), the streets the other way; room at the ends for
+      // the exits
+      a0 = port ? my + 96 : mx + 150,
+      a1 = port ? my + mh - 96 : mx + mw - 150,
+      s0 = port ? mx + 104 : my + 96,
+      s1 = port ? mx + mw - 104 : my + mh - 96,
+      av = xs.map(f => a0 + nx(f) * (a1 - a0)),
+      st = ys.map(f => s0 + ny(f) * (s1 - s0)),
+      sw = j => (j === ring ? 30 : 20); // a street's band (the ring road wider)
+    return (G = {
       port,
+      short,
+      w,
+      h,
       map,
-      arm: clamp(Math.min(mw / cols, mh / rows) * 0.2, 14, 30),
-      P: (i, j) => (port ? [x + ys[j] * mw, y + xs[i] * mh] : [x + xs[i] * mw, y + ys[j] * mh]),
-      // a grid direction on screen
+      av,
+      st,
+      sw,
+      TS: port ? 36 : w < 1150 ? 32 : 40, // the triangles' size
+      P: (i, j) => (port ? [st[j], av[i]] : [av[i], st[j]]),
       D: (di, dj) => (port ? [dj, di] : [di, dj]),
-      rul: [y - 90, y + mh + 90],
-      foot: port ? y + mh + 150 : y + mh + 130,
-    };
+      foot: my + mh,
+    });
   }
-  const SIDE = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] };
-  // the exit road: from the route's last crossing to the map's edge
-  function stub(g, R) {
-    const [i, j] = R.nodes[R.nodes.length - 1],
-      [x, y] = g.P(i, j),
-      [sx, sy] = g.D(...SIDE[R.side]),
-      [mx, my, mw, mh] = g.map,
-      e = g.arm + 6;
-    return {
-      x0: x + sx * e,
-      y0: y + sy * e,
-      x1: sx ? (sx < 0 ? mx : mx + mw) : x,
-      y1: sy ? (sy < 0 ? my : my + mh) : y,
-      sx,
-      sy,
-    };
-  }
-  // a road's run between its crossings' arms, in the direction of flow (fd)
+  // a segment's band width
+  const bandW = (g, s) => (s.h ? g.sw(s.j1) : AW);
+  // a road's run between its crossings' boxes, in the direction of flow (fd)
   function run(g, s, fd = 1) {
     const [x1, y1] = g.P(s.i1, s.j1),
       [x2, y2] = g.P(s.i2, s.j2),
       l = Math.hypot(x2 - x1, y2 - y1),
       ux = (x2 - x1) / l,
       uy = (y2 - y1) / l,
-      e = g.arm + 6,
+      e = NB / 2,
       a = [x1 + ux * e, y1 + uy * e],
       b = [x2 - ux * e, y2 - uy * e];
     return fd > 0 ? [a, b] : [b, a];
   }
-  function line(p, q) {
+  const SIDE = { L: [-1, 0], R: [1, 0], T: [0, -1], B: [0, 1] };
+  // the exit road: from the route's last crossing to the map's edge (b), where its label sits; its band width
+  function stub(g, R) {
+    const [i, j] = R.nodes[R.nodes.length - 1],
+      [x, y] = g.P(i, j),
+      [sx, sy] = g.D(...SIDE[R.side]),
+      [mx, my, mw, mh] = g.map;
+    return {
+      a: [x + (sx * NB) / 2, y + (sy * NB) / 2],
+      b: [sx ? (sx < 0 ? mx : mx + mw) : x, sy ? (sy < 0 ? my : my + mh) : y],
+      sx,
+      sy,
+      wd: R.side === 'L' || R.side === 'R' ? g.sw(j) : AW,
+    };
+  }
+  // the exit's label box at the map's edge: [x, y, w, h]
+  function exitBox(g, R) {
+    const sb = stub(g, R),
+      [ex, ey] = sb.b,
+      bw = Math.max(118, MW(R.gate[0], FB(15 / 0.72, 900)) * 0.8 + 28),
+      bh = 58;
+    return [
+      sb.sx < 0 ? ex + 6 : sb.sx > 0 ? ex - 6 - bw : ex - bw / 2,
+      sb.sy < 0 ? ey + 6 : sb.sy > 0 ? ey - 6 - bh : ey - bh / 2,
+      bw,
+      bh,
+    ];
+  }
+  // a road's band from p to q (on a straight run), wd wide, added to the current path
+  function band(p, q, wd) {
+    const x0 = Math.min(p[0], q[0]),
+      y0 = Math.min(p[1], q[1]);
+    if (Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1])) X.rect(x0, y0 - wd / 2, Math.abs(q[0] - p[0]), wd);
+    else X.rect(x0 - wd / 2, y0, wd, Math.abs(q[1] - p[1]));
+  }
+  // the dashed centre line along p → q, added to the current path
+  function centre(p, q) {
     X.moveTo(p[0], p[1]);
     X.lineTo(q[0], q[1]);
   }
-  // a ruler: a line with ticks every so often, the long ones every fifth
-  function ruler(x, y, w, dir) {
-    pen(A('g'), 3);
+  // a hazard-striped barrier across the road at m (blocks of the hazard colour and black, outlined), the road wd wide
+  // and running across the screen (hz) or up it; its blocks are added to `blk`, its frame to `frm`
+  function barrier(m, wd, hz, blk, frm) {
+    const L = wd + 30,
+      th = 14,
+      n = Math.max(3, Math.round(L / 11) | 1),
+      u = L / n,
+      [x, y, bw, bh] = hz ? [m[0] - th / 2, m[1] - L / 2, th, L] : [m[0] - L / 2, m[1] - th / 2, L, th];
+    frm.push([x, y, bw, bh]);
+    for (let k = 0; k < n; k += 2) blk.push(hz ? [x, y + k * u, bw, u] : [x + k * u, y, u, bh]);
+  }
+  function drawBarriers(blk, frm, c) {
+    X.fillStyle = '#000';
     X.beginPath();
-    X.moveTo(x, y);
-    X.lineTo(x + w, y);
-    const n = Math.round(w / 18);
-    for (let k = 0; k <= n; k++) {
-      const px = x + (k * w) / n;
-      X.moveTo(px, y);
-      X.lineTo(px, y + dir * (k % 5 ? 8 : 18));
-    }
+    for (const r of frm) X.rect(...r);
+    X.fill();
+    X.fillStyle = c;
+    X.beginPath();
+    for (const r of blk) X.rect(...r);
+    X.fill();
+    pen(c, 2);
+    X.beginPath();
+    for (const [x, y, w, h] of frm) X.rect(x, y, w, h);
     X.stroke();
   }
-  const offs = i => {
-    const o = i - Math.floor(NC / 2);
-    return (o < 0 ? '-' : o > 0 ? '+' : '±') + pad(Math.abs(o));
-  };
+  // a solid triangle pointing (ux, uy), s long and as wide, added to the current path
+  function triP(x, y, s, ux, uy) {
+    X.moveTo(x + (ux * s) / 2, y + (uy * s) / 2);
+    X.lineTo(x - (ux * s) / 2 - (uy * s) / 2, y - (uy * s) / 2 + (ux * s) / 2);
+    X.lineTo(x - (ux * s) / 2 + (uy * s) / 2, y - (uy * s) / 2 - (ux * s) / 2);
+    X.closePath();
+  }
+  // where the big triangles sit along a run p → q: as many as fit, stepping a third of their pitch on twos (ph)
+  function triAt(p, q, TS, ph) {
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]),
+      ux = (q[0] - p[0]) / l,
+      uy = (q[1] - p[1]) / l,
+      inner = l - TS,
+      out = [];
+    if (inner <= 0) return out;
+    const n = Math.max(1, Math.round(inner / (TS * 2.2))),
+      pitch = inner / n;
+    for (let k = 0; k < n; k++) {
+      const u = TS / 2 + (k + ph / 3) * pitch;
+      out.push([p[0] + ux * u, p[1] + uy * u, ux, uy]);
+    }
+    return out;
+  }
+  // the slow flow's colour, and the barriers' hazard colour: the era's yellow (its orange in Rebuild, whose yellow
+  // key is cyan)
+  const SL = () => (E.id === 'rb' ? 'a' : 'b');
+  // an ordinary road's flow colour: its steady load (the original's density without its wobble), draining once the
+  // priority order is out: green free, yellow slow, red jammed
+  function flowK(s, q) {
+    let d = s.d0;
+    if (q >= tP) d *= 1 - clamp((q - tP - s.dl) / s.dr, 0, 1);
+    return d > 0.78 ? 'r' : d > 0.58 ? 'b' : 'g';
+  }
+  const exitKey = new Set(
+    routes.map(R => R.side + (R.side === 'L' || R.side === 'R' ? R.nodes.at(-1)[1] : R.nodes.at(-1)[0]))
+  );
+
+  /* ---------- the board: the black blocks, outlined and numbered; the roads beyond the district dim; the road
+     names at the edges; the title and the key; one picture ---------- */
+  const board = {};
+  function drawBoard(g) {
+    return boardLayer(board, g.w, g.h, `${g.w}x${g.h}|${E.id}|${fontKey()}`, () => {
+      const { map, av, st, sw, port, P } = g,
+        [mx, my, mw, mh] = map;
+      X.save();
+      X.beginPath();
+      X.rect(mx, my, mw, mh);
+      X.clip();
+      // the blocks: a thin outline clear of the roads, the block's number (PARK for a park, its outline dashed)
+      const edges = (R, lo, hi, wd) => [lo, ...R.map((c, k) => [c - wd(k) / 2 - 14, c + wd(k) / 2 + 14]).flat(), hi];
+      const ae = edges(av, (port ? my : mx) - 40, (port ? my + mh : mx + mw) + 40, () => AW),
+        se = edges(st, (port ? mx : my) - 40, (port ? mx + mw : my + mh) + 40, sw),
+        fN = FB(15 / 0.72, 900);
+      blocks.forEach((b, bi) => {
+        const [a0, a1] = [ae[b.i * 2], ae[b.i * 2 + 1]],
+          [s0, s1] = [se[b.j * 2], se[b.j * 2 + 1]],
+          [bx, by, bw, bh] = port ? [s0, a0, s1 - s0, a1 - a0] : [a0, s0, a1 - a0, s1 - s0];
+        if (bw < 30 || bh < 30) return;
+        pen(A('a', b.park ? 0.5 : 0.4), 1.5, b.park ? [6, 6] : null);
+        X.strokeRect(bx, by, bw, bh);
+        const lx = Math.max(bx, mx + 4) + 8,
+          ly = Math.max(by, my + 4) + 22;
+        if (lx + 40 < bx + bw && ly < by + bh - 4)
+          T(b.park ? 'PARK' : pad(bi + 1), lx, ly, fN, A('a', b.park ? 0.7 : 0.55), 'left', 'alphabetic', 0.8);
+      });
+      X.setLineDash([]);
+      // the roads beyond the district's crossings, dim (an exit's road is drawn with the live roads)
+      const outer = [];
+      av.forEach((c, i) => {
+        const [x0, y0] = P(i, 0),
+          [x1, y1] = P(i, NR - 1),
+          // the avenue's ends: before its first street and after its last
+          e0 = port ? [mx, y0] : [x0, my],
+          e1 = port ? [mx + mw, y1] : [x1, my + mh];
+        if (!exitKey.has('T' + i)) outer.push([e0, port ? [x0 - NB / 2, y0] : [x0, y0 - NB / 2], AW]);
+        if (!exitKey.has('B' + i)) outer.push([port ? [x1 + NB / 2, y1] : [x1, y1 + NB / 2], e1, AW]);
+      });
+      st.forEach((c, j) => {
+        const [x0, y0] = P(0, j),
+          [x1, y1] = P(NC - 1, j),
+          e0 = port ? [x0, my] : [mx, y0],
+          e1 = port ? [x1, my + mh] : [mx + mw, y1];
+        if (!exitKey.has('L' + j)) outer.push([e0, port ? [x0, y0 - NB / 2] : [x0 - NB / 2, y0], sw(j)]);
+        if (!exitKey.has('R' + j)) outer.push([port ? [x1, y1 + NB / 2] : [x1 + NB / 2, y1], e1, sw(j)]);
+      });
+      X.fillStyle = A('a', 0.32);
+      X.beginPath();
+      for (const [p, q, wd] of outer) band(p, q, wd);
+      X.fill();
+      pen('#000', 2.5, [12, 10]);
+      X.beginPath();
+      for (const [p, q] of outer) centre(p, q);
+      X.stroke();
+      X.setLineDash([]);
+      X.restore();
+      // the road names at the map's edges (an exit's road gets its exit box instead)
+      const fs = 16;
+      colN.forEach((s, i) => {
+        const [x, y] = P(i, 0);
+        if (exitKey.has('T' + i)) return;
+        if (port) lbox(s, mx + 6, y - fs * 0.72 - 2, fs, 'a', false, 'left', '#000');
+        else lbox(s, x, my + 6, fs, 'a', false, 'center', '#000');
+      });
+      rowN.forEach((s, j) => {
+        const [x, y] = P(0, j);
+        if (exitKey.has('L' + j)) return;
+        if (port) lbox(s, x, my + 6, fs, j === ring ? 'b' : 'a', false, 'center', '#000');
+        else lbox(s, mx + 6, y - fs * 0.72 - 2, fs, j === ring ? 'b' : 'a', false, 'left', '#000');
+      });
+      // the title (in the foot; above the map on a tall screen)
+      const fy = g.foot,
+        sub = `交通管制   DISTRICT ${pad(ward)} // ${NRt} EVACUATION ROUTES`;
+      if (port) cap('TRAFFIC CONTROL', sub, 30, g.short ? 32 : 44, 26);
+      else cap('TRAFFIC CONTROL', sub, 30, fy + 18, 24);
+      // the key: the flow colours, the route and detour triangles, the barrier (no room on a squarish screen)
+      if (port || g.w >= 1150) {
+        const [kx, ky] = port ? [g.w * 0.5, fy + 146] : [Math.min(g.w * 0.4, 640), fy + 64],
+          f = FB(15 / 0.72, 900),
+          dx = port ? 140 : 150,
+          lab = (x, y, s, k) => T(s, x + 44, y + 17, f, A(k), 'left', 'alphabetic', 0.8);
+        [
+          ['g', 'FREE'],
+          [SL(), 'SLOW'],
+          ['r', 'JAMMED'],
+        ].forEach(([k, s], i) => {
+          const x = kx + i * dx,
+            y = ky;
+          FR(x, y + 2, 36, 18, A(k));
+          FR(x + 4, y + 10, 10, 2.5, '#000');
+          FR(x + 22, y + 10, 10, 2.5, '#000');
+          lab(x, y, s, k);
+        });
+        const y2 = ky + 40;
+        X.fillStyle = A('w');
+        X.beginPath();
+        triP(kx + 18, y2 + 11, 24, 1, 0);
+        X.fill();
+        lab(kx, y2, 'ROUTE', 'w');
+        X.fillStyle = A('b');
+        X.beginPath();
+        triP(kx + dx + 18, y2 + 11, 24, 1, 0);
+        X.fill();
+        lab(kx + dx, y2, 'DETOUR', 'b');
+        const blk = [],
+          frm = [];
+        barrier([kx + 2 * dx + 18, y2 + 11], 6, false, blk, frm);
+        drawBarriers(blk, frm, A(SL()));
+        lab(kx + 2 * dx, y2, 'CLOSED', SL());
+      }
+    });
+  }
   const fmtN = v => String(v).replace(/\B(?=(\d{3})+$)/g, ',');
+  // the slab: steady and solid in a state, swapping solid and outlined for its first 0.8 s (all along for the jam)
+  const T0 = { norm: 0, prio: tP, jam: tJ, det: tRr, close: tCl, fin: tAll };
 
   return flickered({
     dur: Math.max(10, tAll + 2.4),
@@ -363,128 +573,208 @@ EVN('traffic', { tv: 1.2, eoe: 1.1, rb: 1.0 }, 'plan', () => {
       const { w, h, port } = stage(),
         g = geo(w, h, port),
         [mx, my, mw, mh] = g.map,
-        step = Math.floor(lt * 12),
+        { TS } = g,
+        q = quant(lt, 12),
+        ph = Math.floor(lt * 12) % 3,
         fin = lt >= tAll;
-      // the rulers, above and below
-      ruler(mx - 90, g.rul[0], mw + 180, 1);
-      ruler(mx - 90, g.rul[1], mw + 180, -1);
-      // the roads: ordinary ones thin, fading as they empty; routes and the detour thick green with gaps marching
-      // on twos; backed-up and closed ones thick red
-      const thick = { r: [], g: [] },
-        flow = [];
+      putBoard(drawBoard(g));
+
+      /* --- the roads: each segment's band in its flow colour (grey once closed), the dashed centre line, the routes'
+         triangles, the barriers --- */
+      X.save();
+      X.beginPath();
+      X.rect(mx, my, mw, mh);
+      X.clip();
+      const bands = { g: [], b: [], r: [], x: [] },
+        lines = [],
+        tris = { w: [], b: [] },
+        blk = [],
+        frm = [];
       for (const s of segs) {
-        const v = segAt(s, lt);
-        if (v.mode === 'cells') {
-          pen(A('a', 0.25 + 0.6 * v.d), s.h && s.j1 === ring ? 3.5 : 2);
-          X.beginPath();
-          line(...run(g, s));
-          X.stroke();
-        } else if (v.mode === 'closed' || v.mode === 'jam') thick.r.push(run(g, s));
-        else flow.push([run(g, s, v.fd), v.d, v.k === 'b']);
+        const v = segAt(s, lt),
+          wd = bandW(g, s),
+          [p, e] = run(g, s);
+        // the band runs the whole way between the crossings' centres (their boxes cover the ends)
+        const c1 = g.P(s.i1, s.j1),
+          c2 = g.P(s.i2, s.j2),
+          k = v.mode === 'closed' ? 'x' : v.mode === 'jam' ? 'r' : v.mode === 'chev' ? 'g' : flowK(s, q);
+        bands[k].push([c1, c2, wd]);
+        lines.push([p, e]);
+        if (v.mode === 'closed') barrier([(c1[0] + c2[0]) / 2, (c1[1] + c2[1]) / 2], wd, s.h !== g.port, blk, frm);
+        else if (v.mode === 'chev' && v.d > 0.08)
+          tris[v.k === 'b' ? 'b' : 'w'].push(...triAt(...run(g, s, v.fd), TS, ph));
       }
+      // the exit roads, from the last crossing to the edge
       routes.forEach(R => {
         const v = stubAt(R, lt),
-          sb = stub(g, R),
-          p = [
-            [sb.x0, sb.y0],
-            [sb.x1, sb.y1],
-          ];
-        if (v.mode === 'closed') thick.r.push(p);
-        else if (v.mode === 'chev') flow.push([p, v.d, false]);
-        else {
-          pen(A('a', 0.25), 2);
-          X.beginPath();
-          line(...p);
-          X.stroke();
-        }
+          sb = stub(g, R);
+        bands[v.mode === 'closed' ? 'x' : 'g'].push([sb.a, sb.b, sb.wd]);
+        lines.push([sb.a, sb.b]);
+        if (v.mode === 'chev' && v.d > 0.08) tris.w.push(...triAt(sb.a, sb.b, TS, ph));
       });
-      for (const [p, d, det] of flow) {
-        const on = det ? 10 : 6 + 20 * d,
-          gap = det ? 10 : 8 + 14 * (1 - d);
-        pen(A('g'), det ? 6 : 4 + 5 * d, [on, gap]);
-        X.lineDashOffset = -(step % 4) * ((on + gap) / 4);
+      for (const k of ['x', 'g', 'b', 'r']) {
+        X.fillStyle = k === 'x' ? A('w', 0.2) : A(k === 'b' ? SL() : k);
         X.beginPath();
-        line(...p);
-        X.stroke();
+        for (const [p, e, wd] of bands[k]) band(p, e, wd);
+        X.fill();
       }
-      X.lineDashOffset = 0;
-      pen(A('r'), 9);
+      pen('#000', 2.5, [12, 10]);
       X.beginPath();
-      for (const p of thick.r) line(...p);
+      for (const [p, e] of lines) centre(p, e);
       X.stroke();
       X.setLineDash([]);
-      // the crossings: a + each, its colour its signal (orange in ordinary traffic), its label at its shoulder
-      const a = g.arm,
-        lf = FC(Math.max(14, a * 0.62), 700);
-      for (const n of nodes) {
-        const [x, y] = g.P(n.i, n.j),
-          m = nodeAt(n, lt).m,
-          k = m === 'red' || m === 'jam' ? 'r' : m === 'prio' || m === 'det' ? 'g' : 'a',
-          t = Math.max(4, a * 0.24);
-        FR(x - a, y - t / 2, a * 2, t, A(k));
-        FR(x - t / 2, y - a, t, a * 2, A(k));
-        T(GREEK[n.j] + offs(n.i), x + a * 0.3, y - a * 0.3, lf, A(k === 'a' ? 'a' : k, k === 'a' ? 0.85 : 1));
+      for (const k of ['w', 'b']) {
+        if (!tris[k].length) continue;
+        X.fillStyle = '#000';
+        X.beginPath();
+        for (const [x, y, ux, uy] of tris[k]) triP(x, y, TS + 10, ux, uy);
+        X.fill();
+        X.fillStyle = A(k);
+        X.beginPath();
+        for (const [x, y, ux, uy] of tris[k]) triP(x, y, TS, ux, uy);
+        X.fill();
       }
-      // the jam: a box round its crossing, the word in a tab flashing on ones
+      drawBarriers(blk, frm, A(SL()));
+      // the crossings: a box each with a two-lamp head (GO lit green, or yellow on the change; STOP lit red)
+      {
+        const lamps = { g: [], b: [], r: [] };
+        X.fillStyle = '#000';
+        X.beginPath();
+        for (const n of nodes) {
+          const [x, y] = g.P(n.i, n.j);
+          X.rect(x - NB / 2, y - NB / 2, NB, NB);
+          const s = nodeAt(n, lt),
+            k = s.m === 'red' || s.m === 'jam' ? 'r' : s.m === 'prio' || s.m === 'det' ? 'g' : s.l;
+          lamps[k].push(k === 'r' ? [x + 3, y - 6] : [x - 15, y - 6]);
+        }
+        X.fill();
+        pen(A('a'), 2.5);
+        X.beginPath();
+        for (const n of nodes) {
+          const [x, y] = g.P(n.i, n.j);
+          X.rect(x - NB / 2 + 1.5, y - NB / 2 + 1.5, NB - 3, NB - 3);
+        }
+        X.stroke();
+        // the unlit lamps' rims
+        pen(A('a', 0.55), 1.5);
+        X.beginPath();
+        for (const n of nodes) {
+          const [x, y] = g.P(n.i, n.j);
+          X.rect(x - 15, y - 6, 12, 12);
+          X.rect(x + 3, y - 6, 12, 12);
+        }
+        X.stroke();
+        for (const k of ['g', 'b', 'r']) {
+          X.fillStyle = A(k);
+          X.beginPath();
+          for (const [x, y] of lamps[k]) X.rect(x, y, 12, 12);
+          X.fill();
+        }
+      }
+      // each route's letter at its start, once it is lit (red once the route closes behind its last vehicles)
+      routes.forEach(R => {
+        if (lt < R.tOn[0]) return;
+        const [x, y] = g.P(...R.nodes[0]);
+        lbox(R.gl, x + NB / 2 + 4, y + NB / 2 + 4, 18, lt >= R.tRed[0] ? 'r' : 'g', true, 'left');
+      });
+      X.restore();
+      // the jam: a red box round its crossing, JAM boxed beside it
       if (jn && lt >= tJ && lt < tJc) {
         const [x, y] = g.P(jn.i, jn.j),
-          r = a * 1.45;
-        SR(x - r, y - r, r * 2, r * 2, A('r'), 3);
-        if (flip(lt - tJ, 6)) lbox('JAM  渋滞', x - r, y - r - a * 1.3, a * 0.8, 'r', true);
+          r = 32;
+        SR(x - r, y - r, r * 2, r * 2, A('r'), 6);
+        if (flip(lt - tJ, 6) || lt - tJ > 1) {
+          // clear of the road (above the box where the route runs across the screen, beside it where it runs up or
+          // down): JAM on a red tag, 渋滞 after it on black
+          const R = routes[rj],
+            [ax, ay] = g.P(...R.nodes[jm - 1]),
+            [bx, by] = g.P(...R.nodes[jm + 1]),
+            across = Math.abs(bx - ax) > Math.abs(by - ay),
+            jw = MW('渋滞', FM(22)),
+            tw = MW('JAM', FC(22, 700)) + 22 * 0.9 + jw + 20,
+            tx = across ? x - r : x + r + 10 + tw < w ? x + r + 10 : x - r - 10 - tw,
+            ty = across ? y - r - 42 : y - 16,
+            bw = lbox('JAM', tx, ty, 22, 'r', true, 'left');
+          FR(tx + bw, ty, jw + 20, 22 * 1.45, '#000');
+          T('渋滞', tx + bw + 10, ty + 16, FM(22), A('r'), 'left', 'middle');
+        }
       }
-      // the exits: a boxed label each beyond the map's edge, its state under it
-      const gf = port ? 18 : 17;
+      // the exits: a barrier dropping across the exit road by its box (CLOSING two-cel, one white cel, then down), the
+      // box CLOSED in red
       routes.forEach(R => {
         const sb = stub(g, R),
-          st = gateAt(R, lt),
-          [k, word, fill] =
-            st === 'closed'
-              ? ['r', 'CLOSED 閉鎖', true]
-              : st === 'white'
-                ? ['w', 'CLOSED 閉鎖', true]
-                : st === 'closing'
-                  ? ['a', 'CLOSING', flip(lt, 6)]
-                  : ['g', 'OPEN', false],
-          lab = `EXIT ${R.gl}`,
-          bw = MW(lab, FC(gf, 700)) + gf * 0.9,
-          bh = gf * 1.45,
-          bx = sb.sx < 0 ? sb.x1 - 14 - bw : sb.sx > 0 ? sb.x1 + 14 : sb.x1 - bw / 2,
-          by = sb.sy < 0 ? sb.y1 - 12 - bh - gf * 1.2 : sb.sy > 0 ? sb.y1 + 14 : sb.y1 - bh / 2;
-        lbox(lab, bx, by, gf, k, fill, 'left', '#000');
-        T(`${R.gate[0]} // ${word}`, bx, by + bh + gf * 0.95, FC(gf * 0.78, 700), A(k === 'w' ? 'r' : k));
+          gs = gateAt(R, lt),
+          [bx, by, bw, bh] = exitBox(g, R),
+          on = gs === 'closed' || gs === 'white' || (gs === 'closing' && flip(lt, 6)),
+          k = gs === 'white' ? 'w' : gs === 'open' ? 'g' : 'r',
+          gx = sb.sx ? (sb.sx < 0 ? bx + bw + 16 : bx - 16) : sb.b[0],
+          gy = sb.sy ? (sb.sy < 0 ? by + bh + 16 : by - 16) : sb.b[1];
+        if (on) {
+          const b1 = [],
+            f1 = [];
+          barrier([gx, gy], sb.wd + 8, !!sb.sx, b1, f1);
+          drawBarriers(b1, f1, A(gs === 'white' ? 'w' : SL()));
+        }
+        const solid = gs === 'closed' || gs === 'white',
+          c = A(k);
+        FR(bx, by, bw, bh, solid ? c : '#000');
+        if (!solid) SR(bx + 1.5, by + 1.5, bw - 3, bh - 3, c, 3);
+        const ink = solid ? '#000' : c;
+        T(`EXIT ${R.gl}`, bx + bw / 2, by + 26, FB(22 / 0.72, 900), ink, 'center', 'alphabetic', 0.8);
+        T(
+          gs === 'open' ? R.gate[0] : gs === 'closing' ? 'CLOSING' : 'CLOSED',
+          bx + bw / 2,
+          by + bh - 9,
+          FB(15 / 0.72, 900),
+          ink,
+          'center',
+          'alphabetic',
+          0.8
+        );
       });
-      // the title, the status box and the count
-      cap(
-        'TRAFFIC CONTROL',
-        `交通管制   DISTRICT ${pad(ward)} // EVACUATION ROUTES ${routes.map(R => R.gl).join('·')}`,
-        50,
-        38,
-        28,
-        fin ? 'g' : 'a'
-      );
+
+      /* --- the foot: the slab, the vehicles cleared giant and the clock --- */
       const b = slotState(lt),
-        [en, jp] = b.mode === 'jam' ? [`CONGESTION // CROSSING No.${pad(jn.no)}`, '渋滞発生'] : MSG[b.mode],
-        sx = 50,
-        sy = g.foot,
-        sw = port ? w - 100 : Math.min(840, w - 520),
-        sh = port ? 84 : 70,
-        c = b.inv ? '#000' : A(b.k);
-      T('STATUS  交通状況', sx, sy - 10, FC(port ? 20 : 17, 700), A('a'));
-      FR(sx, sy, sw, sh, b.inv ? A(b.k) : '#000');
-      SR(sx + 1.5, sy + 1.5, sw - 3, sh - 3, A(b.k), 3);
-      const js = Math.min(
-          sh * 0.5,
-          fit(jp, z => FM(z, 900), sw * 0.3, 999)
-        ),
-        jw = MW(jp, FM(js, 900)),
-        es = Math.min(sh * 0.4, fit(en, z => FB(z, 900), sw - jw - 60, 999, 0.7) * 0.72);
-      TI(jp, sx + 16, sy + sh / 2 + 2, FM(js, 900), c, 'left', 'middle');
-      big(en, sx + jw + 38, sy + sh / 2 + es / 2, es, c, 'left', 0.7);
-      const cy = port ? sy + sh + 60 : sy - 10,
-        cx = w - 50,
-        ch = port ? 84 : 76;
-      T('VEHICLES CLEARED  退避車両', cx, cy, FC(port ? 20 : 17, 700), A('a'), 'right');
-      T(fmtN(cleared(lt)), cx, cy + ch + 14, FB(ch / 0.72, 900), A(fin ? 'g' : 'b'), 'right', 'alphabetic', 0.66);
+        [en, jp] = MSG[b.mode],
+        age = lt - T0[b.mode],
+        solid = b.mode === 'jam' ? flip(age, 5) : age > (b.mode === 'fin' ? 1.2 : 0.8) || flip(age, 5),
+        fy = g.foot,
+        [sx, sy, sww, shh] = port
+          ? [30, fy + 24, w - 60, g.short ? 96 : 110]
+          : [30, fy + 96, w < 1150 ? w * 0.5 - 60 : Math.min(w * 0.4, 640) - 60, 100];
+      {
+        // the Japanese beside the English (over it in a narrow slab)
+        const c = A(b.k),
+          ink = solid ? '#000' : c,
+          side = sww >= 560,
+          jf = side ? Math.min(shh * 0.5, 56) : shh * 0.36,
+          jw = side ? MW(jp, FM(jf, 900)) + 20 : 0,
+          ef = Math.min(
+            shh * (side ? 0.3 : 0.24),
+            fit(en, z => FB(z / 0.72, 900), sww - jw - 44, 99, 0.8)
+          );
+        if (solid) FR(sx, sy, sww, shh, c);
+        else SR(sx + 2, sy + 2, sww - 4, shh - 4, c, 4);
+        if (side) {
+          TI(jp, sx + 20, sy + shh / 2, FM(jf, 900), ink, 'left', 'middle');
+          T(en, sx + 20 + jw, sy + shh / 2 + ef / 2, FB(ef / 0.72, 900), ink, 'left', 'alphabetic', 0.8);
+        } else {
+          TI(jp, sx + 18, sy + shh * 0.1 + jf * 0.9, FM(jf, 900), ink, 'left', 'alphabetic');
+          T(en, sx + 18, sy + shh - shh * 0.13, FB(ef / 0.72, 900), ink, 'left', 'alphabetic', 0.8);
+        }
+      }
+      {
+        const ch = port ? (g.short ? 110 : 150) : 112,
+          cx = port ? 30 : w - 30,
+          al = port ? 'left' : 'right',
+          cy = port ? h - (g.short ? 64 : 84) : h - 62,
+          s = fmtN(cleared(lt)),
+          t = clk0 + Math.floor(lt),
+          tc = `T+ ${pad(Math.floor(t / 3600))}:${pad(Math.floor(t / 60) % 60)}:${pad(t % 60)}`;
+        T('VEHICLES CLEARED  退避車両', cx, cy - ch - 18, FC(port ? 22 : 20, 700), A('a'), al);
+        T(s, cx, cy, FB(ch / 0.72, 900), A(fin ? 'g' : 'b'), al, 'alphabetic', 0.66);
+        T(tc, cx, cy + (port ? 50 : 44), FB((port ? 30 : 26) / 0.72, 900), A('a'), al, 'alphabetic', 0.8);
+      }
       X.restore();
     },
   });

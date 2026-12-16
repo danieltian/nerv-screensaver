@@ -1,44 +1,40 @@
 import { X } from '../core/canvas.js';
-import { TAU, chance, clamp, flip, hash, mkOnce, n1, pad, pick, ri, rr, shuffle } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, FT, T, TI } from '../core/type.js';
-import { FR, flickered, hexP, lbox, mbox } from '../core/draw.js';
-import { pen, stage } from '../core/nerv.js';
+import { TAU, chance, clamp, flip, mkOnce, n1, pad, pick, ri, rr, shuffle } from '../core/util.js';
+import { A, CEL, E } from '../core/era.js';
+import { FB, FM, MW, T, TI, fit, fontKey } from '../core/type.js';
+import { FR, SR, flickered } from '../core/draw.js';
+import { boardLayer, putBoard } from '../core/layer.js';
+import { big, cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
-const AF = 1 / 24,
-  CLOSE = 12 * AF, // a gate's CLOSING run before it seals
-  S3 = Math.sqrt(3);
-const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-
-// the part of a flat-topped hexagon (centre cx, cy, radius r) below the height y0 (its lower part filled)
-function hexBelow(cx, cy, r, y0) {
-  const h = (r * S3) / 2,
-    c = clamp(y0 - cy, -h, h),
-    hw = r - Math.abs(c) / S3;
-  X.beginPath();
-  X.moveTo(cx - hw, cy + c);
-  X.lineTo(cx + hw, cy + c);
-  if (c < 0) X.lineTo(cx + r, cy);
-  X.lineTo(cx + r / 2, cy + h);
-  X.lineTo(cx - r / 2, cy + h);
-  if (c < 0) X.lineTo(cx - r, cy);
-  X.closePath();
-}
-
-/* Evacuation shelters, NERV version: the hex lattice (v1-S23 / v3-S02, stills 12250 / 12904): one hexagon per
-   shelter, packed into one cluster with a hole or two, beside giant Mincho 避難 / 状況.
-   - an open shelter is a green outline filling from the bottom in ten steps as its people come in (each on its own
-     beat); its gate CLOSING swaps solid orange and outline on twos; SEALED is one white cel, then solid orange;
+/* Evacuation shelters, NERV version: the PHASE board (102843 / 96620: columns of flat plates, each labelled to its
+   left, threaded on an orange spine, turning red → green; the columns' feet run into DECONTAM FINISHED boxes joined
+   by one line). Here the shelters are the plates, three or four columns of them filling the board edge to edge:
+   - each plate is labelled SHELTER 01 … to its left; red while its gate is open, a black occupancy stripe filling
+     inside it in tenths as its people come in (each shelter on its own beat), the percentage on it;
+   - its gate closing is a green slab sliding across the plate in six steps on twos; sealed is one white cel, then
+     the plate green with SEALED on it;
    - in about half the showings (?v=straggler|clean) one or two gates stop half-closed and HOLD for stragglers: the
-     hexagon swaps solid red and outline at 2.5 a second with a red callout (its number, GATE HELD, the arrivals
-     counting up), and seals last;
-   - one count (SEALED n / N) with the people under shelter and the time since the declaration; the status word
-     under it; at the end 避難 / 完了 on a mint plate, swapping for 1.2 s, then held: ALL SHELTERS SEALED.
-   Same shelters, timing, variants and sounds as the original (shelters.js), whose setup is copied (the district
-   map included, though it is not drawn) so both versions show the same run. The cell grid with its bars, the map,
-   sirens and routes go. */
+     plate swaps amber and outlined at 2.5 a second with HOLD +n as they come in, then the gate closes the rest;
+   - each column's spine runs down into its district's box (DISTRICT 05, the sealed count, green once all are
+     sealed); the boxes join on one line that runs into the status slab: 避難中 EVACUATING, 閉鎖中 SEALING GATES,
+     扉保持 GATE nn HELD (amber, swapping), and at the end 避難完了 / ALL SEALED in green, swapping for 1.2 s, then
+     held, the spines and the line green;
+   - the sealed count giant, the people under shelter, the time since the alert and a key to the plates beside the
+     board (above it on a tall screen). (The End of Evangelion's orange is nearly its red, so there the spines and
+     labels are its amber.)
+   Same random draws, timeline and sounds as the original (shelters.js). Its setup is copied (the district map
+   included, though it is not drawn) so both versions show the same run. */
+const AF = 1 / 24,
+  CLOSE = 12 * AF; // a gate's CLOSING run before it seals
+// the era's orange: The End of Evangelion's own orange is nearly its red, so its amber stands in
+const OR = () => (E.id === 'eoe' ? 'b' : 'a');
+const num = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+// the giant face at cap height h; a squeeze for it (Rebuild's face is condensed already)
+const NF = h => FB(h / 0.72, 900),
+  sq = x => (CEL() ? x : Math.min(1, x / 0.62));
+
 EVN('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
   // ---- copied from shelters.js: the same random draws in the same order ----
   const once = mkOnce(),
@@ -205,58 +201,304 @@ EVN('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
   }
   // ---- end of the copied setup ----
 
-  /* The lattice: flat-topped cells on offset columns, the n nearest an ellipse's centre (a little jitter on the
-     edge, an inner cell or two left out), numbered in reading order. Worked out once for each shape of screen. */
-  const lat = {};
-  function lattice(asp) {
-    const key = asp.toFixed(2);
-    if (lat[key]) return lat[key];
-    const cand = [];
-    for (let c = -9; c <= 9; c++)
-      for (let r = -8; r <= 8; r++) {
-        const x = c * 1.5,
-          y = r * S3 + (c & 1 ? S3 / 2 : 0),
-          d = Math.hypot(x / asp, y) + hash(c * 13.1 + r * 7.7 + 3) * 1.6;
-        cand.push({ x, y, d, hole: hash(c * 5.3 + r * 11.9 + 1) < 0.06 && Math.hypot(x / asp, y) < 4 });
-      }
-    cand.sort((a, b) => a.d - b.d);
-    const cells = [];
-    for (const c of cand) {
-      if (cells.length >= sh.length) break;
-      if (!c.hole) cells.push(c);
-    }
-    cells.sort((a, b) => Math.round(a.y / (S3 / 2)) - Math.round(b.y / (S3 / 2)) || a.x - b.x);
-    const x0 = Math.min(...cells.map(c => c.x)) - 1,
-      x1 = Math.max(...cells.map(c => c.x)) + 1,
-      y0 = Math.min(...cells.map(c => c.y)) - S3 / 2,
-      y1 = Math.max(...cells.map(c => c.y)) + S3 / 2;
-    return (lat[key] = { cells, x0, x1, y0, y1 });
-  }
-
-  // the corner's state: evacuating, sealing, a gate held, done
+  // the status: evacuating, sealing, a gate held, done
   function mode(lt) {
     const hs = strag.filter(s => lt >= s.h0 && lt < s.h1);
-    if (lt >= tAll) return { m: 'fin', k: 'g', hs, w: ['ALL SHELTERS SEALED', '全扉閉鎖'] };
-    if (hs.length)
-      return {
-        m: 'held',
-        k: 'r',
-        hs,
-        w: [`GATE${hs.length > 1 ? 'S' : ''} No.${hs.map(s => pad(s.no)).join(', ')} HELD`, '扉保持'],
-      };
-    if (lt >= T1 - CLOSE) return { m: 'seal', k: 'a', hs, w: ['SEALING SHELTER GATES', '閉鎖作業中'] };
-    return { m: 'evac', k: 'a', hs, w: ['EVACUATION IN PROGRESS', '避難誘導中'] };
+    if (lt >= tAll) return { m: 'fin', hs };
+    if (hs.length) return { m: 'held', hs };
+    if (lt >= T1 - CLOSE) return { m: 'seal', hs };
+    return { m: 'evac', hs };
+  }
+  // the districts, one to a column of the board
+  const dist = k => ward + k;
+
+  /* ---------- layout ----------
+     The board: three columns on a tall screen, four otherwise, each a spine with its plates down it, labelled to
+     their left; the shelters in number order down each column. Under each column its district's box; a line joins
+     the boxes and runs into the status slab. Beside the board (above it on a portrait screen) the title, the sealed
+     count, the people, the clock and the key. */
+  const lays = new Map();
+  function geo(w, h, port) {
+    const key = `${Math.round(w)}x${Math.round(h)}|${CEL()}|${fontKey()}`;
+    if (lays.has(key)) return lays.get(key);
+    const tall = port && h / w > 1.6,
+      C = tall ? 3 : 4,
+      R = Math.ceil(n / C),
+      M = port ? 30 : 28;
+    let ax0, ax1, top, slab, busY, pan, rules;
+    if (!port) {
+      const pw = clamp(w * 0.25, 340, 440);
+      pan = { x: w - M - pw, w: pw };
+      ax0 = M + 12;
+      ax1 = pan.x - 34;
+      top = 26;
+      busY = h - M - 66;
+      slab = [pan.x, busY - 72, pw, 138];
+      rules = [M, ax1 + 14];
+    } else {
+      const tp = tall ? clamp(h * 0.15, 260, 330) : clamp(h * 0.22, 240, 300),
+        shh = tall ? 176 : 136;
+      pan = { x: M, w: w - 2 * M, h: tp };
+      ax0 = M - 6;
+      ax1 = w - M + 6;
+      top = tp + 26;
+      slab = [M + 40, h - M - shh, w - 2 * M - 80, shh];
+      busY = slab[1] - 46;
+      rules = [12, w - 12];
+    }
+    const sbh = port ? 68 : 58,
+      sbY = busY - (port ? 36 : 26) - sbh,
+      bot = sbY - 28,
+      pitch = (bot - top) / R,
+      ph = Math.min(pitch * 0.64, 70),
+      cw = (ax1 - ax0) / C,
+      pw = cw * 0.53,
+      lr = cw * 0.4, // the labels' right edge, from the column's left
+      fsL = Math.min(
+        ph * 0.6,
+        port ? 26 : 24,
+        fit('SHELTER 00', z => FB(z, 900), lr - 6, 99, 0.86)
+      ),
+      fsP = Math.min(ph * 0.48, 22),
+      cols = Array.from({ length: C }, (_, c) => {
+        const x = ax0 + c * cw;
+        return { x, px: x + cw * 0.43, lx: x + lr, sx: x + cw * 0.43 + pw / 2 };
+      }),
+      cells = sh.map((s, i) => {
+        const c = Math.floor(i / R),
+          r = i % R,
+          col = cols[c];
+        return { c, r, x: col.px, y: top + r * pitch + (pitch - ph) / 2, ly: top + r * pitch + pitch / 2 };
+      }),
+      bw = Math.min(cw - 24, Math.max(pw + 30, 150));
+    const L = { C, R, M, top, pitch, ph, pw, cw, fsL, fsP, cols, cells, sbY, sbh, bw, busY, slab, pan, rules, port };
+    L.colOf = cols.map((_, c) => sh.filter((_, i) => cells[i].c === c));
+    lays.set(key, L);
+    return L;
   }
 
-  function geo(w, h, port) {
-    if (!port) {
-      const lx = 460;
-      return { port, M: 60, ks: 160, ky: 316, area: [lx, 40, w - 60 - lx, 690], co: 752, cnt: 560 };
+  /* ---------- the board's still parts: the frame rules, the spines (green once their district is sealed), the
+     labels, the line from the districts' boxes into the slab; one picture ---------- */
+  const board = {};
+  function still(w, h, L, done, fin) {
+    return boardLayer(board, w, h, `${w}x${h}|${E.id}|${fontKey()}|${done}|${fin}`, () => {
+      const O = A(OR()),
+        G = A('g'),
+        sw = L.port ? 7 : 6;
+      pen(O, 3);
+      X.beginPath();
+      for (const x of L.rules) {
+        X.moveTo(x, L.port ? L.pan.h : 0);
+        X.lineTo(x, h);
+      }
+      X.stroke();
+      L.cols.forEach((col, c) => {
+        if (!L.colOf[c].length) return;
+        const ok = done & (1 << c);
+        // the spine, from the top (off the frame in landscape) into the district's box, and on down to the line
+        FR(col.sx - sw / 2, L.port ? L.top - 22 : 0, sw, L.sbY - (L.port ? L.top - 22 : 0), ok ? G : O);
+        FR(col.sx - sw / 2, L.sbY + L.sbh, sw, L.busY - L.sbY - L.sbh, ok || fin ? G : O);
+        for (const s of L.colOf[c]) {
+          const e = L.cells[s.no - 1];
+          T('SHELTER ' + pad(s.no), col.lx, e.ly + L.fsL * 0.36, FB(L.fsL, 900), O, 'right', 'alphabetic', sq(0.86));
+        }
+      });
+      // the line: along the boxes' feet, then into the slab (its side in landscape, its top in portrait)
+      const xs = L.cols.filter((_, c) => L.colOf[c].length).map(c => c.sx),
+        [sx, sy, sww] = L.slab,
+        lc = fin ? G : O;
+      if (!L.port) FR(xs[0] - sw / 2, L.busY - sw / 2, sx - xs[0] + sw / 2, sw, lc);
+      else {
+        FR(xs[0] - sw / 2, L.busY - sw / 2, xs[xs.length - 1] - xs[0] + sw, sw, lc);
+        FR(sx + sww / 2 - sw / 2, L.busY, sw, sy - L.busY, lc);
+      }
+    });
+  }
+
+  // a word's cap height to fit a width (cached: nothing measured each frame)
+  const fits = new Map(),
+    fitH = (s, mw, mh, sx, ff = NF) => {
+      const k = [s, Math.round(mw), Math.round(mh), sx, ff === NF, CEL(), fontKey()].join('|');
+      if (!fits.has(k)) fits.set(k, fit(s, ff, mw, mh, sx));
+      return fits.get(k);
+    },
+    MF = z => FM(z, 900),
+    wOf = (s, f, sx) => {
+      const k = [s, f, sx, fontKey()].join('|');
+      if (!fits.has(k)) fits.set(k, MW(s, f) * sx);
+      return fits.get(k);
+    };
+
+  // one shelter's plate
+  function plate(s, e, L, lt) {
+    const gt = gate(s, lt),
+      { x, y } = e,
+      { pw, ph, fsP } = L,
+      f = FB(fsP, 900),
+      mid = y + ph / 2 + fsP * 0.36;
+    if (gt === 'white') return FR(x, y, pw, ph, A('w'));
+    if (gt === 'sealed') {
+      FR(x, y, pw, ph, A('g'));
+      TI('SEALED', x + pw / 2, mid, f, '#000', 'center', 'alphabetic', sq(0.9));
+      return;
     }
-    const ks = clamp((h - 1000) * 0.2, 90, 170),
-      top = 160 + ks * 1.25,
-      ah = h - 580 - top;
-    return { port, M: 50, ks, ky: 150 + ks, area: [50, top, w - 100, ah], co: top + ah + 22, cnt: h - 420 };
+    if (gt === 'hold') {
+      // held half-closed for stragglers: amber and outlined, swapping; HOLD and how many have come in since
+      const on = flip(lt - s.h0, 5),
+        k = s.arr.filter(([t]) => lt >= t).reduce((a, q) => a + q[1], 0),
+        B = A('b');
+      if (on) FR(x, y, pw, ph, B);
+      else {
+        FR(x, y, pw, ph, '#000');
+        SR(x + 2, y + 2, pw - 4, ph - 4, B, 4);
+      }
+      T(k ? `HOLD +${k}` : 'HOLD', x + pw / 2, mid, f, on ? '#000' : B, 'center', 'alphabetic', sq(0.9));
+      return;
+    }
+    // open: red, the occupancy stripe along its foot in tenths, the percentage
+    const Rd = A('r'),
+      occ = persons(s, lt) / s.cap,
+      seg = Math.min(10, Math.floor(occ * 10 + 1e-6)),
+      m = Math.max(4, ph * 0.12),
+      sy = y + ph * 0.58,
+      shh = ph * 0.42 - m,
+      tw = pw - 2 * m;
+    FR(x, y, pw, ph, Rd);
+    SR(x + m + 1, sy + 1, tw - 2, shh - 2, '#000', 2);
+    if (seg) FR(x + m, sy, (tw * seg) / 10, shh, '#000');
+    T(`${Math.min(100, Math.round(occ * 100))}%`, x + m, y + ph * 0.5, FB(fsP * 0.92, 900), '#000');
+    // the gate: a green slab across the plate from the left, six steps on twos (half-way for a held one, and on
+    // from there once the stragglers are in)
+    if (gt === 'closing') {
+      const st = t0 => Math.min(6, Math.floor((lt - t0) * 12) + 1) / 6,
+        fg = s.hold && lt >= s.h1 ? 0.5 + 0.5 * st(s.h1) : st(s.tc) * (s.hold ? 0.5 : 1);
+      FR(x, y, pw * fg, ph, A('g'));
+    }
+  }
+
+  // a district's box: its name, the count sealed, green once all are
+  function distBox(c, col, L, lt) {
+    const ss = L.colOf[c],
+      k = ss.filter(s => lt >= s.ts + AF).length,
+      ok = k === ss.length,
+      O = A(OR()),
+      x = col.sx - L.bw / 2,
+      y = L.sbY,
+      fs = L.sbh * 0.3,
+      ink = ok ? '#000' : O;
+    FR(x, y, L.bw, L.sbh, ok ? A('g') : '#000');
+    if (!ok) SR(x + 2, y + 2, L.bw - 4, L.sbh - 4, O, 4);
+    T(`DISTRICT ${pad(dist(c))}`, col.sx, y + L.sbh * 0.42, FB(fs, 900), ink, 'center', 'alphabetic', sq(0.86));
+    T(
+      ok ? `第${dist(c)}地区 SEALED` : `${pad(k)}/${pad(ss.length)} SEALED`,
+      col.sx,
+      y + L.sbh * 0.8,
+      FB(fs * 0.9, 900),
+      ink,
+      'center',
+      'alphabetic',
+      sq(0.86)
+    );
+  }
+
+  // the status slab at the end of the line
+  function slab(L, lt, md) {
+    const [x, y, sw, shh] = L.slab;
+    let c,
+      solid,
+      jp,
+      en,
+      sub = '';
+    if (md.m === 'fin') {
+      c = A('g');
+      solid = lt - tAll > 1.2 || flip(lt - tAll, 5);
+      [jp, en, sub] = ['避難完了', 'ALL SEALED', `${num(P)} PERSONS`];
+    } else if (md.m === 'held') {
+      const s = md.hs[0],
+        k = s.arr.filter(([t]) => lt >= t).reduce((a, q) => a + q[1], 0);
+      c = A('b');
+      solid = flip(lt - s.h0, 5);
+      [jp, en, sub] = [
+        '扉保持',
+        `GATE ${md.hs.map(q => pad(q.no)).join('·')} HELD`,
+        k ? `STRAGGLERS INBOUND +${k}` : 'STRAGGLERS INBOUND',
+      ];
+    } else if (md.m === 'seal') {
+      c = A(OR());
+      solid = true;
+      [jp, en, sub] = ['閉鎖中', 'SEALING GATES', 'GATES CLOSING IN TURN'];
+    } else {
+      c = A(OR());
+      solid = false;
+      [jp, en, sub] = ['避難中', 'EVACUATING', 'SHELTERS OPEN // CITIZENS INBOUND'];
+    }
+    const ink = solid ? '#000' : c,
+      p = shh * 0.13,
+      jh = shh * 0.3,
+      eh = Math.min(shh * 0.36, fitH(en, sw - 2 * p, 999, sq(0.66))),
+      // the line beside the Japanese, fitted to the room left
+      room = sw - 2 * p - wOf(jp, MF(jh), 1) - 24,
+      fs = Math.min(
+        20,
+        shh * 0.13,
+        fitH(sub, room, 999, sq(0.86), z => FB(z, 900))
+      );
+    FR(x, y, sw, shh, solid ? c : '#000');
+    if (!solid) SR(x + 2.5, y + 2.5, sw - 5, shh - 5, c, 5);
+    TI(jp, x + p, y + p + jh * 0.86, MF(jh), ink, 'left', 'alphabetic');
+    if (fs >= 13) T(sub, x + sw - p, y + p + jh * 0.5, FB(fs, 900), ink, 'right', 'middle', sq(0.86));
+    big(en, x + p, y + shh - p, eh, ink, 'left', sq(0.66));
+  }
+
+  // the key to the plates: a swatch and a word each
+  function key(x, y, fs, port) {
+    const items = [
+        ['r', port ? 'OPEN' : 'OPEN 開放'],
+        ['g', port ? 'SEALED' : 'SEALED 閉鎖'],
+        ['b', port ? 'HOLD' : 'HOLD 保持'],
+      ],
+      sw = fs * 2.2,
+      sp = port ? fs * 7.6 : 0;
+    items.forEach(([k, s], i) => {
+      const xx = x + (port ? i * sp : 0),
+        yy = y + (port ? 0 : i * fs * 1.7);
+      FR(xx, yy, sw, fs * 1.1, A(k));
+      if (k === 'r') FR(xx + 3, yy + fs * 0.62, sw * 0.6, fs * 0.3, '#000');
+      T(s, xx + sw + 10, yy + fs * 0.92, FB(fs, 900), A(OR()), 'left', 'alphabetic', sq(0.9));
+    });
+  }
+
+  // beside the board (above it on a portrait screen): the title, the clock, the sealed count, the people, the key
+  function panel(w, L, lt, sealed, people) {
+    const O = A(OR()),
+      { pan, port } = L,
+      x = pan.x,
+      t = clk0 + Math.floor(lt),
+      clk = `T+${pad(Math.floor(t / 3600))}:${pad(Math.floor(t / 60) % 60)}:${pad(t % 60)}`,
+      cnt = `${pad(sealed)}/${pad(n)}`,
+      fs = port ? 26 : 23;
+    cap('SHELTER STATUS', `避難所   AREA ${area}   ${port ? clk : n + ' SHELTERS'}`, x, port ? 40 : 30, fs, OR());
+    if (!port) {
+      const cw = pan.w,
+        ch = Math.min(150, fitH(cnt.replace(/\d/g, '0'), cw, 999, sq(0.74)));
+      T('警報発令後  ELAPSED  ' + clk, x, 128, FB(18, 900), O, 'left', 'middle', sq(0.9));
+      T('SEALED  閉鎖済', x, 178, FB(22, 900), O, 'left', 'middle', sq(0.9));
+      big(cnt, x - 4, 204 + ch, ch, O, 'left', sq(0.74));
+      T('UNDER SHELTER  収容人員', x, 250 + ch, FB(20, 900), O, 'left', 'middle', sq(0.9));
+      big(num(people), x - 2, 276 + ch + 56, 56, O, 'left', sq(0.8));
+      key(x, L.slab[1] - 30 - 18 * 4.5, 18, false);
+    } else {
+      // the title, the key and the people at the left; the sealed count giant at the right
+      const cw = pan.w * 0.5,
+        ch = Math.min(pan.h - 100, fitH(cnt.replace(/\d/g, '0'), cw, 999, sq(0.74))),
+        cy = pan.h - 34,
+        pz = Math.min(56, pan.h - 212);
+      T('SEALED  閉鎖済', w - L.M, cy - ch - 26, FB(24, 900), O, 'right', 'middle', sq(0.9));
+      big(cnt, w - L.M + 4, cy, ch, O, 'right', sq(0.74));
+      key(x, 118, 17, true);
+      T('UNDER SHELTER  収容人員', x, 168, FB(20, 900), O, 'left', 'middle', sq(0.9));
+      big(num(people), x - 2, 186 + pz, pz, O, 'left', sq(0.8));
+    }
   }
 
   return flickered({
@@ -272,119 +514,23 @@ EVN('shelters', { tv: 1.3, eoe: 1.4, rb: 0.9 }, 'tension', () => {
       once('all', lt >= tAll, () => sfx('ok'));
 
       const { w, h, port } = stage(),
-        g = geo(w, h, port),
-        [ax, ay, aw, ah] = g.area,
-        L = lattice(clamp(aw / ah, 0.8, 1.6) * 1.15),
-        r = Math.min(aw / (L.x1 - L.x0), ah / (L.y1 - L.y0)),
-        ox = ax + aw / 2 - ((L.x0 + L.x1) / 2) * r,
-        oy = ay + ah / 2 - ((L.y0 + L.y1) / 2) * r,
-        md = mode(lt),
-        fin = md.m === 'fin';
+        L = geo(w, h, port),
+        md = mode(lt);
       let sealed = 0,
-        people = 0;
-      const where = [];
-      sh.forEach((s, i) => {
-        const c = L.cells[i],
-          cx = ox + c.x * r,
-          cy = oy + c.y * r,
-          rr_ = r - 3.5,
-          gt = gate(s, lt),
-          p = persons(s, lt),
-          seg = Math.min(10, Math.floor((p / s.cap) * 10 + 1e-6)),
-          hh = (rr_ * S3) / 2;
-        where[i] = [cx, cy];
-        people += p;
-        if (gt === 'sealed' || gt === 'white') sealed++;
-        let solid = false,
-          k = 'g';
-        if (gt === 'white') ((solid = true), (k = 'w'));
-        else if (gt === 'sealed') ((solid = true), (k = 'a'));
-        else if (gt === 'closing') ((solid = flip(lt, 12)), (k = 'a'));
-        else if (gt === 'hold') ((solid = flip(lt - s.h0, 5)), (k = 'r'));
-        const C = A(k);
-        if (solid) {
-          hexP(cx, cy, rr_);
-          X.fillStyle = C;
-          X.fill();
-        } else {
-          if (seg > 0) {
-            hexBelow(cx, cy, rr_, cy + hh - (2 * hh * seg) / 10);
-            X.fillStyle = A(k, 0.42);
-            X.fill();
-          }
-          hexP(cx, cy, rr_);
-          pen(C, 2.5);
-          X.stroke();
-        }
-        T(pad(s.no), cx, cy + 1, FB(r * 0.5, 900), solid ? '#000' : C, 'center', 'middle', 0.85);
-      });
-      // the held gates' callouts, in the band under the lattice: the shelter, GATE HELD, the stragglers arrived
-      md.hs.forEach((s, j) => {
-        const [cx, cy] = where[sh.indexOf(s)],
-          bx = clamp(cx - 80, ax, w - g.M - 400),
-          by = g.co + j * 48,
-          n = s.arr.filter(([t]) => lt >= t).reduce((a, q) => a + q[1], 0);
-        pen(A('r'), 2.5);
-        X.beginPath();
-        X.moveTo(cx, cy + r * 0.5);
-        X.lineTo(cx, by - 8 - (md.hs.length - 1 - j) * 6);
-        X.lineTo(bx + 20, by - 8 - (md.hs.length - 1 - j) * 6);
-        X.lineTo(bx + 20, by);
-        X.stroke();
-        lbox(`SHELTER ${pad(s.no, 3)}  GATE HELD   +${n}`, bx, by, 24, 'r', flip(lt - s.h0, 2.5), 'left');
-      });
-
-      // the title, the giant kanji (避難 / 状況, at the end 避難 / 完了 on a mint plate)
-      const M = g.M;
-      mbox(
-        [
-          ['EVACUATION', 1],
-          ['SHELTER STATUS', 1],
-        ],
-        M,
-        44,
-        port ? 30 : 34,
-        'a'
-      );
-      {
-        const ks = g.ks,
-          kc = fin ? A('g') : A('a'),
-          inv = fin && (lt - tAll > 1.2 || flip(lt - tAll, 5)),
-          two = fin ? ['避難', '完了'] : ['避難', '状況'],
-          rows = port ? [two.join('')] : two,
-          kw = ks * (port ? 4 : 2),
-          kx = port ? (w - kw) / 2 : M;
-        if (inv) FR(kx - 14, g.ky - ks * 1.02, kw + 28, ks * 1.12 * rows.length + 4, kc);
-        rows.forEach((s, i) => TI(s, kx, g.ky + i * ks * 1.1, FM(ks, 900), inv ? '#000' : kc, 'left', 'alphabetic'));
+        people = 0,
+        done = 0;
+      for (const s of sh) {
+        if (lt >= s.ts) sealed++;
+        people += persons(s, lt);
       }
-      // the count, the people under shelter, the status word, the clock
-      const cx = M,
-        cy = g.cnt;
-      mbox(
-        [
-          ['SEALED', 0.7],
-          [pad(sealed) + ' / ' + pad(sh.length), 1.6],
-        ],
-        cx,
-        cy,
-        36,
-        fin ? 'g' : 'a'
-      );
-      T(`${num(people)} PERSONS UNDER SHELTER`, cx, cy + 150, FC(22, 700), A('a'), 'left', 'middle');
-      const sk = md.k,
-        on = md.m === 'held' ? flip(lt - md.hs[0].h0, 5) : fin ? lt - tAll > 1.2 || flip(lt - tAll, 5) : false;
-      lbox(md.w[0], cx, cy + 180, port ? 28 : 26, sk, on || (fin && true), 'left');
-      T(md.w[1], cx, cy + 250, FM(26), A(sk), 'left', 'middle');
-      const sec = clk0 + Math.floor(lt);
-      T(
-        `DECLARED  T+ ${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}   AREA ${area}`,
-        port ? cx : cx,
-        port ? h - 40 : h - 34,
-        FT(20),
-        A('a', 0.85),
-        'left',
-        'middle'
-      );
+      L.colOf.forEach((ss, c) => {
+        if (ss.length && ss.every(s => lt >= s.ts + AF)) done |= 1 << c;
+      });
+      putBoard(still(w, h, L, done, md.m === 'fin'));
+      sh.forEach((s, i) => plate(s, L.cells[i], L, lt));
+      L.cols.forEach((col, c) => L.colOf[c].length && distBox(c, col, L, lt));
+      slab(L, lt, md);
+      panel(w, L, lt, sealed, people);
       X.restore();
     },
   });

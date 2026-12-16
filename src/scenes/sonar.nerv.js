@@ -1,30 +1,34 @@
 import { X } from '../core/canvas.js';
-import { TAU, clamp, flip, hash, mkOnce, n1, pad, ri, rr } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T } from '../core/type.js';
-import { FR, L, SR, flickered, lbox } from '../core/draw.js';
+import { TAU, clamp, fbm, flip, hash, mkOnce, pad, ri, rr } from '../core/util.js';
+import { A, E } from '../core/era.js';
+import { FB, FC, FM, MW, T, TI, fontKey } from '../core/type.js';
+import { FR, SR, flickered, lbox } from '../core/draw.js';
+import { boardLayer, putBoard } from '../core/layer.js';
 import { big, cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
-/* Lake sonar, NERV version: the noise field (7983 / 11470: a whole screen of yellow speckle). The passive waterfall
-   is a speckle field in one colour, frequency across and time down, a new line on top on twos; the contact's tonal
-   comes up out of the speckle as one bright white track, drifting as it closes, and a red gate brackets it once it
-   is detected. The active pings are thin: each transmission a white tick at the field's left edge and a hairline
-   across it, its echo a tick at the right edge, both scrolling down with the lines; and in the small half-ring plot
-   beside the field a thin ring steps out on twos, the echoes make a track closing on the array.
-   - bearing and range in big figures; the stage in a box: LISTENING, TONAL DETECTED, BEARING ONLY, ACTIVE PING n,
-     TRACKING, CONTACT LOCKED;
-   - a boxed CLASSIFYING 0n/04 swaps solid and outlined while the echoes come in, and ends on a red CLASS UNKNOWN /
-     分類不能; CONTACT LOCKED / 目標捕捉 cuts in under the field, flashing, then held.
-   Same contact, pings, echoes, timing and sounds as the original (sonar.js). */
+/* Lake sonar, NERV version: the contour chart (9694 / 10062 / 10422: level lines across the whole frame, curving
+   field lines over them, a ruler's figures at the side, signed eight-place numbers in the corners). The lake bed is
+   the chart, a plan from the array outward filling the screen: a green level line every 100 m of range, the bed's
+   depth contours as blue lines curving over them, the shore white; the array a boxed tag at the foot.
+   - the contact is first heard (TONAL DETECTED: the frequency corner stops rolling), then held on a bearing (a fat
+     dashed yellow line from the array); each active ping is a straight white line stepping up the chart on twos
+     from the array to the edge of range; each echo is a + fix, and the fixes join into a fat yellow track closing on
+     the array, its S-01 box beside the newest; at CONTACT LOCKED the track, the box and the depth go red;
+   - the contact's depth in giant figures; CLASSIFYING 0n/04 a giant slab swapping solid and outlined while the
+     echoes come in, ending on a red CLASS UNKNOWN / 分類不能 slab; the status in a box; the corner numbers (the
+     tonal in mHz, the bearing, the range in mm) roll until each is measured.
+   Laid out with the captions on the half of the chart the contact keeps away from (above the chart on a tall
+   screen). Same random draws, timeline and sounds as the original (sonar.js). */
 const DUR = 12.5,
   RHZ = 12, // waterfall lines a second (on twos)
   NB = 128, // frequency bins, 0–500 Hz
   FMAX = 500,
   BHZ = FMAX / NB,
-  RMAX = 2000, // m, the plot's range
-  RING = 0.9, // s for a ping to reach the rim
+  RMAX = 2000, // m, the edge of range
+  RING = 0.9, // s for a ping to reach the edge of range
+  AF = 1 / 24,
   CATS = [
     ['BIOLOGIC', '生物'],
     ['SURFACE', '水上'],
@@ -32,12 +36,56 @@ const DUR = 12.5,
     ['GEOLOGIC', '地質'],
     ['MECHANICAL', '機械'],
     ['UNKNOWN', '不明'],
-  ],
-  COLS = 64, // the field's cells across (two bins each) and down (lines)
-  ROWS = 60;
+  ];
 
 // the cap height at which a giant word fits maxW (big() sets it 0.62 wide)
 const fitH = (s, maxW, maxH) => Math.min(maxH, (maxW / (MW(s, FB(100, 900)) * 0.62)) * 72);
+// marching squares: the segments where a field sampled on an (nx+1) × (ny+1) grid crosses lev, in grid units
+const MS = [
+  [],
+  [[3, 2]],
+  [[2, 1]],
+  [[3, 1]],
+  [[0, 1]],
+  [
+    [3, 0],
+    [2, 1],
+  ],
+  [[0, 2]],
+  [[3, 0]],
+  [[3, 0]],
+  [[0, 2]],
+  [
+    [3, 2],
+    [0, 1],
+  ],
+  [[0, 1]],
+  [[3, 1]],
+  [[2, 1]],
+  [[3, 2]],
+  [],
+];
+function contour(F, nx, ny, lev, out) {
+  const N1 = nx + 1;
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const a = F[j * N1 + i],
+        b = F[j * N1 + i + 1],
+        c = F[(j + 1) * N1 + i + 1],
+        d = F[(j + 1) * N1 + i],
+        k = (a > lev ? 8 : 0) | (b > lev ? 4 : 0) | (c > lev ? 2 : 0) | (d > lev ? 1 : 0);
+      if (!k || k === 15) continue;
+      const e = q =>
+        q === 0
+          ? [i + (lev - a) / (b - a), j]
+          : q === 1
+            ? [i + 1, j + (lev - b) / (c - b)]
+            : q === 2
+              ? [i + (lev - d) / (c - d), j + 1]
+              : [i, j + (lev - a) / (d - a)];
+      for (const [p, r] of MS[k]) out.push(...e(p), ...e(r));
+    }
+}
 
 EVN('sonar', { tv: 1.2, eoe: 1.1, rb: 1.2 }, 'plan', () => {
   /* ---------- the original's setup, draw for draw ---------- */
@@ -103,48 +151,8 @@ EVN('sonar', { tv: 1.2, eoe: 1.1, rb: 1.2 }, 'plan', () => {
       return [a, rr(250, shore(a) - 120), rr(0.6, 1.4)];
     });
 
-  /* ---------- the waterfall's levels (as the original) ---------- */
+  // the tonal's frequency at waterfall line n (as the original)
   const fT = n => f0 + (drift * n) / (DUR * RHZ);
-  const str = n => (n < nOn ? 0 : 0.28 + 0.72 * clamp((n - nOn) / nRamp, 0, 1) ** 1.3);
-  const lvl = (n, b) => {
-    let v =
-      hash(n * 0.917 + b * 1.731 + sd) ** 3 * 0.62 +
-      0.22 * (1 - b / NB) ** 4 +
-      0.04 * (n1(n * 0.07 + b * 0.09 + sd) + 1);
-    if (b === own[0] || b === own[1]) v += 0.3;
-    else if (b === own[2]) v += 0.2 * (hash(Math.floor(n / 6) + sd) > 0.3);
-    const S = str(n);
-    if (S > 0)
-      for (let h = 1; h <= 3; h++) {
-        const fb = Math.floor((fT(n) * h) / BHZ);
-        if (fb >= NB) break;
-        const a = S * [1, 0.62, 0.38][h - 1] * (h > 1 && S < 0.55 ? 0 : 1),
-          d = Math.abs(b - fb);
-        if (d === 0) v += a * (0.75 + 0.5 * hash(n * 3.3 + h * 1.7 + sd));
-        else if (d === 1) v += a * 0.3 * hash(n * 5.1 + b);
-      }
-    return v < 0.3 ? 0 : v < 0.5 ? 1 : v < 0.7 ? 2 : v < 0.92 ? 3 : 4;
-  };
-  // the field's cells per level, for one step (a line a step): kept until the step changes
-  let fk = -1;
-  const fc = [[], [], [], [], []];
-  function cells(step) {
-    if (fk === step) return fc;
-    fk = step;
-    for (const a of fc) a.length = 0;
-    for (let y = 0; y < ROWS; y++) {
-      const n = step - y;
-      if (n < -40) continue;
-      for (let i = 0; i < COLS; i++) {
-        let v = Math.max(lvl(n, i * 2), lvl(n, i * 2 + 1));
-        // white only on the contact's tonal: one bright track
-        if (v === 4 && (str(n) <= 0 || Math.abs(i - Math.floor(fT(n) / BHZ) / 2) > 1)) v = 3;
-        if (v) fc[v].push(i, y, hash(n * 0.37 + i * 1.91 + sd));
-      }
-    }
-    return fc;
-  }
-
   const fixed = qt => fixes.filter(f => qt >= f.t);
   const stage_ = qt => (qt < tDet ? -1 : fixed(qt).length);
   const brgOf = (x, y) => (((hdg + (Math.atan2(x, y) * 180) / Math.PI) % 360) + 360) % 360;
@@ -157,168 +165,135 @@ EVN('sonar', { tv: 1.2, eoe: 1.1, rb: 1.2 }, 'plan', () => {
     if (qt >= tDet) return ['TONAL DETECTED', '周波数検出', 'b', tDet, 1];
     return ['LISTENING', '聴音中', 'a', 0, 0];
   }
+  // the lake bed: the distance in from the shore (m; negative on land), the rocks as shoals, a little swell. Seen
+  // from a point 1500 m behind the array, so the depth contours run across the chart in long bends (the shore's
+  // bearings spread to match) rather than all meeting at the array
+  const QB = 1500,
+    bed = (x, y) => {
+      const a = clamp((Math.atan2(x, y + QB) * 180 * 2) / Math.PI, -100, 100);
+      let v = shore(a) + QB - Math.hypot(x, y + QB) + 140 * fbm(x / 520 + sd, y / 520 - sd);
+      for (const [ra, rr_, rs] of rocks) {
+        const rx = Math.sin((ra * Math.PI) / 180) * rr_,
+          ry = Math.cos((ra * Math.PI) / 180) * rr_;
+        v -= 260 * rs * Math.exp(-((x - rx) ** 2 + (y - ry) ** 2) / 150 ** 2);
+      }
+      return v;
+    };
 
-  /* ---------- layout ---------- */
+  /* ---------- layout: the array at the foot; the captions on the half the contact keeps away from (in landscape),
+     or above the chart (portrait) ---------- */
+  let gk = '',
+    G = null;
   function geo(w, h, port) {
+    const key = `${w}|${h}`;
+    if (key === gk) return G;
+    gk = key;
+    const right = P0[0] + P1[0] >= 0; // the contact keeps to the right of the array
+    let s, ax, ay, top;
     if (!port) {
-      const fx = 110,
-        fy = 150,
-        fw = Math.min(w * 0.56, 980),
-        fh = 640,
-        cx = fx + fw + 90,
-        cw = w - cx - 64;
-      return { fx, fy, fw, fh, cx, cw, R: Math.min(cw / 2 - 20, 200), py: 170, ry: 470, ky: 720, fs: 22 };
+      s = Math.min((h - 110) / 2100, (w / 2 - 40) / 1800);
+      ax = w / 2;
+      ay = h - 66;
+      top = 0;
+    } else {
+      const xs = [0, P0[0], P1[0]],
+        lo = Math.min(...xs) - 260,
+        hi = Math.max(...xs) + 260;
+      top = clamp(h * 0.34, 400, 680);
+      s = Math.min((w - 60) / (hi - lo), (h - 150 - top) / RMAX);
+      ax = w / 2 - ((lo + hi) / 2) * s;
+      ay = h - 140;
     }
-    const fx = 90,
-      fy = 250,
-      fw = w - 150,
-      fh = clamp(h - 840, 400, 900),
-      by = fy + fh + 80,
-      ky = h - 190;
-    return { fx, fy, fw, fh, cx: 44, cw: w - 88, R: clamp(ky - 70 - by, 90, 260), py: by, ry: 0, ky, fs: 22 };
+    const m = port ? 50 : 40,
+      // the captions' column
+      cx0 = port ? m : right ? m : w / 2 + 130,
+      cx1 = port ? w - m : right ? w / 2 - 130 : w - m;
+    return (G = { port, w, h, s, ax, ay, top, right, m, cx0, cx1, P: (x, y) => [ax + x * s, ay - y * s] });
   }
 
-  // the speckle field, its rulers, the gate on the tonal and the pings' ticks
-  function field(g, lt, step, qt) {
-    const { fx, fy, fw, fh, fs } = g,
-      cw = fw / COLS,
-      rh = fh / ROWS,
-      fc = cells(step),
-      kk = 'b';
-    for (let v = 1; v <= 4; v++) {
-      const a = fc[v],
-        s = v === 1 ? 0.55 : 1.04;
-      X.fillStyle = v === 4 ? A('w') : A(kk, v === 1 ? 0.3 : v === 2 ? 0.55 : 1);
+  /* ---------- the chart: the level lines, the bed's contours, the shore; one picture ---------- */
+  const board = {};
+  function chart(g) {
+    return boardLayer(board, g.w, g.h, `${g.w}x${g.h}|${E.id}|${fontKey()}`, () => {
+      const { w, h, s, ax, ay } = g;
+      // the level lines: every 100 m of range, the 500 m ones brighter, their figures at the contact's side
+      pen(A('g', 0.42), 1.5);
       X.beginPath();
-      for (let k = 0; k < a.length; k += 3) {
-        const j = a[k + 2],
-          ox = v === 4 ? 0 : (j - 0.5) * cw * 0.45,
-          sw = cw * s * (v > 1 && v < 4 ? 0.8 + j * 0.5 : 1);
-        X.rect(fx + a[k] * cw + ox + (cw - sw) / 2, fy + a[k + 1] * rh + (rh * (1 - s)) / 2, sw, rh * s);
-      }
-      X.fill();
-    }
-    // rulers: frequency under the field, time at its left
-    pen(A('a'), 2);
-    X.beginPath();
-    X.moveTo(fx, fy + fh + 10);
-    X.lineTo(fx + fw, fy + fh + 10);
-    for (let f = 0; f <= FMAX; f += 25) {
-      const x = fx + (f / FMAX) * fw;
-      X.moveTo(x, fy + fh + 10);
-      X.lineTo(x, fy + fh + (f % 100 ? 18 : 26));
-    }
-    X.moveTo(fx - 40, fy);
-    X.lineTo(fx - 40, fy + fh);
-    for (let s = 0; s <= ROWS / RHZ; s += 0.5) {
-      const y = fy + s * RHZ * rh;
-      X.moveTo(fx - 40, y);
-      X.lineTo(fx - (s % 1 ? 50 : 58), y);
-    }
-    X.stroke();
-    for (let f = 0; f <= FMAX; f += 100)
-      T(String(f), fx + (f / FMAX) * fw, fy + fh + 46, FB(fs, 900), A('a'), 'center', 'middle', 0.86);
-    T('Hz', fx + fw, fy + fh + 78, FC(fs * 0.8, 700), A('a'), 'right', 'middle');
-    for (let s = 1; s <= ROWS / RHZ; s++)
-      T('−' + s, fx - 64, fy + s * RHZ * rh, FB(fs * 0.9, 900), A('a'), 'right', 'middle', 0.86);
-    T('s', fx - 64, fy - 18, FC(fs * 0.8, 700), A('a'), 'right', 'middle');
-    // the pings: a tick at the left edge and a hairline across for the transmission, a tick at the right for its
-    // echo, moving down with the lines
-    pings.forEach((tp, i) => {
-      if (qt < tp) return;
-      const y = fy + (step - Math.floor(tp * RHZ) + 0.5) * rh;
-      if (y < fy + fh) {
-        pen(A('w', 0.55), 1);
-        L(fx, y, fx + fw, y);
-        pen(A('w'), 3);
-        L(fx - 36, y, fx - 4, y);
-        T('P' + (i + 1), fx - 36, y - 12, FB(fs * 0.75, 900), A('w'), 'left', 'middle');
-      }
-      const f = fixes[i];
-      if (qt < f.t) return;
-      const ye = fy + (step - Math.floor(f.t * RHZ) + 0.5) * rh;
-      if (ye >= fy + fh) return;
-      pen(A('b'), 3);
-      L(fx + fw + 4, ye, fx + fw + 36, ye);
-      T('E' + (i + 1), fx + fw + 36, ye - 12, FB(fs * 0.75, 900), A('b'), 'right', 'middle');
-    });
-    if (qt < tDet) return;
-    // the gate on the tonal: red brackets over its top lines, the frequency in a tag over the field
-    const b = Math.floor(fT(step) / BHZ) / 2,
-      xl = fx + (b - 1.5) * cw,
-      xr = fx + (b + 2.5) * cw,
-      gh = Math.min(fh * 0.3, 150),
-      col = qt - tDet < 8 / 24 && !flip(lt, 24) ? A('w') : A('r');
-    pen(col, 3);
-    X.beginPath();
-    X.moveTo(xl + 10, fy + 2);
-    X.lineTo(xl, fy + 2);
-    X.lineTo(xl, fy + gh);
-    X.lineTo(xl + 10, fy + gh);
-    X.moveTo(xr - 10, fy + 2);
-    X.lineTo(xr, fy + 2);
-    X.lineTo(xr, fy + gh);
-    X.lineTo(xr - 10, fy + gh);
-    X.stroke();
-    lbox(`${fT(step).toFixed(1)} Hz`, xr + 4, fy + gh - fs * 1.45, fs, 'r', true, 'left');
-  }
-
-  // the half-ring plot: range rings, the array at the foot, the bearing strobe, ping rings, the echoes' track
-  function plot(ox, oy, R, lt, qt, fs) {
-    const locked = qt >= tLock,
-      fx = fixed(qt),
-      PP = (x, y) => [ox + (x / RMAX) * R, oy - (y / RMAX) * R];
-    pen(A('a', 0.55), 1.5);
-    X.beginPath();
-    for (let k = 1; k <= 4; k++) {
-      X.moveTo(ox + (R * k) / 4, oy);
-      X.arc(ox, oy, (R * k) / 4, 0, Math.PI, true);
-    }
-    X.moveTo(ox - R - 10, oy);
-    X.lineTo(ox + R + 10, oy);
-    for (let a = -90; a <= 90; a += 30) {
-      const r = (a * Math.PI) / 180;
-      X.moveTo(ox, oy);
-      X.lineTo(ox + Math.sin(r) * R, oy - Math.cos(r) * R);
-    }
-    X.stroke();
-    for (let k = 2; k <= 4; k += 2)
-      T(String((RMAX * k) / 4), ox + (R * k) / 4, oy + fs * 0.9, FB(fs * 0.8, 900), A('a'), 'center', 'middle', 0.86);
-    FR(ox - 6, oy - 6, 12, 12, A('a'));
-    // the bearing strobe
-    if (qt >= tBrg) {
-      const [x, y] = pos(qt),
-        th = Math.atan2(x, y);
-      pen(A('b', fx.length ? 0.5 : 1), 2, [8, 6]);
-      L(ox, oy, ox + Math.sin(th) * R, oy - Math.cos(th) * R);
-      X.setLineDash([]);
-    }
-    // the ping's ring, stepping out on twos
-    for (const tp of pings) {
-      const d = Math.floor((qt - tp) * 12) / 12;
-      if (d < 0 || d > RING) continue;
-      pen(A('w'), 2);
-      X.beginPath();
-      X.arc(ox, oy, (R * d) / RING, Math.PI, TAU);
+      for (let r = 100; ay - r * s > -10; r += 100)
+        if (r % 500) {
+          X.moveTo(0, ay - r * s);
+          X.lineTo(w, ay - r * s);
+        }
       X.stroke();
-    }
-    if (!fx.length) return;
-    const pts = fx.map(f => PP(f.x, f.y));
-    pen(A('a'), 1.5, [5, 5]);
-    X.beginPath();
-    pts.forEach(([x, y], i) => (i ? X.lineTo(x, y) : X.moveTo(x, y)));
-    if (locked) X.lineTo(...PP(...pos(qt)));
-    X.stroke();
-    X.setLineDash([]);
-    pts.forEach(([x, y]) => FR(x - 4, y - 4, 8, 8, A('a')));
-    const [cx, cy] = locked ? PP(...pos(qt)) : pts[pts.length - 1],
-      fresh = qt - fx[fx.length - 1].t < 6 / 24,
-      col = locked ? A('r') : fresh && flip(lt, 24) ? A('w') : A('b'),
-      bs = locked ? 20 : 14;
-    pen(col, 2.5);
-    X.strokeRect(cx - bs, cy - bs, bs * 2, bs * 2);
-    FR(cx - 4, cy - 4, 8, 8, col);
-    T('S-01', cx + bs + 6, cy - bs, FB(fs * 0.85, 900), col, 'left', 'middle');
+      pen(A('g', 0.85), 2.5);
+      X.beginPath();
+      for (let r = 0; ay - r * s > -10; r += 500) {
+        X.moveTo(0, ay - r * s);
+        X.lineTo(w, ay - r * s);
+      }
+      X.stroke();
+      for (let r = 500; ay - r * s > 30; r += 500)
+        T(
+          String(r),
+          g.right ? w - 14 : 14,
+          ay - r * s - 8,
+          FB(20, 900),
+          A('g'),
+          g.right ? 'right' : 'left',
+          'bottom',
+          0.86
+        );
+      // the bed's contours: every 80 m in from the shore, the shore itself white
+      const nx = Math.ceil(w / 14),
+        ny = Math.ceil(h / 14),
+        cw = w / nx,
+        ch = h / ny,
+        F = new Float32Array((nx + 1) * (ny + 1));
+      for (let j = 0; j <= ny; j++)
+        for (let i = 0; i <= nx; i++) F[j * (nx + 1) + i] = bed((i * cw - ax) / s, (ay - j * ch) / s);
+      const seg = [],
+        sh = [];
+      for (let lev = -2400; lev <= 3200; lev += 80) if (lev) contour(F, nx, ny, lev, seg);
+      contour(F, nx, ny, 0, sh);
+      const draw = (a, c, lw) => {
+        pen(c, lw);
+        X.beginPath();
+        for (let k = 0; k < a.length; k += 4) {
+          X.moveTo(a[k] * cw, a[k + 1] * ch);
+          X.lineTo(a[k + 2] * cw, a[k + 3] * ch);
+        }
+        X.stroke();
+      };
+      X.lineCap = 'round';
+      draw(seg, A('c'), 2.5);
+      draw(sh, A('w'), 4);
+      X.lineCap = 'butt';
+    });
+  }
+
+  // a box of the Japanese and the English
+  function box2(jp, en, x, y, fs, k, fill, al = 'left') {
+    const fj = FM(fs * 0.7, 900),
+      fe = FB(fs * 1.1, 900),
+      jw = MW(jp, fj),
+      ew = MW(en, fe) * 0.84,
+      p = fs * 0.45,
+      bw = jw + ew + p * 3,
+      bh = fs * 1.6,
+      bx = al === 'right' ? x - bw : x,
+      c = fill ? '#000' : A(k);
+    FR(bx, y, bw, bh, fill ? A(k) : '#000');
+    if (!fill) SR(bx + 1.5, y + 1.5, bw - 3, bh - 3, A(k), Math.max(2, fs * 0.1));
+    T(jp, bx + p, y + bh * 0.58, fj, c, 'left', 'middle');
+    T(en, bx + p * 2 + jw, y + bh * 0.55, fe, c, 'left', 'middle', 0.84);
+  }
+  // a signed eight-place corner number: rolling (dim) until measured
+  function corner(v, roll, x, y, al, step, seed) {
+    const s = roll
+      ? (hash(step * 0.31 + seed) > 0.5 ? '+' : '−') + pad(Math.floor(hash(step * 1.37 + seed * 7.1) * 1e8), 8)
+      : (v < 0 ? '−' : '+') + pad(Math.round(Math.abs(v)) % 1e8, 8);
+    FR(al === 'right' ? x - 250 : x - 6, y - 4, 256, 46, '#000');
+    T(s, x, y + 21, FB(40, 900), A('w', roll ? 0.5 : 1), al, 'middle', 0.8);
   }
 
   return flickered({
@@ -336,148 +311,180 @@ EVN('sonar', { tv: 1.2, eoe: 1.1, rb: 1.2 }, 'plan', () => {
 
       const { w, h, port } = stage(),
         g = geo(w, h, port),
-        fs = g.fs,
         locked = qt >= tLock,
         fx = fixed(qt),
         last = fx[fx.length - 1],
-        [x, y] = pos(qt);
-      field(g, lt, step, qt);
-      // the title over the field, the array's particulars at the right
-      cap(
-        'LAKE SONAR',
-        `水中探知   PASSIVE ARRAY ${arr}   DEPTH ${hyd.toFixed(1)} m`,
-        g.fx - 40,
-        port ? 60 : 36,
-        port ? 34 : 30
-      );
-      T(
-        `HDG ${pad(hdg, 3)}°   FLOOR ${floor} m   ${BHZ.toFixed(2)} Hz/BIN`,
-        port ? g.fx - 40 : w - 64,
-        port ? 175 : 52,
-        FC(fs, 700),
-        A('a'),
-        port ? 'left' : 'right',
-        'middle'
-      );
-      // the stage: a box at the field's top left corner, lit by events, red at the lock
+        [x, y] = pos(qt),
+        { P, ax, ay, s } = g;
+
+      /* --- the chart, printing in from the top in six steps on twos --- */
+      putBoard(chart(g), Math.min(1, (Math.floor(lt * 12) + 1) / 6));
+
+      // the bearing: a fat dashed line from the array, once the contact is held on one
+      if (qt >= tBrg) {
+        const th = Math.atan2(x, y),
+          R = RMAX * 1.3;
+        pen(A('b', fx.length ? 0.45 : 1), 6, [22, 14]);
+        X.beginPath();
+        X.moveTo(ax, ay);
+        X.lineTo(ax + Math.sin(th) * R * s, ay - Math.cos(th) * R * s);
+        X.stroke();
+        X.setLineDash([]);
+      }
+      // each ping: a straight line stepping up the chart on twos, from the array to the edge of range
+      for (const tp of pings) {
+        const d = Math.floor((qt - tp) * 12) / 12;
+        if (d < 0 || d > RING) continue;
+        FR(0, ay - (d / RING) * RMAX * s - 3, w, 6, A('w'));
+      }
+      // the echoes: + fixes joined into a fat track closing on the array; red at the lock
+      if (fx.length) {
+        const pts = fx.map(f => P(f.x, f.y)),
+          tk = locked ? 'r' : 'b';
+        if (locked) pts.push(P(x, y));
+        if (pts.length > 1) {
+          pen(A(tk), 10);
+          X.lineJoin = 'round';
+          X.beginPath();
+          pts.forEach(([px, py], i) => (i ? X.lineTo(px, py) : X.moveTo(px, py)));
+          X.stroke();
+        }
+        fx.forEach((f, i) => {
+          const [px, py] = P(f.x, f.y),
+            c = qt - f.t < 2 * AF ? A('w') : A(tk),
+            l = 22;
+          FR(px - l - 3, py - 6, l * 2 + 6, 12, '#000');
+          FR(px - 6, py - l - 3, 12, l * 2 + 6, '#000');
+          FR(px - l, py - 3, l * 2, 6, c);
+          FR(px - 3, py - l, 6, l * 2, c);
+          if (i === fx.length - 1 && !locked) T('E' + (i + 1), px + l + 6, py + l, FB(18, 900), c, 'left', 'middle');
+        });
+        const [cx, cy] = locked ? P(x, y) : pts[fx.length - 1],
+          rt = cx < w - 160;
+        lbox('S-01', rt ? cx + 30 : cx - 30, cy - 54, 26, locked ? 'r' : 'b', locked, rt ? 'left' : 'right', '#000');
+      }
+      // the array: a boxed tag at the foot
+      FR(ax - 9, ay - 9, 18, 18, A('a'));
+      lbox(`ARRAY ${arr}  //  HDG ${pad(hdg, 3)}°`, ax, ay + 16, 20, 'a', false, 'center', '#000');
+
+      /* --- the corner numbers: the tonal (mHz), the bearing, the range (mm) --- */
       {
+        const tr = g.right || port ? w - g.m : g.m,
+          ta = g.right || port ? 'right' : 'left',
+          fy = port ? 36 : 24,
+          by = h - 62;
+        corner(fT(step) * 1000, qt < tDet, tr, fy, ta, step, 1);
+        const rb = g.right || port; // the bearing at the bottom right, the range at the bottom left (or the reverse)
+        corner(brgOf(x, y) * 1e5, qt < tBrg, rb ? w - g.m : g.m, by, rb ? 'right' : 'left', step, 2);
+        corner(
+          Math.hypot(...pos(last ? (locked ? qt : last.t) : 0)) * 1000,
+          !last,
+          rb ? g.m : w - g.m,
+          by,
+          rb ? 'left' : 'right',
+          step,
+          3
+        );
+      }
+
+      /* --- the captions: the title, the status, the depth, the classification --- */
+      const { cx0, cx1 } = g,
+        cwid = cx1 - cx0,
+        al = !port && !g.right ? 'right' : 'left',
+        ex = al === 'right' ? cx1 : cx0;
+      {
+        const tf = port ? 30 : 28,
+          sub = `水中探知   PASSIVE ARRAY ${arr}   FLOOR ${floor} m`,
+          tw = Math.max(MW('LAKE SONAR', FC(tf, 700)) + tf * 0.9, MW(sub, FC(tf * 0.72, 700)));
+        FR(al === 'right' ? ex - tw - 12 : ex - 12, (port ? 50 : 30) - 12, tw + 24, tf * 2.9 + 16, '#000');
+        cap('LAKE SONAR', sub, ex, port ? 50 : 30, tf, 'a', al);
         const [e, j, k, t0, ev] = status(qt),
           d = qt - t0,
-          solid = ev === 2 ? d > 1.2 || flip(d, 5) : ev === 1 ? flip(d, 5) : false,
-          fe = FB(fs * 1.1, 900),
-          bw = MW(e, fe) * 0.86 + MW(j, FM(fs, 900)) + fs * 2,
-          bx = g.fx + 12,
-          by = g.fy + 12;
-        FR(bx, by, bw, fs * 1.7, solid ? A(k) : '#000');
-        SR(bx + 1.5, by + 1.5, bw - 3, fs * 1.7 - 3, A(k), 2.5);
-        T(e, bx + fs * 0.6, by + fs * 0.9, fe, solid ? '#000' : A(k), 'left', 'middle', 0.86);
-        T(j, bx + bw - fs * 0.6, by + fs * 0.9, FM(fs, 900), solid ? '#000' : A(k), 'right', 'middle');
+          solid = ev === 2 ? d > 1.2 || flip(d, 5) : ev === 1 ? flip(d, 5) : false;
+        box2(j, e, ex, port ? 150 : 128, 28, k, solid, al);
       }
-      // the plot, the readouts and the classification: a column at the right, or under the field
-      const R = g.R,
-        ox = port ? g.cx + R + 10 : g.cx + g.cw / 2,
-        oy = port ? g.py + R + 20 : g.py + R + 30;
-      plot(ox, oy, R, lt, qt, fs);
-      const rx = port ? ox + R + 50 : g.cx,
-        ry = port ? g.py + 40 : g.ry,
-        bf = port ? 62 : 70,
-        brg = qt >= tBrg ? `${(brgOf(x, y) + (locked ? 0 : (hash(step) - 0.5) * 0.6)).toFixed(1)}°` : '---.-°',
-        rng = locked ? Math.hypot(x, y) : last ? last.r : 0,
-        rs = last ? `${Math.round(rng).toLocaleString('en-US')} m` : '----- m';
-      T('BEARING 方位', rx, ry, FC(fs, 700), A('a'), 'left', 'middle');
-      T(
-        brg,
-        rx,
-        ry + bf * 1.05,
-        FB(bf, 900),
-        A(qt >= tBrg ? (locked ? 'r' : 'w') : 'a', qt >= tBrg ? 1 : 0.45),
-        'left',
-        'alphabetic',
-        0.86
-      );
-      T('RANGE 距離', rx, ry + bf * 1.5, FC(fs, 700), A('a'), 'left', 'middle');
-      T(
-        rs,
-        rx,
-        ry + bf * 2.55,
-        FB(bf, 900),
-        A(last ? (locked ? 'r' : 'w') : 'a', last ? 1 : 0.45),
-        'left',
-        'alphabetic',
-        0.86
-      );
-      T(
-        `DEPTH ${last ? (locked ? depth(qt) : last.z).toFixed(1) : '--.-'} m   PING ${pad(pings.filter(tp => qt >= tp).length)}/${pad(nPing)}`,
-        rx,
-        ry + bf * 3.0,
-        FC(fs, 700),
-        A('a'),
-        'left',
-        'middle'
-      );
-      // the classification box
-      const k = stage_(qt),
-        kx = port ? g.cx : g.cx,
-        ky = g.ky,
-        kw = port ? g.cw : g.cw,
-        kh = port ? 150 : 120,
-        fin = qt >= tLock - 0.2;
-      if (k < 0) {
-        SR(kx + 1, ky + 1, kw - 2, kh - 2, A('a', 0.45), 2);
-        T('NO CONTACT', kx + kw / 2, ky + kh / 2, FB(kh * 0.3, 900), A('a', 0.45), 'center', 'middle', 0.86);
-      } else if (!fin) {
-        const on = flip(lt, 3),
-          v = cls[Math.min(k, nPing)],
-          top = v.reduce((m, q, i) => (q > v[m] ? i : m), 0);
-        if (on) FR(kx, ky, kw, kh, A('b'));
-        SR(kx + 1.5, ky + 1.5, kw - 3, kh - 3, A('b'), 3);
-        big(
-          `CLASSIFYING ${pad(k)}/${pad(nPing)}`,
-          kx + kw / 2,
-          ky + kh * 0.55,
-          fitH(`CLASSIFYING ${pad(k)}/${pad(nPing)}`, kw - 40, kh * 0.32),
-          on ? '#000' : A('b'),
-          'center'
-        );
+      const z = last ? (locked ? depth(qt) : last.z) : null,
+        dk = locked ? 'r' : 'w',
+        // the depth and the slab: stacked in the column, or side by side above a short portrait chart
+        side = port && g.top < 560,
+        dy0 = port ? 250 : 230,
+        dh = port ? (side ? 100 : 150) : Math.min(140, cwid * 0.24),
+        kx = side ? cx0 + cwid * 0.42 : cx0,
+        kw = side ? cwid * 0.58 : cwid,
+        ky = side ? dy0 : dy0 + dh + 70,
+        kh = side ? dh + 54 : port ? 190 : 170;
+      {
+        const zs = z == null ? '00.0' : z.toFixed(1),
+          f = FB(dh / 0.72, 900),
+          zw = MW(zs, f) * 0.62,
+          bx = al === 'right' ? ex - zw - dh * 0.5 : ex;
+        FR(bx - 12, dy0 - 10, zw + dh * 0.5 + 24, dh + 64, '#000');
+        T('DEPTH 深度', bx, dy0 + 14, FC(22, 700), A('a'), 'left', 'middle');
+        T(zs, bx, dy0 + 40 + dh, f, A(z == null ? 'a' : dk, z == null ? 0.3 : 1), 'left', 'alphabetic', 0.62);
         T(
-          `BEST  ${CATS[top][0]} ${Math.round(v[top] * 100)} %`,
-          kx + kw / 2,
-          ky + kh * 0.8,
-          FB(fs * 0.9, 900),
-          on ? '#000' : A('b'),
-          'center',
-          'middle'
+          'm',
+          bx + zw + 6,
+          dy0 + 40 + dh,
+          FB(dh * 0.4, 900),
+          A(z == null ? 'a' : dk, z == null ? 0.3 : 1),
+          'left',
+          'alphabetic',
+          0.8
         );
-      } else if (lt - (tLock - 0.2) > 8 / 24 || flip(lt, 24)) {
-        FR(kx, ky, kw, kh, A('r'));
-        T('分類不能', kx + fs * 0.8, ky + kh * 0.24, FM(kh * 0.2, 900), '#000', 'left', 'middle');
-        T(
-          `STAGE ${pad(nPing)}/${pad(nPing)} // NO MATCH`,
-          kx + kw - fs * 0.8,
-          ky + kh * 0.24,
-          FB(fs * 0.85, 900),
-          '#000',
-          'right',
-          'middle'
-        );
-        big('CLASS UNKNOWN', kx + kw / 2, ky + kh * 0.88, fitH('CLASS UNKNOWN', kw - 40, kh * 0.4), '#000', 'center');
       }
-      // CONTACT LOCKED under the field: flashing, then held
-      if (locked && (qt - tLock > 1.2 || flip(qt - tLock, 5))) {
-        const cy = g.fy + g.fh * 0.58,
-          cw2 = g.fw * 0.86,
-          ch = port ? 200 : 190;
-        FR(g.fx + (g.fw - cw2) / 2 - 8, cy - 8, cw2 + 16, ch + 16, '#000');
-        SR(g.fx + (g.fw - cw2) / 2, cy, cw2, ch, A('r'), 5);
-        T('目標捕捉', g.fx + g.fw / 2, cy + ch * 0.25, FM(ch * 0.2, 900), A('r'), 'center', 'middle');
-        big(
-          'CONTACT LOCKED',
-          g.fx + g.fw / 2,
-          cy + ch * 0.86,
-          fitH('CONTACT LOCKED', cw2 - 60, ch * 0.42),
-          A('r'),
-          'center'
-        );
+      // the classification: a giant slab
+      {
+        const k = stage_(qt),
+          fin = qt >= tLock - 0.2;
+        FR(kx - 8, ky - 8, kw + 16, kh + 16, '#000');
+        if (k < 0) {
+          SR(kx + 1.5, ky + 1.5, kw - 3, kh - 3, A('a', 0.45), 3);
+          big(
+            'NO CONTACT',
+            kx + kw / 2,
+            ky + kh * 0.62,
+            fitH('NO CONTACT', kw - 60, kh * 0.34),
+            A('a', 0.45),
+            'center'
+          );
+        } else if (!fin) {
+          const on = flip(lt, 3),
+            v = cls[Math.min(k, nPing)],
+            top_ = v.reduce((mm, q, i) => (q > v[mm] ? i : mm), 0),
+            s1 = `CLASSIFYING ${pad(k)}/${pad(nPing)}`;
+          if (on) FR(kx, ky, kw, kh, A('b'));
+          SR(kx + 2, ky + 2, kw - 4, kh - 4, A('b'), 4);
+          big(s1, kx + kw / 2, ky + kh * 0.58, fitH(s1, kw - 50, kh * 0.38), on ? '#000' : A('b'), 'center');
+          T(
+            `BEST  ${CATS[top_][0]} ${Math.round(v[top_] * 100)} %`,
+            kx + kw / 2,
+            ky + kh * 0.8,
+            FB(Math.min(24, kh * 0.13), 900),
+            on ? '#000' : A('b'),
+            'center',
+            'middle'
+          );
+        } else if (lt - (tLock - 0.2) > 8 / 24 || flip(lt, 24)) {
+          FR(kx, ky, kw, kh, A('r'));
+          TI('分類不能', kx + 22, ky + kh * 0.24, FM(kh * 0.19, 900), '#000', 'left', 'middle');
+          T(
+            `${pad(nPing)}/${pad(nPing)} // NO MATCH`,
+            kx + kw - 22,
+            ky + kh * 0.24,
+            FB(Math.min(22, kh * 0.12), 900),
+            '#000',
+            'right',
+            'middle'
+          );
+          big(
+            'CLASS UNKNOWN',
+            kx + kw / 2,
+            ky + kh * 0.86,
+            fitH('CLASS UNKNOWN', kw - 50, kh * 0.42),
+            '#000',
+            'center'
+          );
+        }
       }
       X.restore();
     },

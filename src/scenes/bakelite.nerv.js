@@ -1,26 +1,63 @@
 import { X } from '../core/canvas.js';
 import { TAU, chance, clamp, flip, hash, mkOnce, pad, quant, ri, rr, shuffle } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, T, fit } from '../core/type.js';
+import { A, E } from '../core/era.js';
+import { FB, FC, FM, MW, T, TI, fit, fontKey } from '../core/type.js';
 import { FR, SR, flickered, lbox } from '../core/draw.js';
-import { big, cap, pen, stage } from '../core/nerv.js';
+import { boardLayer, putBoard } from '../core/layer.js';
+import { big, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
 const AF = 1 / 24,
-  fr = t => Math.round(t * 24) * AF;
+  fr = t => Math.round(t * 24) * AF,
+  SQ3 = Math.sqrt(3),
+  NCOL = 9, // columns each side of the centre one
+  N0 = 19, // cells in the centre column
+  NH = 2 * N0 - 1, // half-rows, top to bottom
+  NB = 8; // bands: the cage's sections
+/* The bundle's cells, flat-topped hexagons in columns (the still's packing), in units of a cell's radius from the
+   bundle's centre: the centre column 19 tall, each column out one shorter, so the outline is a hexagon standing on
+   a point. Each cell's half-row (0 at the top) puts it in one of eight horizontal bands. */
+const CELLS = [];
+for (let c = -NCOL; c <= NCOL; c++) {
+  const n = N0 - Math.abs(c);
+  for (let j = 0; j < n; j++) {
+    const y = (j - (n - 1) / 2) * SQ3,
+      hr = Math.round(y / (SQ3 / 2)) + N0 - 1;
+    CELLS.push({ c, x: 1.5 * c, y, hr, b: Math.floor((hr * NB) / NH) });
+  }
+}
+// each band's cells in the order the resin reaches them: the bottom half-row first, the front a little ragged
+const BAND = Array.from({ length: NB }, (_, b) => {
+  const cs = CELLS.filter(q => q.b === b),
+    k = q => -q.hr + hash(q.c * 13.1 + q.hr * 7.7 + 0.5) * 1.8;
+  cs.sort((p, q) => k(p) - k(q));
+  return {
+    cs,
+    y: cs.reduce((a, q) => a + q.y, 0) / cs.length, // its middle
+    xr: Math.max(...cs.map(q => q.x)) + 1, // its right edge
+  };
+});
+const hexTo = (p, cx, cy, r) => {
+  p.moveTo(cx + r, cy);
+  for (let i = 1; i < 6; i++) p.lineTo(cx + r * Math.cos((i * Math.PI) / 3), cy + r * Math.sin((i * Math.PI) / 3));
+  p.closePath();
+};
 
-/* Containment injection, NERV version: the CIRCULATION PUMP shot (70494): a giant title along the top over a rule,
-   a scale down a ruled column at the left, a large black field and a short row of fat mint bars along an axis.
-   - the cage's eight sections across the field, the resin's level in each as one stepped line rising from the
-     floor (the 0 of the scale), a thin stream falling from each nozzle while it is open;
-   - the hardening thickens each section's step and turns it orange, then fat and green as it sets (one white cel);
-   - the four injection pumps as stacks of fat bars under the floor (one bar a 0.5 MPa), each under its two
-     sections, boxed PUMP:01 … PUMP:04 under them;
-   - a leak (?v=leak|clean as the original) turns its section's step red and a red LEAK DETECTED box flashes over
-     it, then VALVE SHUT and REFILL;
-   - the status under the rule (STANDBY … SOLIDIFIED / 硬化完了) and one readout, the fill, then the cure.
-   Same sections, timing and sounds as the original (bakelite.js). */
+/* Containment injection, NERV version: the J.A. FUEL BUNDLE (68039 / 69981: a hexagonal bundle of cells in a red
+   grid, concentric rings with radial spokes round it, scale figures up the left and along the top, a column of
+   boxed labels on the right; in 69981 the cells turn from the bottom up). The cage's cross-section is the bundle,
+   edge to edge with its rings and grid:
+   - its eight sections are horizontal bands, each named in the label column on the right (SECT 01 … 08), joined to
+     its band by its feed line: fat green while its nozzle is open, a red valve block while it is shut;
+   - the resin rises through each band from the band's bottom row in held steps, turning dark cells green, each
+     band at its own section's pace; the cure then turns them orange from the bottom up, band by band, one white
+     cel as a band sets;
+   - a leak (?v=leak|clean as the original) blinks its band's cells red two-cel while its level falls, the band's
+     label a red LEAK slab; the valve shuts and it refills;
+   - the fill % giant (the cure % while it hardens), the phase on a slab under it (LEAK DETECTED swapping, the end
+     SOLIDIFIED / 硬化完了 held green), the four pumps as boxed plates along the foot (RUN with their pressure).
+   Same random draws, timeline and sounds as the original (bakelite.js). */
 EVN('bakelite', { tv: 1.2, eoe: 1.0, rb: 1.0 }, 'plan', () => {
   // ---- the original's setup, copied draw for draw (the slider replays the same random state) ----
   const once = mkOnce(),
@@ -125,17 +162,166 @@ EVN('bakelite', { tv: 1.2, eoe: 1.0, rb: 1.0 }, 'plan', () => {
     while (i + 1 < PH.length && lt >= PH[i + 1][0]) i++;
     return i;
   };
-  const TTL = 'BAKELITE INJECTION:CAGE ' + cage,
-    fits = new Map(),
-    fitB = (s, mw, mh) => {
-      const k = s + '|' + mw + '|' + mh;
-      if (!fits.has(k))
-        fits.set(
-          k,
-          fit(s, z => FB(z / 0.72, 900), mw, mh, 0.62)
-        );
-      return fits.get(k);
-    };
+
+  // ---- layout: the bundle with its scales, the label column right of it, the readouts right of that (above and
+  // below the bundle on a tall screen) ----
+  let gk = '',
+    G = null;
+  function geo(w, h, port) {
+    const key = `${w}x${h}`;
+    if (key === gk) return G;
+    gk = key;
+    let g;
+    if (!port) {
+      const M = 48,
+        RW = clamp(w - 1060, 260, 620),
+        rx0 = w - M - RW,
+        lx = rx0 - 190,
+        r = Math.min(24.2, (lx - 150) / 29);
+      g = { M, r, X0: lx - 40 - 14.5 * r, Y0: 468, lx, lfs: 20, pct: true, rd: [rx0, w - M] };
+    } else {
+      const M = 40,
+        short = h < 1500,
+        e1 = short ? 330 : 600, // the readouts end
+        ph = short ? 62 : 74, // the pumps' plates, two by two
+        y1 = h - 50 - 2 * ph - 10 - 30, // the bundle's room ends
+        r = Math.min((w - 2 * M - 66 - 100 - 24) / 29, (y1 - e1 - 120) / (N0 * SQ3)),
+        lx = w - M - 100;
+      g = {
+        M,
+        r,
+        X0: lx - 24 - 14.5 * r,
+        Y0: (e1 + 120 + y1) / 2,
+        lx,
+        lfs: 18,
+        pct: false,
+        short,
+        ph,
+        py: h - 50 - 2 * ph - 10,
+      };
+    }
+    Object.assign(g, { port, w, h, Hb: N0 * SQ3 * g.r, Rb: (N0 * SQ3 * g.r) / 2 });
+    return (G = g);
+  }
+
+  // ---- the still parts, one picture: the rings and spokes, the grid and its scales, the empty cells ----
+  const board = {};
+  function plate(g) {
+    return boardLayer(board, g.w, g.h, `${g.w}x${g.h}|${E.id}|${fontKey()}`, () => {
+      const { r, X0, Y0, Hb, Rb, w, h } = g,
+        O = A('a'),
+        top = Y0 - Hb / 2,
+        bot = Y0 + Hb / 2,
+        left = X0 - 14.5 * r,
+        right = X0 + 14.5 * r;
+      // the rings round the bundle, spokes between them
+      const RR = [1.04, 1.16, 1.3, 1.6, 1.95].map(k => k * Rb);
+      pen(A('w', 0.5), 2.5);
+      X.beginPath();
+      for (const R of RR) {
+        X.moveTo(X0 + R, Y0);
+        X.arc(X0, Y0, R, 0, TAU);
+      }
+      const spoke = (r0, r1, n, off) => {
+        for (let i = 0; i < n; i++) {
+          const a = ((i + off) / n) * TAU;
+          X.moveTo(X0 + Math.cos(a) * r0, Y0 + Math.sin(a) * r0);
+          X.lineTo(X0 + Math.cos(a) * r1, Y0 + Math.sin(a) * r1);
+        }
+      };
+      spoke(RR[0], RR[1], 36, 0);
+      spoke(RR[1], RR[2], 36, 0.5);
+      spoke(RR[2], RR[3], 18, 0.25);
+      spoke(RR[3], RR[4], 18, 0.75);
+      X.stroke();
+      // the grid: a line every 2 m up the left scale, one at every other column along the top
+      const fs = 20,
+        f = FB(fs / 0.72, 900),
+        sx = left - 26;
+      pen(A('a', 0.85), 2.5);
+      X.beginPath();
+      for (let m = 2; m <= 38; m += 2) {
+        const y = bot - (m / 40) * Hb;
+        X.moveTo(sx + 4, y);
+        X.lineTo(right + 10, y);
+      }
+      for (let c = -NCOL; c <= NCOL; c += 2) {
+        const x = X0 + 1.5 * c * r;
+        X.moveTo(x, top - 30);
+        X.lineTo(x, h);
+      }
+      X.stroke();
+      for (let m = 2; m <= 38; m += 2) T(pad(m), sx, bot - (m / 40) * Hb, f, O, 'right', 'middle', 0.86);
+      T('EL.m', sx, top - 28, FB(15 / 0.72, 900), O, 'right', 'alphabetic', 0.86);
+      for (let c = -NCOL; c <= NCOL; c += 2) {
+        const x = X0 + 1.5 * c * r;
+        FR(x - 19, top - 58, 38, 28, '#000');
+        T(pad(c + NCOL + 1), x, top - 36, f, O, 'center', 'alphabetic', 0.86);
+      }
+      // the bundle: black behind it, every cell dark with a thin outline
+      const back = new Path2D(),
+        cell = new Path2D();
+      for (const q of CELLS) {
+        hexTo(back, X0 + q.x * r, Y0 + q.y * r, r * 1.04);
+        hexTo(cell, X0 + q.x * r, Y0 + q.y * r, r * 0.86);
+      }
+      X.fillStyle = '#000';
+      X.fill(back);
+      X.fillStyle = A('a', 0.12);
+      X.fill(cell);
+      pen(A('a', 0.5), 1.5);
+      X.stroke(cell);
+      // the sections' boundaries: the cell edges between two bands, a fat zigzag across the bundle (each pair of
+      // neighbours once: the one below, and those below right and below left)
+      const at = new Map(CELLS.map(q => [`${q.c},${q.hr}`, q]));
+      pen(A('w', 0.85), 3);
+      X.beginPath();
+      for (const q of CELLS)
+        for (const [dc, dh, ang] of [
+          [0, 2, 90],
+          [1, 1, 30],
+          [-1, 1, 150],
+        ]) {
+          const o = at.get(`${q.c + dc},${q.hr + dh}`);
+          if (!o || o.b === q.b) continue;
+          const a0 = ((ang - 30) * Math.PI) / 180,
+            a1 = ((ang + 30) * Math.PI) / 180,
+            cx = X0 + q.x * r,
+            cy = Y0 + q.y * r;
+          X.moveTo(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r);
+          X.lineTo(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r);
+        }
+      X.stroke();
+      void w;
+    });
+  }
+
+  // a pump's plate: its number and sections, RUN (green) / STOP / LOW (red, during the leak) and its pressure
+  function pump(p, lt, x, y, w, h) {
+    const q = P[p],
+      on = run(q, lt),
+      low = q.lk && Lk && lt >= Lk.tL0 && lt < Lk.tV,
+      k = low ? 'r' : on ? 'g' : 'a',
+      c = A(k),
+      fs = Math.min(18, h * 0.26, w / 9);
+    FR(x, y, w, h, '#000');
+    SR(x + 1.5, y + 1.5, w - 3, h - 3, c, 3);
+    T('PUMP:' + pad(p + 1), x + 10, y + 8 + fs, FB(fs / 0.72, 900), c, 'left', 'alphabetic', 0.84);
+    T(
+      `S${pad(2 * p + 1)}·${pad(2 * p + 2)}`,
+      x + w - 10,
+      y + 8 + fs,
+      FB(fs / 0.72, 900),
+      c,
+      'right',
+      'alphabetic',
+      0.84
+    );
+    const ws = Math.min(h * 0.34, w / 6.4),
+      wf = FB(ws / 0.72, 900);
+    T(low ? 'LOW' : on ? 'RUN' : 'STOP', x + 10, y + h - 9, wf, c, 'left', 'alphabetic', 0.84);
+    T(pres(q, lt).toFixed(2) + ' MPa', x + w - 10, y + h - 9, FB(fs / 0.72, 900), c, 'right', 'alphabetic', 0.84);
+  }
 
   return flickered({
     dur,
@@ -158,200 +344,147 @@ EVN('bakelite', { tv: 1.2, eoe: 1.0, rb: 1.0 }, 'plan', () => {
       once('fin', lt >= tH1, () => (sfx('stamp'), sfx('ok')));
 
       const { w, h, port } = stage(),
-        O = A('a'),
-        G = A('g'),
-        // the ruled column at the left and the rule under the title
-        cx0 = port ? 30 : 50,
-        cx1 = cx0 + (port ? 104 : 124),
-        ty = port ? 300 : 150,
-        fx0 = cx1 + (port ? 26 : 34),
-        fx1 = w - (port ? 34 : 56),
-        y100 = port ? 520 : 360, // the scale's 100
-        floor = port ? Math.min(h - 520, 1400) : 664,
-        FH = floor - y100,
-        cw = (fx1 - fx0) / NS,
-        nzY = y100 - (port ? 64 : 50), // the nozzles
-        pb = port ? h - 260 : 836, // the pumps' baseline
-        segH = port ? 26 : 19,
-        segG = port ? 8 : 6;
-
-      // ---- the rules: two down the column, one under the title ----
-      FR(cx0, 0, 4, h, O);
-      FR(cx1, 0, 4, h, O);
-      FR(cx0, ty, w - (port ? 20 : 40) - cx0, 4, O);
-      // ---- the title: giant along the top (two lines in portrait); 注入 in the column's head ----
-      if (!port) {
-        const th = Math.min(78, fitB(TTL, fx1 - fx0 + 10, 78));
-        big(TTL, fx0 - 4, ty - 30, th, O);
-      } else {
-        const l1 = 'BAKELITE',
-          l2 = 'INJECTION:CAGE ' + cage,
-          th = Math.min(96, fitB(l2, fx1 - fx0, 96));
-        big(l1, fx0 - 4, ty - 52 - th * 1.32, th, O);
-        big(l2, fx0 - 4, ty - 40, th, O);
-      }
-      T('注入', (cx0 + cx1) / 2 + 2, ty / 2 + 10, FM(port ? 46 : 50), O, 'center', 'middle');
-      T('ベークライト', (cx0 + cx1) / 2 + 2, ty - 26, FM(port ? 15 : 15), O, 'center', 'middle');
-
-      // ---- the scale: fill % down the column, ticks on to the screen's foot ----
-      pen(O, 2);
-      X.beginPath();
-      const step = FH / 20;
-      for (let i = 0; y100 + i * step < h + step; i++) {
-        const y = y100 + i * step,
-          maj = i % 2 === 0;
-        X.moveTo(cx1, y);
-        X.lineTo(cx1 - (maj ? 22 : 12), y);
-        X.moveTo(cx0 + 4, y);
-        X.lineTo(cx0 + 4 + (maj ? 16 : 9), y);
-      }
-      X.stroke();
-      const sf = FB(port ? 26 : 23, 900);
-      for (let i = 0; i <= 10; i++) {
-        const y = y100 + i * step * 2,
-          v = 100 - i * 10;
-        T(v ? '+' + v : '0', cx1 - 28, y, i === 10 ? FB(port ? 40 : 34, 900) : sf, O, 'right', 'middle', 0.8);
-      }
-      T('%', cx1 - 28, y100 - 34, FB(18, 900), O, 'right', 'middle');
-      // the floor: the axis across the field
-      FR(cx1, floor - 2, fx1 - cx1, 4, O);
-
-      // ---- the status and the one readout, under the rule ----
-      const pi = phase(lt),
+        g = geo(w, h, port),
+        { M, r, X0, Y0, lx } = g,
+        pi = phase(lt),
         [tBeg, en, jp, k] = PH[pi],
-        fin = en === 'SOLIDIFIED',
-        blank = pi > 0 && lt - tBeg < 2 * AF,
-        inv = fin ? lt - tBeg > 1.2 || flip(lt - tBeg, 5) : en === 'LEAK DETECTED' ? flip(lt - tBeg, 5) : false,
-        sy = ty + (port ? 40 : 22);
-      if (!blank) cap(en, jp, fx0, sy, port ? 30 : 26, k);
-      if (inv) lbox(en, fx0, sy, port ? 30 : 26, k, true);
-      const curing = lt >= tH0,
-        pct = curing ? hAvg(lt) * 100 : (vol(lt) / VMAX) * 100,
-        rh = port ? 90 : 62,
-        rx = port ? fx1 : fx1,
-        ry = port ? h - 60 : sy + rh + 24;
-      T(curing ? 'CURE  硬化' : 'FILL  充填', rx, ry - rh - 12, FB(port ? 24 : 19, 900), O, 'right');
-      T('%', rx, ry, FB(port ? 40 : 30, 900), O, 'right');
-      T(
-        pad(Math.floor(pct), 3),
-        rx - (port ? 40 : 30),
-        ry,
-        FB(rh / 0.72, 900),
-        A(fin ? 'g' : 'b'),
-        'right',
-        'alphabetic',
-        0.62
-      );
+        fin = en === 'SOLIDIFIED';
 
-      // ---- the sections: names over the field, the nozzles, the streams, the stepped level line ----
-      const cf = FB(port ? 20 : 17, 900);
-      pen(A('a', 0.5), 2);
-      X.beginPath();
-      for (let i = 1; i < NS; i++) {
-        X.moveTo(fx0 + i * cw, floor);
-        X.lineTo(fx0 + i * cw, floor + 14);
-        X.moveTo(fx0 + i * cw, nzY - 22);
-        X.lineTo(fx0 + i * cw, nzY - 8);
-      }
-      X.stroke();
-      const lvY = S.map(s => floor - (level(s, lt) / NL) * FH);
-      for (const s of S) {
-        const x = fx0 + (s.i + 0.5) * cw,
-          on = open(s, lt),
-          shut = s.tV && lt >= s.tV && lt < s.tR;
-        T('S' + pad(s.i + 1), x, nzY - 30, cf, O, 'center', 'alphabetic');
-        // the nozzle: a small block, lit while open, red while shut
-        X.fillStyle = shut ? A('r') : on ? A('b') : '#000';
-        X.beginPath();
-        X.moveTo(x - 14, nzY - 6);
-        X.lineTo(x + 14, nzY - 6);
-        X.lineTo(x + 5, nzY + 8);
-        X.lineTo(x - 5, nzY + 8);
-        X.closePath();
-        X.fill();
-        if (!on && !shut) {
-          pen(A('a', 0.7), 1.5);
-          X.stroke();
-        }
-        if (on) {
-          const f = lt < s.tS ? clamp(quant(lt - s.tO, 12) / (s.tS - s.tO), 0, 1) : 1,
-            ye = nzY + 10 + (lvY[s.i] - nzY - 10) * f;
-          FR(x - 1.5, nzY + 10, 3, ye - nzY - 10, A('b'));
-        }
-      }
-      // the risers between the steps, thin, one path
-      pen(A('b', 0.55), 2);
-      X.beginPath();
-      for (let i = 1; i < NS; i++) {
-        if (level(S[i - 1], lt) <= 0 && level(S[i], lt) <= 0) continue;
-        X.moveTo(fx0 + i * cw, lvY[i - 1]);
-        X.lineTo(fx0 + i * cw, lvY[i]);
-      }
-      X.stroke();
-      // the cure: a section's resin turns into a stack of bars under its step as it sets, outlined while curing
-      // (every third slot, every second, every one), then fat solid green bars (one white cel)
-      const pitch = segH + segG,
-        oPath = new Path2D(),
-        gPath = new Path2D(),
-        wPath = new Path2D();
-      for (const s of S) {
-        const st = stg(hard(s, lt));
-        if (!st) continue;
-        const n = Math.floor((floor - 6 - lvY[s.i]) / pitch),
-          bx = fx0 + s.i * cw + 8,
-          bw = cw - 16,
-          wc = lt >= s.hs + DH && lt < s.hs + DH + AF;
-        for (let j = 0; j < n; j++) {
-          const y = floor - 6 - (j + 1) * pitch + segG;
-          if (st >= 4) (wc ? wPath : gPath).roundRect(bx, y, bw, segH, 4);
-          else if (j % (4 - st) === 0) oPath.rect(bx, y, bw, segH);
-        }
-      }
-      X.fillStyle = G;
-      X.fill(gPath);
-      X.fillStyle = A('w');
-      X.fill(wPath);
-      pen(O, 2);
-      X.stroke(oPath);
-      // each section's step: yellow liquid, thickening orange as it cures, fat green set, red while it leaks
-      for (const s of S) {
-        if (level(s, lt) <= 0) continue;
-        const st = stg(hard(s, lt)),
+      putBoard(plate(g));
+
+      // ---- the cells: green as the resin reaches them, orange as they cure, red two-cel in a leaking band ----
+      const P2 = { g: new Path2D(), a: new Path2D(), r: new Path2D(), w: new Path2D() };
+      for (let b = 0; b < NB; b++) {
+        const s = S[b],
+          { cs } = BAND[b],
+          n = cs.length,
+          nf = Math.round((level(s, lt) / NL) * n),
+          hd = hard(s, lt),
+          set = stg(hd) >= 4,
+          nc = set ? n : Math.floor(hd * n),
           lk = s.tL0 && lt >= s.tL0 && lt < s.tV,
-          wc = lt >= s.hs + DH && lt < s.hs + DH + AF,
-          th = [5, 8, 11, 14, 20][st],
-          c = wc ? A('w') : lk ? (flip(lt, 5) ? A('r') : '#000') : st >= 4 ? G : st ? O : A('b');
-        FR(fx0 + s.i * cw + 3, lvY[s.i] - th / 2, cw - 6, th, c);
+          kk = set && lt < s.hs + DH + AF ? 'w' : lk ? (flip(lt - s.tL0, 5) ? 'r' : null) : null;
+        for (let j = 0; j < nf; j++) {
+          const key = kk || (j < nc ? 'a' : 'g');
+          if (key !== null) hexTo(P2[key], X0 + cs[j].x * r, Y0 + cs[j].y * r, r * 0.86);
+        }
       }
-      // the leak's box over its section
-      if (Lk && lt >= Lk.tL0) {
-        const x = clamp(fx0 + (Lk.i + 0.5) * cw, fx0 + 160, fx1 - 160),
-          y = Math.min(lvY[Lk.i], floor) - (port ? 150 : 120),
-          nm = '  // S' + pad(Lk.i + 1);
-        if (lt < Lk.tV) {
-          if (flip(lt - Lk.tL0, 5)) lbox('LEAK DETECTED' + nm, x, y, port ? 30 : 28, 'r', true, 'center');
-          else lbox('LEAK DETECTED' + nm, x, y, port ? 30 : 28, 'r', false, 'center', '#000');
-          T('漏出検知', x, y + (port ? 74 : 68), FM(port ? 24 : 22), A('r'), 'center', 'middle');
-        } else if (lt < Lk.tR) lbox('VALVE SHUT' + nm, x, y, port ? 28 : 24, 'b', false, 'center', '#000');
-        else if (lt < Lk.tR + 0.9) lbox('REFILL' + nm, x, y, port ? 28 : 24, 'a', false, 'center', '#000');
+      for (const key of 'garw') {
+        X.fillStyle = A(key);
+        X.fill(P2[key]);
       }
 
-      // ---- the pumps: stacks of fat mint bars, one a 0.5 MPa, under their two sections ----
-      const lf = port ? 22 : 21;
-      for (let p = 0; p < 4; p++) {
-        const q = P[p],
-          bx = fx0 + p * 2 * cw + 10,
-          bw = 2 * cw - 20,
-          n = Math.round(clamp(pres(q, lt), 0, 3) / 0.5),
-          r = run(q, lt);
-        X.fillStyle = q.lk && lt >= Lk.tL0 && lt < Lk.tV ? A('r') : G;
-        X.beginPath();
-        for (let j = 0; j < n; j++) X.roundRect(bx, pb - (j + 1) * (segH + segG) + segG, bw, segH, 4);
-        X.fill();
-        if (!r) SR(bx + 1, pb - segH, bw - 2, segH - 1, A('g', 0.4), 1.5);
-        lbox('PUMP:' + pad(p + 1), bx + bw / 2, pb + 10, lf, 'a', false, 'center', null);
+      // ---- the label column: each section's name boxed, its feed line to its band ----
+      {
+        const fs = g.lfs;
+        for (let b = 0; b < NB; b++) {
+          const s = S[b],
+            y = Y0 + BAND[b].y * r,
+            xe = X0 + BAND[b].xr * r + 6,
+            lv = level(s, lt),
+            hd = hard(s, lt),
+            st = stg(hd),
+            lk = s.tL0 && lt >= s.tL0 && lt < s.tV,
+            shut = s.tV && lt >= s.tV && lt < s.tR;
+          // the feed line: fat green while the nozzle is open, a red valve block while it is shut
+          if (open(s, lt)) FR(xe, y - 5, lx - 10 - xe, 10, A('g'));
+          else FR(xe, y - 1.5, lx - 10 - xe, 3, A(shut ? 'r' : 'a', 0.85));
+          if (shut) FR((xe + lx) / 2 - 14, y - 14, 28, 28, A('r'));
+          let kk = 'a',
+            fill = false,
+            word = pad(Math.round((lv / NL) * 100), 3) + '%';
+          if (lk) ((kk = 'r'), (fill = flip(lt - s.tL0, 5)), (word = 'LEAK'));
+          else if (shut) ((kk = 'r'), (word = 'SHUT'));
+          else if (st >= 4) ((fill = true), (word = 'SET'));
+          else if (st) word = 'CURE';
+          else if (lv >= NL) ((kk = 'g'), (word = 'FULL'));
+          const bw = lbox('SECT ' + pad(b + 1), lx, y - fs * 0.725, fs, kk, fill, 'left', '#000');
+          if (g.pct) {
+            FR(lx + bw + 2, y - fs * 0.75, 106, fs * 1.5, '#000');
+            T(word, lx + bw + 10, y, FB((fs * 0.9) / 0.72, 900), A(kk), 'left', 'middle', 0.84);
+          }
+        }
       }
-      if (port) T('INJECTION PUMPS  注入ポンプ   MPa', fx0, pb + 92, FC(20, 700), O);
+
+      // ---- the readouts: the title, the fill % giant, the phase on a slab, the pumps ----
+      const curing = lt >= tH0,
+        pct = curing ? hAvg(lt) * 100 : lt >= tFull ? 100 : (vol(lt) / VMAX) * 100,
+        pk = fin ? 'g' : curing ? 'a' : 'g',
+        ps = pad(Math.floor(pct), 3) + '%',
+        blank = pi > 0 && lt - tBeg < AF,
+        solid =
+          en === 'LEAK DETECTED'
+            ? flip(lt - tBeg, 5)
+            : fin
+              ? lt - tBeg > 1.2 || flip(lt - tBeg, 5)
+              : en === 'VALVE SHUT' || en === 'FILL COMPLETE';
+      const pw100 = MW('100%', FB(100, 900)) * 0.62;
+      // the phase's slab: k its colour, solid or outlined; one white cel at each change
+      function slab(x, y, sw, sh) {
+        const c = blank ? A('w') : A(k),
+          on = blank || solid;
+        FR(x, y, sw, sh, on ? c : '#000');
+        if (!on) SR(x + 2, y + 2, sw - 4, sh - 4, c, 4);
+        const ink = on ? '#000' : c,
+          jf = FM(Math.min(sh * 0.34, 40), 900),
+          eh = Math.min(sh * 0.42, ((sw - 44) / (MW(en, FB(100, 900)) * 0.62)) * 72);
+        big(en, x + 22, y + sh * 0.12 + eh, eh, ink);
+        TI(jp, x + 22, y + sh - sh * 0.12, jf, ink, 'left', 'alphabetic');
+      }
+      function title(x, y, fs, maxW) {
+        const f = Math.min(
+            fs,
+            fit(`BAKELITE CAGE ${cage}`, z => FC(z, 700), maxW - fs, 99)
+          ),
+          sub = maxW < 380 ? 'ベークライト注入' : 'ベークライト注入 // CONTAINMENT INJECTION',
+          sf = FC(Math.max(15, Math.min(18, maxW / 24)), 700);
+        FR(
+          x - 14,
+          y - 14,
+          Math.max(MW(`BAKELITE CAGE ${cage}`, FC(f, 700)) + f + 28, MW(sub, sf) + 28),
+          f * 1.45 + 58,
+          '#000'
+        );
+        const bw = lbox(`BAKELITE CAGE ${cage}`, x, y, f, 'a', false, 'left', '#000');
+        SR(x - 5, y - 5, bw + 10, f * 1.45 + 10, A('a'), 2);
+        T(sub, x, y + f * 1.45 + 30, sf, A('a'));
+      }
+      function giant(x, y, ch) {
+        FR(x - 12, y - ch - 46, pw100 * (ch / 72) + 24, ch + 58, '#000');
+        T(curing ? 'CURE  硬化' : 'FILL  充填', x, y - ch - 18, FB(18 / 0.72, 900), A('a'), 'left', 'alphabetic', 0.86);
+        big(ps, x, y, ch, A(pk));
+      }
+      if (!port) {
+        const [x0, x1] = g.rd,
+          rw = x1 - x0,
+          ch = Math.min(170, ((rw - 10) / pw100) * 72),
+          sh = clamp(rw * 0.2, 84, 110),
+          // the pumps two by two, or (a narrow column) one under another
+          n = rw < 400 ? 1 : 2,
+          pw = (rw - 12 * (n - 1)) / n,
+          ph = n === 1 ? 52 : 74,
+          py = 866 - (4 / n) * (ph + 10) + 10;
+        title(x0, 40, 32, rw);
+        giant(x0, 160 + 30 + ch, ch);
+        slab(x0, 160 + 30 + ch + 36, rw, sh);
+        for (let p = 0; p < 4; p++) pump(p, lt, x0 + (p % n) * (pw + 12), py + Math.floor(p / n) * (ph + 10), pw, ph);
+      } else {
+        const x0 = M,
+          x1 = w - M,
+          rw = x1 - x0;
+        title(x0, g.short ? 36 : 44, g.short ? 28 : 32, rw);
+        if (g.short) {
+          const ch = 118;
+          giant(x0, 160 + 26 + ch, ch);
+          slab(x0 + 330, 168, rw - 330, 124);
+        } else {
+          const ch = 200;
+          giant(x0, 190 + 30 + ch, ch);
+          slab(x0, 190 + 30 + ch + 40, rw, 110);
+        }
+        const pw = (rw - 12) / 2;
+        for (let p = 0; p < 4; p++) pump(p, lt, x0 + (p % 2) * (pw + 12), g.py + (p >> 1) * (g.ph + 10), pw, g.ph);
+      }
       X.restore();
     },
   });

@@ -1,9 +1,9 @@
 import { X } from '../core/canvas.js';
-import { chance, clamp, flip, hash, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, FT, T, TI } from '../core/type.js';
-import { FR, SR, flickered, lbox, mbox } from '../core/draw.js';
-import { pen, stage } from '../core/nerv.js';
+import { chance, clamp, flip, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
+import { A, CEL, E } from '../core/era.js';
+import { FB, FM, MW, T, TI, fit, fontKey } from '../core/type.js';
+import { FR, flickered, lbox } from '../core/draw.js';
+import { big, cap, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
@@ -120,21 +120,27 @@ function stripeSet(rs, c, s) {
   X.fill();
   X.restore();
 }
+// the era's orange: The End of Evangelion's own orange is nearly its red, so its amber stands in
+const OR = () => (E.id === 'eoe' ? 'b' : 'a');
+// the giant face at cap height h; a squeeze for it (Rebuild's face is condensed already)
+const NF = h => FB(h / 0.72, 900),
+  sq = x => (CEL() ? x : Math.min(1, x / 0.62));
 
-/* Bulkhead control, NERV version: the MAGI line shot (v4-S32, stills 103217 / 118476): a thin line drawing in a
-   frame, giant Mincho at its top corners (隔壁 / 閉鎖), a code block under the left one, a boxed state under the
-   right one.
-   - the drawing is the block's cutaway: rooms on a grid of sectors and levels, thin outlines, the corridors and
-     shafts between them; the breach starts in one room (a white cross-hair) and spreads room by room, each room one
-     white cel, then red hatching (flooding rises from the floor in three drawings);
-   - the bulkheads round the lost rooms are numbered and drop across their passages in sequence: three drawings on
-     twos, swapping orange and red, then a solid red door; in about 40 % (?v=fail|clean) one jams half-closed
-     (FAILED, swapping red and white), the room beyond is lost and a second line closes round it;
-   - the code block carries the block, the levels, the kind of breach, its origin and two live readouts (the zone's
-     pressure and the breach's own measure); one count (SEALED) and the state's words: 全区画 正常, the breach,
-     隔壁閉鎖中, 閉鎖不能, 第二隔壁線, and 隔壁閉鎖 完了 / BREACH CONTAINED at the end.
-   Same block, breach, timing, variants and sounds as the original (bulkhead.js), whose setup is copied so both
-   versions show the same run. The colour field, the closing-sequence list and two of the four readouts go. */
+/* Bulkhead control, NERV version: the hazard bands (3285 CAUTION: flat red and black bars, diagonal hazard stripes)
+   on the bulkheads themselves: a row of giant shutter doors from edge to edge, each a flat orange slab with a
+   hazard-striped bottom edge, roller slats across it and its number in giant black type.
+   - the doorways under the open doors are black while every sector is normal; at the alarm the breach shows red in
+     each (one white cel first; a flood rises from the floor in three drawings), in the second line's once the room
+     beyond the jammed door is lost;
+   - each door drops from the top in seven held steps on twos in the original's closing sequence, one white cel as
+     it seals; in about 40 % (?v=fail|clean) one jams half-way and swaps red and black at 2.5 a second under a
+     閉鎖不能 / FAILED box, and the second line (its doors set apart at the end of the row) drops round the room
+     beyond it;
+   - the kind of breach as one boxed word in a top corner, the state's word boxed at the foot, the SEALED count;
+     it ends with every shutter down and a green band across them: BREACH CONTAINED / 隔壁閉鎖 完了, swapping for
+     1.2 s, then held. (The End of Evangelion's orange is nearly its red, so there the doors are its amber.)
+   Same random draws, timeline and sounds as the original (bulkhead.js). Its setup is copied (the block's rooms and
+   passages included, though only the closing lines are drawn) so both versions show the same run. */
 EVN('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
   // ---- copied from bulkhead.js: the same random draws in the same order ----
   const once = mkOnce(),
@@ -252,7 +258,7 @@ EVN('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
   };
   // ---- end of the copied setup ----
 
-  // the state's phase and words: [Japanese, English, colour, swapping] (as the original's)
+  // the state's phase and words: [phase, Japanese, English, colour, swapping] (as the original's)
   function phase(lt) {
     const fl = fail && lt >= fail.tf && lt < fail.tf + 1.2,
       sec = fail && lt >= fail.tf + 1.2 && lt < tC,
@@ -260,150 +266,122 @@ EVN('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
     return [
       st,
       ...{
-        norm: ['全区画 正常', 'ALL SECTORS NORMAL', 'a', false],
+        norm: ['全区画 正常', 'ALL SECTORS NORMAL', OR(), false],
         alarm: [kind.j + '検知', 'BREACH: ' + kind.e, 'r', flip(lt - t0, 5)],
-        seal: ['隔壁閉鎖中', 'SEALING', 'b', false],
+        seal: ['隔壁閉鎖中', 'SEALING', OR(), false],
         fail: ['閉鎖不能', 'BULKHEAD FAILURE', 'r', fail && flip(lt - fail.tf, 5)],
-        second: ['第二隔壁線', 'SECOND LINE', 'b', false],
+        second: ['第二隔壁線', 'SECOND LINE', OR(), false],
         done: ['隔壁閉鎖 完了', 'BREACH CONTAINED', 'g', lt - tC > 1.2 || flip(lt - tC, 5)],
       }[st],
     ];
   }
 
-  // the layout: the corner kanji, the code block, the framed drawing, the count and the state
-  function geo(w, h, port) {
-    if (!port) {
-      const sw = clamp(w * 0.22, 250, 360),
-        ks = Math.min(150, (sw - 40) / 2),
-        fr = [sw + 10, 40, w - 2 * sw - 20, h - 80];
-      return { port, M: 50, ks, fr, code: [50, 250], cnt: [50, h - 170], st: [w - 50, h - 110] };
-    }
-    const ks = 150,
-      fr = [40, 520, w - 80, h - 860];
-    return { port, M: 50, ks, fr, code: [50, 250], cnt: [50, h - 300], st: [w - 50, h - 190] };
-  }
-  // the drawing's grid inside the frame: sector letters over it, level names down its left
-  function dgeo([x, y, w, h]) {
-    const lab = 54,
-      top = 40,
-      gx = x + lab,
-      gy = y + top,
-      gw = w - lab - 20,
-      gh = h - top - 20,
-      cw = gw / NS,
-      ch = gh / NL;
-    return { gx, gy, gw, gh, cw, ch, hx: Math.min(cw * 0.12, 18), hy: Math.min(ch * 0.14, 18) };
-  }
-  const rr_ = (g, r) => [
-    g.gx + r.s0 * g.cw + g.hx,
-    g.gy + r.l * g.ch + g.hy,
-    (r.s1 - r.s0 + 1) * g.cw - 2 * g.hx,
-    g.ch - 2 * g.hy,
-  ];
-  const pth = (g, p) => (p.v ? Math.min(g.cw * 0.22, 26) : Math.min(g.ch * 0.26, 26));
-  // a passage's rectangle and the centre of its bulkhead
-  function prect(g, p) {
-    if (!p.v) {
-      const x0 = g.gx + (p.a.s1 + 1) * g.cw - g.hx,
-        cy = g.gy + (p.a.l + 0.62) * g.ch,
-        ph = pth(g, p);
-      return [x0, cy - ph / 2, g.hx * 2, ph, x0 + g.hx, cy];
-    }
-    const cx = g.gx + (p.s + 0.5) * g.cw,
-      y0 = g.gy + (p.a.l + 1) * g.ch - g.hy,
-      pw = pth(g, p);
-    return [cx - pw / 2, y0, pw, g.hy * 2, cx, y0 + g.hy];
+  // the doors in the row: the first line by number, then the second line set apart
+  const row = [...line1].sort((p, q) => p.no - q.no),
+    row2 = [...line2].sort((p, q) => p.no - q.no),
+    doors = [...row, ...row2];
+  // the breach shows behind the first line's doors from the alarm on, behind the second line's once the room beyond
+  // the jammed door is lost
+  for (const p of doors) p.tr = p.second ? fail.tin : t0;
+  // how far down a door is (0 open … 1 shut): seven steps on twos; the jammed one sticks past half
+  function drop(p, lt) {
+    const [s] = bstate(p, lt);
+    if (s === 'O') return 0;
+    if (s === 'S') return 1;
+    if (s === 'F') return 4 / 7;
+    const k = Math.min(7, Math.floor((lt - p.tc) * 12) + 1) / 7;
+    return fail && p === fail.p ? Math.min(4 / 7, k) : k;
   }
 
-  function drawing(g, lt) {
-    const O = A('a'),
-      Rd = A('r');
-    // the sector letters and level names
-    for (let s = 0; s < NS; s++) T(SEC[s], g.gx + (s + 0.5) * g.cw, g.gy - 16, FB(18, 900), O, 'center', 'middle');
-    for (let l = 0; l < NL; l++)
-      T('B' + (l + 1), g.gx - 14, g.gy + (l + 0.5) * g.ch, FB(18, 900), O, 'right', 'middle');
-    // the lost rooms: white for one anime frame, then red hatching (or a flood rising in three drawings on twos)
-    const hatch = [];
-    for (const r of lost) {
-      const t = tb.get(r);
-      if (lt < t) continue;
-      const [rx, ry, rw, rh] = rr_(g, r),
-        e = lt - t;
-      if (e < AF) FR(rx, ry, rw, rh, A('w'));
-      else if (kind.e === 'FLOODING') {
-        const f = Math.min(1, (Math.floor((e - AF) * 12) + 1) / 3);
-        FR(rx, ry + rh * (1 - f), rw, rh * f, Rd);
-      } else hatch.push([rx, ry, rw, rh]);
+  /* The layout: the doors in one row from edge to edge (two rows on a tall screen), the floor under them; the title
+     and the breach's box over them, the state and the count under them. */
+  const lays = new Map();
+  function layout(w, h, port) {
+    const key = Math.round(w) + 'x' + Math.round(h) + CEL() + fontKey();
+    if (lays.has(key)) return lays.get(key);
+    const M = port ? 40 : 50,
+      top = port ? 250 : 128,
+      bot = port ? h - 250 : h - 112,
+      // two rows when one would make the doors more than seven times as tall as wide
+      nr = (bot - top) / ((w - 2 * M - (doors.length - 1) * 16) / doors.length) > 7 ? 2 : 1,
+      rg = 70, // between rows
+      rh = (bot - top - (nr - 1) * rg) / nr,
+      per = Math.ceil(doors.length / nr),
+      PG = port ? 16 : 18, // the pillars between doors
+      SG = port ? 44 : 64, // and before the second line
+      D = [];
+    for (let r = 0; r < nr; r++) {
+      const ds = doors.slice(r * per, (r + 1) * per),
+        gaps = ds.filter((p, i) => i > 0 && p === row2[0]).length,
+        dw = (w - 2 * M - (ds.length - 1) * PG - gaps * SG) / ds.length,
+        y0 = top + r * (rh + rg);
+      let x = M;
+      ds.forEach((p, i) => {
+        if (i > 0 && p === row2[0]) x += SG;
+        D.push({ p, x, y: y0, w: dw, h: rh });
+        x += dw + PG;
+      });
     }
-    stripeSet(hatch, Rd, 7);
-    // the rooms and the passages, thin
-    pen(O, 2);
-    X.beginPath();
-    for (const r of rooms) X.rect(...rr_(g, r));
-    for (const p of ps) {
-      const [x, y, w, h] = prect(g, p);
-      if (p.v) {
-        X.moveTo(x, y);
-        X.lineTo(x, y + h);
-        X.moveTo(x + w, y);
-        X.lineTo(x + w, y + h);
-      } else {
-        X.moveTo(x, y);
-        X.lineTo(x + w, y);
-        X.moveTo(x, y + h);
-        X.lineTo(x + w, y + h);
-      }
-    }
-    X.stroke();
-    pen(Rd, 3);
-    X.beginPath();
-    for (const r of lost) if (lt >= tb.get(r) + AF) X.rect(...rr_(g, r));
-    X.stroke();
-    // the origin: a cross-hair
-    if (lt >= t0) {
-      const [rx, ry, rw, rh] = rr_(g, origin),
-        cx = rx + rw / 2,
-        cy = ry + rh / 2,
-        q = Math.min(rw, rh) * 0.42;
-      pen(A('w'), 2);
-      X.beginPath();
-      X.moveTo(cx - q, cy);
-      X.lineTo(cx - q * 0.3, cy);
-      X.moveTo(cx + q * 0.3, cy);
-      X.lineTo(cx + q, cy);
-      X.moveTo(cx, cy - q);
-      X.lineTo(cx, cy - q * 0.3);
-      X.moveTo(cx, cy + q * 0.3);
-      X.lineTo(cx, cy + q);
-      X.stroke();
-      SR(cx - q * 0.3, cy - q * 0.3, q * 0.6, q * 0.6, A('w'), 2);
-    }
-    // the bulkheads of the closing lines: a door dropping across its passage, its number beside it
-    for (const p of seq) {
-      const [s, k] = bstate(p, lt),
-        [x, y, w, h, cx, cy] = prect(g, p),
-        T_ = 10,
-        f = s === 'O' ? 0 : s === 'S' ? 1 : s === 'F' ? 0.55 : k / 3,
-        c = s === 'F' ? (flip(lt - fail.tf, 5) ? Rd : A('w')) : s === 'C' ? (flip(lt, 12) ? Rd : O) : Rd;
-      if (!p.v) {
-        const y0 = y - 8,
-          hh = h + 16;
-        SR(cx - T_ / 2, y0, T_, hh, s === 'O' ? A('a', 0.8) : c, 2);
-        if (f > 0) FR(cx - T_ / 2, y0, T_, hh * f, c);
-      } else {
-        const x0 = x - 8,
-          ww = w + 16;
-        SR(x0, cy - T_ / 2, ww, T_, s === 'O' ? A('a', 0.8) : c, 2);
-        if (f > 0) FR(x0, cy - T_ / 2, ww * f, T_, c);
-      }
-      const lx = p.v ? x + w + 12 : cx,
-        ly = p.v ? cy - 12 : y - 40,
-        lk = s === 'O' ? 'a' : s === 'F' ? 'r' : s === 'S' ? 'r' : 'a';
-      lbox(pad(p.no), lx, ly, 15, lk, s === 'S' || s === 'F', p.v ? 'left' : 'center');
-      if (s === 'F')
-        lbox('FAILED', lx, p.v ? ly + 26 : y + h + 12, 15, 'r', flip(lt - fail.tf, 5), p.v ? 'left' : 'center');
-    }
+    const dw = Math.min(...D.map(d => d.w)),
+      hz = clamp(dw * 0.28, 30, 56),
+      // the number, no taller than leaves the open door's stub (number and stripes) under a third of the doorway
+      nz = Math.min(dw * 0.62, fit('88', NF, dw * 0.74, 999, sq(0.8)), (rh * 0.3 - hz) / 1.5),
+      L = { M, D, top, bot, rh, nr, nz, hz, stub: nz * 1.5 + hz };
+    lays.set(key, L);
+    return L;
   }
+
+  // one door: the doorway (black, or the breach's red), the slab dropped to its depth, the frame
+  function door(d, L, lt, hz) {
+    const { p, x, y, w, h } = d,
+      O = A(OR()),
+      Rd = A('r'),
+      [s] = bstate(p, lt),
+      e = y + L.stub + drop(p, lt) * (h - L.stub), // the slab's bottom edge
+      failed = s === 'F',
+      on = failed && flip(lt - fail.tf, 5),
+      white = s === 'S' && lt < p.ts + AF,
+      SC = white ? A('w') : failed ? (on ? Rd : '#000') : O,
+      ink = failed && !on ? Rd : '#000';
+    // the doorway: the breach once it has reached the room behind
+    if (lt >= p.tr && e < y + h) {
+      const b = lt - p.tr;
+      if (b < AF) FR(x, e, w, y + h - e, A('w'));
+      else if (kind.e === 'FLOODING') {
+        const f = Math.min(1, (Math.floor((b - AF) * 12) + 1) / 3),
+          fy = Math.max(e, y + h - h * f);
+        FR(x, fy, w, y + h - fy, Rd);
+      } else FR(x, e, w, y + h - e, Rd);
+    }
+    // the slab: flat, roller slats across it, the number over a hazard-striped edge
+    FR(x, y, w, e - y, SC);
+    if (failed && !on) {
+      FR(x, e - 6, w, 6, Rd);
+      FR(x, y, 6, e - y, Rd);
+      FR(x + w - 6, y, 6, e - y, Rd);
+    }
+    X.fillStyle = ink;
+    X.beginPath();
+    for (let sy = e - hz - L.nz * 1.5 - 10; sy > y + 14; sy -= 46) X.rect(x, sy - 6, w, 6);
+    X.fill();
+    hz && stripeSet([[x, e - hz, w, hz]], ink, hz * 0.42);
+    TI(pad(p.no), x + w / 2, e - hz - L.nz * 0.3, NF(L.nz), ink, 'center', 'alphabetic', sq(0.8));
+  }
+
+  // a word's cap height to fit maxW, a word's width (cached, so nothing is measured each frame)
+  const fits = new Map(),
+    fitH = (s, mw, mh, sx, ff = NF) => {
+      const k = [s, Math.round(mw), Math.round(mh), sx, ff === NF, CEL(), fontKey()].join('|');
+      if (!fits.has(k)) fits.set(k, fit(s, ff, mw, mh, sx));
+      return fits.get(k);
+    },
+    MF = z => FM(z, 900),
+    wOf = (s, h, sx) => {
+      const z = s.replace(/\d/g, '0'),
+        k = [z, Math.round(h), sx, CEL(), fontKey()].join('|');
+      if (!fits.has(k)) fits.set(k, MW(z, NF(h)) * sx);
+      return fits.get(k);
+    };
 
   return flickered({
     dur,
@@ -419,55 +397,107 @@ EVN('bulkhead', { tv: 1.2, eoe: 1.5, rb: 1 }, 'battle', () => {
       once('ok', lt >= tC, () => sfx('ok'));
 
       const { w, h, port } = stage(),
-        g = geo(w, h, port),
-        O = A('a'),
-        [st, jp, en, k, inv] = phase(lt);
-      // the frame and the drawing in it
-      SR(g.fr[0], g.fr[1], g.fr[2], g.fr[3], O, 3);
-      drawing(dgeo(g.fr), lt);
-      // the corner kanji, the state boxed under the right one
-      TI('隔壁', g.M, 40 + g.ks, FM(g.ks, 900), O, 'left', 'alphabetic');
-      TI('閉鎖', w - g.M, 40 + g.ks, FM(g.ks, 900), O, 'right', 'alphabetic');
-      FR(g.M, 40 + g.ks + 18, g.ks * 2, 5, A('g'));
-      FR(w - g.M - g.ks * 2, 40 + g.ks + 18, g.ks * 2, 5, A('g'));
-      lbox(jp, w - g.M, 40 + g.ks + 40, 30, k, inv, 'right');
-      // the code block: the block, its particulars, two live readouts
-      {
-        const [cx, cy] = g.code,
-          b = bz(lt),
-          f = Math.floor(lt * 24),
-          jit = s => (hash(f * 0.37 + s) - 0.5) * (b > 0 && b < 1 ? 0.6 : 0.15),
-          [, te, tu, tf, td] = kind.third,
-          zp = 101.3 + kind.p * b + jit(1),
-          tv = Math.max(0, tf(b) + jit(3) * (td ? 0.1 : 8)),
-          ck = b > 0 ? 'r' : 'a',
-          clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24);
-        T(`CODE : ${pad(blk * 7 + 101, 3)}`, cx, cy + 24, FB(34, 800), O, 'left', 'alphabetic', 0.82);
-        const lines = [
-          [`BLOCK : ${pad(blk)}`, 'a'],
-          [`LEVELS : B1 - B${NL}`, 'a'],
-          [`BREACH : ${lt >= t0 ? kind.e : '----'}`, lt >= t0 ? 'r' : 'a'],
-          [`ORIGIN : ${lt >= t0 ? rname(origin) : '----'}`, lt >= t0 ? 'r' : 'a'],
-          [`ZONE PRESS : ${zp.toFixed(1).padStart(5, '0')} kPa`, ck],
-          [`${te} : ${tv.toFixed(td).padStart(td ? 5 : 4, '0')} ${tu}`, ck],
-          [`T+ ${clk}`, 'a'],
-        ];
-        lines.forEach(([s, kk], i) => T(s, cx, cy + 62 + i * 28, FT(21), A(kk), 'left', 'alphabetic'));
+        L = layout(w, h, port),
+        O = A(OR()),
+        [st, jp, en, k, inv] = phase(lt),
+        hz = L.hz;
+      for (const d of L.D) door(d, L, lt, hz);
+      // the frames and the floors, fat
+      X.fillStyle = O;
+      X.beginPath();
+      for (const d of L.D) {
+        X.rect(d.x - 7, d.y - 7, d.w + 14, 7);
+        X.rect(d.x - 7, d.y, 7, d.h);
+        X.rect(d.x + d.w, d.y, 7, d.h);
       }
-      // the count and the state in English
+      for (let r = 0; r < L.nr; r++) X.rect(0, L.top + r * (L.rh + 70) + L.rh, w, 12);
+      X.fill();
+      // the jammed door's box, under its edge
+      if (fail && lt >= fail.tf) {
+        const d = L.D.find(q => q.p === fail.p),
+          e = d.y + L.stub + (4 / 7) * (d.h - L.stub),
+          fs = port ? 26 : 24;
+        // red and white, swapping, on the breach's red
+        const on = flip(lt - fail.tf, 5);
+        lbox(
+          '閉鎖不能 FAILED',
+          clamp(d.x + d.w / 2, L.M + 140, w - L.M - 140),
+          e + 24,
+          fs + 4,
+          on ? 'w' : 'r',
+          on,
+          'center',
+          '#000'
+        );
+      }
+      // the second line's label over its doors
+      if (row2.length) {
+        const d = L.D.find(q => q.p === row2[0]);
+        T('SECOND LINE  第二隔壁線', d.x - 7, d.y - 22, FB(port ? 20 : 18, 900), O, 'left', 'alphabetic', 0.9);
+      }
+
+      // the title; the breach, one boxed word
+      const fs = port ? 26 : 22;
+      cap('BULKHEAD CONTROL', `隔壁制御   BLOCK ${pad(blk)}   B1–B${NL}`, L.M, port ? 50 : 28, fs, OR());
+      if (lt >= t0)
+        lbox(
+          `${kind.j}  ${kind.e}`,
+          w - L.M,
+          port ? 150 : 28,
+          port ? 34 : 30,
+          'r',
+          st !== 'alarm' || inv,
+          'right',
+          '#000'
+        );
+      else lbox('正常  NO BREACH', w - L.M, port ? 150 : 28, port ? 34 : 30, OR(), false, 'right', '#000');
+      // the state and the count, under the floor
       const sealed = seq.filter(p => bstate(p, lt)[0] === 'S').length,
-        tot = seq.filter(p => p.ts != null).length;
-      mbox(
-        [
-          ['SEALED', 0.7],
-          [pad(sealed) + ' / ' + pad(tot), 1.6],
-        ],
-        g.cnt[0],
-        g.cnt[1],
-        34,
-        st === 'done' ? 'g' : 'a'
+        tot = seq.filter(p => p.ts != null).length,
+        fy = L.bot + 12,
+        cnt = pad(sealed) + '/' + pad(tot),
+        ch = port ? 100 : 62,
+        sk = st === 'done' ? 'g' : k;
+      lbox(`${jp}   ${en}`, L.M, fy + 26, port ? 28 : 26, sk, inv && st !== 'done', 'left', '#000');
+      big(cnt, w - L.M, port ? h - 36 : fy + 26 + ch, ch, A(st === 'done' ? 'g' : OR()), 'right', sq(0.74));
+      T(
+        'SEALED',
+        w - L.M - wOf(cnt, ch, sq(0.74)) - 16,
+        port ? h - 36 - ch / 2 : fy + 40,
+        FB(fs, 900),
+        A(st === 'done' ? 'g' : OR()),
+        'right',
+        'middle',
+        0.9
       );
-      lbox(en, g.st[0], g.st[1], port ? 34 : 30, k, inv, 'right');
+
+      // the end: a band across the shut doors
+      if (st === 'done') {
+        const G = A('g'),
+          ph = fitH('CONTAINED', w - 2 * L.M, 130, sq(0.62)), // portrait: two lines this tall
+          bh = port ? 36 + 80 + 30 + ph + 30 + ph + 44 : 250,
+          by = port ? h / 2 - bh / 2 : (L.top + L.bot) / 2 - bh / 2,
+          c = inv ? '#000' : G;
+        FR(0, by, w, bh, inv ? G : '#000');
+        if (!inv) {
+          FR(0, by, w, 10, G);
+          FR(0, by + bh - 10, w, 10, G);
+        }
+        const en2 = 'BREACH CONTAINED',
+          jp2 = '隔壁閉鎖 完了';
+        if (!port) {
+          const js = 64,
+            eh = fitH(en2, w - 2 * L.M, bh - 60 - js * 1.3, sq(0.62));
+          TI(jp2, w / 2, by + 30 + js, MF(js), c, 'center', 'alphabetic');
+          big(en2, w / 2, by + bh - 34, eh, c, 'center', sq(0.62));
+        } else {
+          const js = 80,
+            eh = ph;
+          TI(jp2, w / 2, by + 36 + js, MF(js), c, 'center', 'alphabetic');
+          big('BREACH', w / 2, by + 36 + js + 30 + eh, eh, c, 'center', sq(0.62));
+          big('CONTAINED', w / 2, by + 36 + js + 60 + eh * 2, eh, c, 'center', sq(0.62));
+        }
+      }
       X.restore();
     },
   });

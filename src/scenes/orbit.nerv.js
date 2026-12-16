@@ -1,8 +1,8 @@
 import { X } from '../core/canvas.js';
-import { TAU, chance, flip, hash, mkOnce, pad, pick, quant, ri, rr } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TI } from '../core/type.js';
-import { FR, SR, brackets, flickered, lbox, mbox, seven } from '../core/draw.js';
+import { TAU, chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr } from '../core/util.js';
+import { A, CEL } from '../core/era.js';
+import { FB, FM, MW, T, TI } from '../core/type.js';
+import { FR, SR, flickered, lbox, mbox, seven } from '../core/draw.js';
 import { cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
@@ -29,8 +29,12 @@ const TARGETS = [
   ['落下物', 'DESCENDING OBJECT'],
 ];
 
-const SPAN = 1.0, // radians of the ring a unit of the original's limb position covers
-  RE_KM = 6378;
+const NC0 = 12, // orbits in the first solution's bundle
+  NC_ADD = 4, // and added by each new one
+  NV = 60, // steps along an orbit
+  V0 = -0.2, // the orbits come in from off the screen: this far before the entry point, in track lengths
+  NT = 2.5, // the bundle's twists over the pass
+  SPR = 0.55; // the first solution's spread over the limb, in half-spans
 // 1,234.5
 function fmt(v, d) {
   const s = Math.abs(v).toFixed(d),
@@ -47,19 +51,23 @@ function dms(v, p, n) {
   return `${d}°${pad(m)}'${pad(s)}"${v >= 0 ? p : n}`;
 }
 
-/* Orbital tracking, NERV version: concentric rings (the Type-B defense screen and the ring target, stills 16327 /
-   51226): the Earth as a ring in thin lines with a tick ring round it, altitude shells and spokes about it, two
-   known satellites on their circular orbits, and one boxed TIME TO IMPACT readout (16327's TIME REMAINING).
-   - the unidentified object's radar fixes plot one every 3 anime frames as it sinks round the ring, the newest
-     bracketed and boxed with its name and altitude, a dashed sightline from the radar site;
-   - from the first orbit solution a dashed descent line runs from the last fix to the ring inside its 99 % cone,
-     and the impact zone sits on the ring as nested 99 / 90 / 50 % bands that jump narrower at each of six solutions
-     (a 4-frame two-cel flash on each), until the solution is fixed: a red descent line, a cross-hair on the impact
-     point and its callout (落下予測地点 IMPACT POINT, position, CEP);
-   - the state (TRACKING, COMPUTING ORBIT, SOLUTION FIXED) boxed at the top, the solution count and error under the
-     track's name at the foot, the seven-segment countdown in its box.
-   Same track, solutions, timeline and sounds as the original (orbit.js), whose setup is copied so both versions show
-   the same run. The impact-area map, the orbital-elements card and the ticker go. */
+/* Orbital tracking, NERV version: the sync weave (3098 / 4865: a bundle of many thin curves, twisting and cross-linked
+   like tubes, sweeping across the whole frame between white rules, + marks on a sparse grid, a tick ladder at the
+   side, the time in a corner) over the Earth's limb.
+   - the limb is a giant flat orange arc filling the bottom third and bleeding off both sides; above it a fat white
+     rule closes the sky, a ladder of altitude ticks (0–2,000 km) stands on the side the object leaves from, and the
+     time to impact counts down in giant seven-segment figures in the top corner;
+   - the weave is the hero: from the first orbit solution, the solution's family of fitted orbits as one magenta
+     bundle sweeping the width of the screen, in from off the edge high under the rule, twisting as a rope along the
+     part the radar has seen and fanning out past it down to the limb; each of the six solutions adds orbits and
+     pulls the fan tighter in one hard step (two white cels as it lands), its two outer orbits fat; where the bundle
+     meets the limb the impact zone is a red slab on it, narrowing with it;
+   - the unidentified object is a white square stepping along its track on twos, the track already flown a fat
+     white line through the rope, its name and altitude boxed above it;
+   - when the solution is fixed the weave turns red, the slab flashes white two-cel and holds, and 落下予測地点 /
+     IMPACT POINT is boxed on the limb under it with its position and CEP; the state and the solution count sit
+     on the limb at the left.
+   Same random draws, timeline and sounds as the original (orbit.js). */
 EVN('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
   // ---- copied from orbit.js: the same random draws in the same order ----
   const once = mkOnce(),
@@ -123,94 +131,96 @@ EVN('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
   // ---- end of the copied setup ----
   const lonOf = sv => lonC + ((sv - sI) * TH_MAX * 180) / Math.PI;
 
-  // the rings' centre, the Earth's radius and the altitude scale; the boxes in the corners
-  function geo(w, h, port) {
-    if (!port) {
-      const out = Math.min(410, h / 2 - 40, w / 2 - 150),
-        Re = out * 0.48;
-      return { port, M: 60, ex: w / 2, ey: h / 2 + 20, Re, kpx: (out - Re) / TOP_KM, out };
-    }
-    // between the state box and the foot
-    const top = 170,
-      bot = h - 440,
-      out = Math.min(w / 2 - 40, (bot - top) / 2 - 10),
-      Re = out * 0.46;
-    return { port, M: 50, ex: w / 2, ey: (top + bot) / 2, Re, kpx: (out - Re) / TOP_KM, out };
-  }
-  // (position along the track in the original's limb units, altitude km) → stage
-  const P = (g, sv, alt) => {
-    const th = sv * SPAN,
-      r = g.Re + alt * g.kpx;
-    return [g.ex + r * Math.sin(th), g.ey - r * Math.cos(th)];
-  };
-  const arc = (g, r, a0, a1) => {
-    X.beginPath();
-    X.arc(g.ex, g.ey, r, -Math.PI / 2 + a0, -Math.PI / 2 + a1);
-  };
+  void [ORBITERS, ix, iy, coast, orbs, v0, sR, el, elErr, tick, cache, phi, ecc];
 
-  function rings(g, lt) {
-    const O = A('a'),
-      { ex, ey, Re } = g;
-    // the altitude shells and spokes, dim; the Earth, two lines and a tick ring
-    pen(A('a', 0.4), 1.5);
-    X.beginPath();
-    for (const km of [500, 1000, 1500, 2000]) {
-      const r = Re + km * g.kpx;
-      X.moveTo(ex + r, ey);
-      X.arc(ex, ey, r, 0, TAU);
+  // the limb's circle, the sky's rule and the plot's scales
+  function geo(w, h, port) {
+    // the entry altitude sits just under the rule at the crest, so the pass starts high
+    if (!port) {
+      const R = Math.max(2400, w * 1.6),
+        top = 630; // the limb's crest
+      return { port, M: 56, cx: w / 2, cy: top + R, R, top, rule: 232, XS: w * 0.68, kpx: (top - 262) / alt0, RW: 34 };
     }
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * TAU,
-        r0 = Re + 14,
-        r1 = g.out + (i % 2 ? 0 : 16);
-      X.moveTo(ex + Math.sin(a) * r0, ey - Math.cos(a) * r0);
-      X.lineTo(ex + Math.sin(a) * r1, ey - Math.cos(a) * r1);
+    const R = 1600,
+      top = Math.round(h * 0.7);
+    return { port, M: 44, cx: w / 2, cy: top + R, R, top, rule: 470, XS: w * 0.68, kpx: (top - 510) / alt0, RW: 44 };
+  }
+  const limbY = (g, x) => g.cy - Math.sqrt(Math.max(0, g.R * g.R - (x - g.cx) * (x - g.cx)));
+  // (position along the track in the limb's half-spans, altitude km) → stage
+  const P = (g, sv, alt) => {
+    const x = g.cx + sv * g.XS;
+    return [x, limbY(g, x) - alt * g.kpx];
+  };
+  /* the bundle: two strands of orbits twisting round each other (3098's weave). Each orbit sits at e (−1..1) across
+     the rope, its strand f twisting the opposite way to the other, and lands across the impact zone at end, in its
+     strand's order (the second strand reversed); orbits are added in order, filling in. The first two are the fan's
+     outer edges */
+  const NC = NC0 + NC_ADD * (NSOL - 1),
+    paths = Array.from({ length: NC }, (_, i) => {
+      const e = i < 2 ? -1 : ((i * 0.618034 + hash(i * 1.9 + seed) * 0.15) % 1) * 2 - 1,
+        f = i % 2;
+      return { e, f, end: f ? -e : e };
+    });
+  // the object's place along the track at t (0 at the entry, 1 at the impact), on twos
+  const uAt = t => (uEnd * clamp((quant(t, 12) - T_ACQ) * OBS_HZ, 0, nObs - 1)) / (nObs - 1);
+  // a stacked callout in black on the limb, centred on x
+  function inked(lines, x, y, fs) {
+    const zs = lines.map(l => fs * l[1]),
+      fo = lines.map((l, i) => (/[^\x00-\x7f°'"]/.test(l[0]) ? FM(zs[i], 900) : FB(zs[i], 900))),
+      bw = Math.max(...lines.map((l, i) => MW(l[0], fo[i]))) + fs * 1.2,
+      bh = zs.reduce((a, b) => a + b * 1.2, 0) + fs * 0.6;
+    SR(x - bw / 2 + 2, y + 2, bw - 4, bh - 4, '#000', 4);
+    let yy = y + fs * 0.3;
+    lines.forEach((l, i) => {
+      T(l[0], x - bw / 2 + fs * 0.6, yy + zs[i] * 0.62, fo[i], '#000', 'left', 'middle');
+      yy += zs[i] * 1.2;
+    });
+  }
+  let wv = null,
+    wk = '';
+  /* solution k's bundle of n orbits, made once per solution (and size): along the part of the pass the radar had
+     seen when it was computed (up to vc) the orbits keep to the track, twisting round it as a rope; past it they
+     fan out over the limb, to the zone centred on the solution's impact point, half-width spread. Each strand is
+     cross-linked like 3098's tubes; the two outer orbits go in a path of their own, drawn fat */
+  function weave(g, k, n) {
+    const key = [g.cx, g.R, g.top, g.XS, g.kpx, g.RW, k, n].map(v => +v.toFixed(3)).join('|');
+    if (key === wk) return wv;
+    wk = key;
+    const so = sols[k],
+      vc = uAt(T_SOL + k * SOL_DT),
+      sp = sI + so.ea,
+      spread = SPR * so.sz ** 0.8,
+      pts = [],
+      pa = new Path2D(),
+      edge = new Path2D();
+    let lo = 1e9,
+      hi = -1e9;
+    for (let i = 0; i < n; i++) {
+      const c = paths[i],
+        row = [];
+      for (let j = 0; j <= NV; j++) {
+        const v = V0 + ((1 - V0) * j) / NV,
+          fan = v <= vc ? 0 : ((v - vc) / (1 - vc)) ** 1.25,
+          [x, y] = P(g, sAt(v) + (sp - sI + c.end * spread) * fan, altAt(v)),
+          amp = g.RW * Math.sqrt(1 - v);
+        row.push([x, y + c.e * amp * Math.cos(2 * Math.PI * NT * v + c.f * Math.PI)]);
+      }
+      const to = i < 2 ? edge : pa;
+      row.forEach(([x, y], j) => (j ? to.lineTo(x, y) : to.moveTo(x, y)));
+      pts.push({ e: c.e, f: c.f, row });
+      lo = Math.min(lo, row[NV][0]);
+      hi = Math.max(hi, row[NV][0]);
     }
-    X.stroke();
-    for (const km of [500, 1000, 1500, 2000]) {
-      const r = Re + km * g.kpx,
-        a = -0.62;
-      T(`${km}km`, ex + Math.sin(a) * r - 6, ey - Math.cos(a) * r - 4, FB(15, 800), A('a', 0.75), 'right', 'bottom');
+    // the links across each strand
+    for (const f of [0, 1]) {
+      const st = pts.filter(q => q.f === f).sort((a, b) => a.e - b.e);
+      for (let i = 0; i + 1 < st.length; i++)
+        for (let j = 2 + ((i + f * 3) % 5); j < NV - 2; j += 5) {
+          pa.moveTo(...st[i].row[j]);
+          pa.lineTo(...st[i + 1].row[j]);
+        }
     }
-    pen(O, 3);
-    X.beginPath();
-    X.arc(ex, ey, Re, 0, TAU);
-    X.stroke();
-    pen(O, 1.5);
-    X.beginPath();
-    X.arc(ex, ey, Re - 10, 0, TAU);
-    for (let i = 0; i < 72; i++) {
-      const a = (i / 72) * TAU,
-        l = i % 6 ? 8 : 18;
-      X.moveTo(ex + Math.sin(a) * (Re - 10), ey - Math.cos(a) * (Re - 10));
-      X.lineTo(ex + Math.sin(a) * (Re - 10 - l), ey - Math.cos(a) * (Re - 10 - l));
-    }
-    X.stroke();
-    TI('EARTH', ex, ey + Re * 0.42, FB(Re * 0.15, 900), A('a', 0.85), 'center', 'middle');
-    TI('地球', ex, ey + Re * 0.62, FM(Re * 0.12, 900), A('a', 0.7), 'center', 'middle');
-    // the known satellites: their orbits green, a diamond each stepping on twos, named
-    const q2 = quant(lt, 12);
-    for (const o of orbs) {
-      const r = Re + o.alt * g.kpx,
-        a = (o.ph + q2 * o.v) * (TAU / 2.6),
-        x = ex + Math.sin(a) * r,
-        y = ey - Math.cos(a) * r,
-        s = 9;
-      pen(A('g', 0.55), 1.5, [3, 7]);
-      X.beginPath();
-      X.arc(ex, ey, r, 0, TAU);
-      X.stroke();
-      X.setLineDash([]);
-      X.fillStyle = A('g');
-      X.beginPath();
-      X.moveTo(x, y - s);
-      X.lineTo(x + s, y);
-      X.lineTo(x, y + s);
-      X.lineTo(x - s, y);
-      X.closePath();
-      X.fill();
-      T(o.name, x + 14, y - 10, FB(15, 800), A('g'), 'left', 'middle');
-    }
+    return (wv = { pa, edge, lo, hi });
   }
 
   return flickered({
@@ -224,206 +234,161 @@ EVN('orbit', { tv: 1.2, eoe: 1, rb: 1.4 }, 'plan', () => {
         fixed = lt >= T_FIX,
         last = n ? obs[n - 1] : null,
         so = ks >= 0 ? sols[ks] : null,
-        lastK = ks >= 0 ? T_SOL + ks * SOL_DT : 0,
-        fresh = ks >= 0 && lt - lastK < 4 / 24; // the 4 anime frames after a new solution
+        lastK = ks >= 0 ? T_SOL + ks * SOL_DT : 0;
       if (ks >= 0) once('s' + ks, true, () => sfx('blip', 1800 + ks * 180));
       once('fix', fixed, () => sfx('lock'));
 
       const { w, h, port } = stage(),
         g = geo(w, h, port),
         M = g.M,
-        Rd = A('r');
-      rings(g, lt);
-      // the boxes in the corners (and where the object's tag must not go)
-      const boxes = [];
-      const st = fixed ? 'SOLUTION FIXED' : ks >= 0 ? 'COMPUTING ORBIT' : 'TRACKING';
-      cap('ORBITAL TRACKING', `軌道追跡   落下予測   ${radar}`, M, 40, 28);
-      boxes.push([M - 10, 30, 380, 100]);
-      if (!fresh || flip(lt, 24))
-        lbox(st, w - M, port ? 136 : 40, 30, fixed ? 'r' : 'a', fixed || flip(lt, 2), 'right');
-      boxes.push([w - M - 330, port ? 126 : 30, 340, 64]);
+        O = A('a'),
+        Wt = A('w'),
+        Rd = A('r'),
+        // the object, stepping along the nominal track on twos
+        uq = n ? uAt(lt) : 0,
+        sv = sAt(uq),
+        alt = altAt(uq),
+        [ox, oy] = P(g, sv, alt);
 
-      // the prediction: the 99 % cone, the descent line, the impact zone's nested bands on the ring
-      if (so) {
-        const uc = last.u,
-          sp = sI + so.ea,
-          spread = 0.42 * so.sz ** 0.7, // drawn wider than the original's limb plot, so the bands read on the ring
-          [cx0, cy0] = P(g, sAt(uc), altAt(uc)),
-          curve = (s1, dash, col, lw) => {
-            pen(col, lw, dash);
-            X.beginPath();
-            X.moveTo(cx0, cy0);
-            for (let i = 1; i <= 40; i++) {
-              const v = i / 40,
-                u = uc + (1 - uc) * v,
-                sv = sAt(uc) + (s1 - sAt(uc)) * v;
-              X.lineTo(...P(g, sv, altAt(u)));
-            }
-            X.stroke();
-            X.setLineDash([]);
-          };
-        curve(sp - spread, [4, 8], A('b', 0.6), 1.5);
-        curve(sp + spread, [4, 8], A('b', 0.6), 1.5);
-        curve(sp, fixed ? [] : [14, 8], fixed ? Rd : A('b'), 3);
-        const inv = fresh && !flip(lt, 24),
-          band = (k, r0, r1, c, solid) => {
-            const a0 = (sp - spread * k) * SPAN,
-              a1 = (sp + spread * k) * SPAN;
-            X.beginPath();
-            X.arc(g.ex, g.ey, r1, -Math.PI / 2 + a0, -Math.PI / 2 + a1);
-            X.arc(g.ex, g.ey, r0, -Math.PI / 2 + a1, -Math.PI / 2 + a0, true);
-            X.closePath();
-            if (solid) {
-              X.fillStyle = c;
-              X.fill();
-            } else {
-              pen(c, 2);
-              X.stroke();
-            }
-          },
-          R0 = g.Re + 6;
-        band(1, R0, R0 + 34, inv ? A('w') : A('b'), false);
-        band(P90 / P99, R0 + 4, R0 + 30, inv ? A('w') : A('a'), true);
-        band(P50 / P99, R0 + 4, R0 + 30, inv ? '#000' : Rd, true);
-        const [lx, ly] = P(g, sp + spread, 0),
-          [ox, oy] = [lx - g.ex, ly - g.ey],
-          d = Math.hypot(ox, oy);
-        T('99%', g.ex + (ox / d) * (g.Re + 56), g.ey + (oy / d) * (g.Re + 56), FB(16, 900), A('b'), 'center', 'middle');
+      /* --- the sky: the rule, the + marks, the altitude ladder with its corner figures --- */
+      FR(M, g.rule - 3, w - 2 * M, 6, Wt);
+      X.fillStyle = A('w', 0.6);
+      X.beginPath();
+      for (let i = 1; i <= 4; i++)
+        for (let j = 1; j <= 2; j++) {
+          const x = (w * i) / 5,
+            y = g.rule + ((limbY(g, x) - 40 - g.rule) * j) / 3;
+          X.rect(x - 14, y - 1.5, 28, 3);
+          X.rect(x - 1.5, y - 14, 3, 28);
+        }
+      X.fill();
+      {
+        // on the side the object leaves from: it enters over the other
+        const sd = dir > 0 ? -1 : 1,
+          lx = sd > 0 ? M + 16 : w - M - 16,
+          al = sd > 0 ? 'left' : 'right',
+          y0 = limbY(g, lx),
+          // as far up as the sky goes under the rule, in whole 500 km
+          top = Math.min(TOP_KM, Math.floor((y0 - g.rule - 24) / g.kpx / 500) * 500);
+        pen(Wt, 3);
+        X.beginPath();
+        for (let km = 0; km <= top; km += 50) {
+          const y = y0 - km * g.kpx,
+            l = km % 500 ? 14 : 30;
+          X.moveTo(lx, y);
+          X.lineTo(lx + sd * l, y);
+        }
+        X.stroke();
+        FR(lx - 3, y0 - top * g.kpx, 6, top * g.kpx, Wt);
+        const f = FB(port ? 26 : 22, 900);
+        T(`${top} km`, lx + sd * 40, y0 - top * g.kpx, f, Wt, al, 'middle');
+        if (top > 1000) T('1000', lx + sd * 40, y0 - 1000 * g.kpx, f, Wt, al, 'middle');
       }
 
-      // the radar fixes, joined; the newest bracketed, with its tag
-      if (n) {
-        const pts = [];
-        for (let i = 0; i < n; i++) pts.push(P(g, sAt(obs[i].u) + obs[i].ds, altAt(obs[i].u) + obs[i].da));
-        pen(A('r', 0.6), 1.5);
-        X.beginPath();
-        pts.forEach((p, i) => (i ? X.lineTo(p[0], p[1]) : X.moveTo(p[0], p[1])));
-        X.stroke();
-        X.fillStyle = Rd;
-        X.beginPath();
-        for (const [x, y] of pts) X.rect(x - 3, y - 3, 6, 6);
-        X.fill();
-        const [nx, ny] = pts[n - 1];
-        // the radar's sightline to it
-        {
-          const [rx, ry] = P(g, sR, 70),
-            a1 = RE_KM + 70,
-            a2 = RE_KM + altAt(last.u) + last.da,
-            dth = (sAt(last.u) + last.ds - sR) * TH_MAX,
-            km = Math.sqrt(a1 * a1 + a2 * a2 - 2 * a1 * a2 * Math.cos(dth));
-          pen(A('g', 0.8), 1.5, [5, 7]);
-          X.beginPath();
-          X.moveTo(rx, ry);
-          X.lineTo(nx, ny);
-          X.stroke();
-          X.setLineDash([]);
-          FR(rx - 5, ry - 5, 10, 10, A('g'));
-          T(`R ${fmt(km, 0)}km`, (rx + nx) / 2 + 10, (ry + ny) / 2, FT(19), A('g'), 'left', 'middle');
-        }
-        if (flip(lt, 12)) brackets(nx - 14, ny - 14, 28, 28, 8, A('w'), 2.5);
-        const fs = 22,
-          lines = [
-            [tg[1], 1],
-            [`ALT ${fmt(altAt(last.u) + last.da, 0)} km`, 0.85],
-          ],
-          bw = Math.max(...lines.map(l => MW(l[0], FC(fs * l[1], 700)))) + fs * 1.1,
-          bh = fs * 1.85 * 1.18 + fs * 0.55,
-          hit = (x, y) =>
-            x < 4 ||
-            x + bw > w - 4 ||
-            y < 4 ||
-            y + bh > h - 4 ||
-            boxes.some(b => x < b[0] + b[2] && x + bw > b[0] && y < b[1] + b[3] && y + bh > b[1]);
-        let pk = null;
-        for (const [sd, up] of [
-          [dir, true],
-          [dir, false],
-          [-dir, true],
-          [-dir, false],
-        ]) {
-          const ax = nx + sd * 50,
-            ay = up ? ny - 50 : ny + 50,
-            bx = sd > 0 ? ax : ax - bw,
-            by = up ? ay - bh : ay;
-          if (!hit(bx, by)) {
-            pk = { sd, up, ax, ay, bx, by };
-            break;
-          }
-        }
-        if (pk) {
-          pen(Rd, 2);
-          X.beginPath();
-          X.moveTo(nx + pk.sd * 14, ny + (pk.up ? -14 : 14));
-          X.lineTo(pk.ax, pk.ay);
-          X.stroke();
-          mbox(lines, pk.bx, pk.by, fs, 'r', 'left');
-        }
-      } else if (flip(lt, 4)) TI('ACQUIRING', g.ex, g.ey - g.out * 0.72, FB(44, 900), Rd, 'center', 'middle', 0.8);
+      /* --- the limb: one flat arc filling the bottom, bleeding off both sides --- */
+      X.fillStyle = O;
+      X.beginPath();
+      X.arc(g.cx, g.cy, g.R, Math.PI, Math.PI * 2);
+      X.lineTo(w + 10, h + 10);
+      X.lineTo(-10, h + 10);
+      X.closePath();
+      X.fill();
 
-      // the fixed impact point: a cross-hair on the ring and its callout
-      if (fixed) {
-        const sf = sols[NSOL - 1],
-          sp = sI + sf.ea,
-          [cx, cy] = P(g, sp, 0),
-          r = 20,
-          on = lt - T_FIX > 6 / 24 || flip(lt - T_FIX, 24);
-        pen(A('w'), 2);
+      /* --- the weave: the solution's orbits across the screen; the impact slab on the limb; the track flown --- */
+      if (so) {
+        const sp = sI + so.ea,
+          np = fixed ? NC : NC0 + NC_ADD * ks,
+          wb = weave(g, ks, np),
+          fresh = lt - lastK < 2 / 24,
+          wc = fixed ? Rd : fresh ? Wt : A(CEL() ? 'm' : 'c'); // magenta (Rebuild's red is pink: violet there)
+        pen(wc, port ? 3 : 2.5);
+        X.stroke(wb.pa);
+        pen(wc, port ? 8 : 7);
+        X.stroke(wb.edge);
+        // the impact zone: a slab on the limb under the bundle's feet
+        const pad0 = 14,
+          a0 = Math.asin((wb.lo - pad0 - g.cx) / g.R),
+          a1 = Math.asin((wb.hi + pad0 - g.cx) / g.R),
+          on = !fixed || lt - T_FIX > 6 / 24 || flip(lt - T_FIX, 24);
+        X.fillStyle = on ? Rd : Wt;
         X.beginPath();
-        X.arc(cx, cy, r, 0, TAU);
-        X.moveTo(cx - r * 2.2, cy);
-        X.lineTo(cx - r * 0.6, cy);
-        X.moveTo(cx + r * 0.6, cy);
-        X.lineTo(cx + r * 2.2, cy);
-        X.moveTo(cx, cy - r * 2.2);
-        X.lineTo(cx, cy - r * 0.6);
-        X.moveTo(cx, cy + r * 0.6);
-        X.lineTo(cx, cy + r * 2.2);
-        X.stroke();
-        if (on) {
-          const la = latC + sf.ec * 0.4,
+        X.arc(g.cx, g.cy, g.R + 16, -Math.PI / 2 + a0, -Math.PI / 2 + a1);
+        X.arc(g.cx, g.cy, g.R - 58, -Math.PI / 2 + a1, -Math.PI / 2 + a0, true);
+        X.closePath();
+        X.fill();
+        if (fixed) {
+          const sf = sols[NSOL - 1],
+            cxp = (wb.lo + wb.hi) / 2,
+            la = latC + sf.ec * 0.4,
             lo = lonOf(sp),
             lines = [
               ['落下予測地点', 1.2],
               ['IMPACT POINT', 1],
-              [`${dms(la, 'N', 'S')} ${dms(lo, 'E', 'W')}`, 0.75],
-              [`CEP ${fmt(spanKm * 0.25 * sf.sz * (P50 / P99) * 1000, 0)} m`, 0.75],
+              [`${dms(la, 'N', 'S')} ${dms(lo, 'E', 'W')}`, 0.72],
+              [`CEP ${fmt(spanKm * 0.25 * sf.sz * (P50 / P99) * 1000, 0)} m`, 0.72],
             ],
-            right = cx >= g.ex,
-            bx = right ? g.ex + g.Re * 0.25 : g.ex - g.Re * 0.25,
-            by = g.ey - g.Re * 0.2;
-          pen(Rd, 2);
-          X.beginPath();
-          X.moveTo(cx + (right ? -1 : 1) * r * 0.7, cy + r * 0.7);
-          X.lineTo(bx, by);
-          X.stroke();
-          mbox(lines, bx, by, 22, 'r', right ? 'left' : 'right');
+            fs = port ? 26 : 22,
+            bx = clamp(cxp, M + 170, w - M - 170);
+          if (on) inked(lines, bx, limbY(g, cxp) + 60, fs);
         }
       }
+      if (n) {
+        pen(Wt, port ? 14 : 12);
+        X.lineCap = 'round';
+        X.beginPath();
+        for (let j = 0; j <= 40; j++) {
+          const u = V0 + ((uq - V0) * j) / 40,
+            [x, y] = P(g, sAt(u), altAt(u));
+          j ? X.lineTo(x, y) : X.moveTo(x, y);
+        }
+        X.stroke();
+        X.lineCap = 'butt';
+      }
 
-      // the foot: the track's name with the solution and its error; the countdown in its box
+      /* --- the object: a white square, its name and altitude boxed beside it --- */
+      if (n) {
+        const s = port ? 40 : 34;
+        FR(ox - s / 2 - 5, oy - s / 2 - 5, s + 10, s + 10, '#000');
+        FR(ox - s / 2, oy - s / 2, s, s, Wt);
+        // the tag above the object, or under the rope behind it while the object is still high under the rule
+        const fs = port ? 24 : 20,
+          up = oy - 100 - fs * 2.8 > g.rule,
+          right = up ? dir > 0 !== ox > w * 0.62 : dir < 0,
+          lines = [
+            [tg[1], 1],
+            [`ALT ${fmt(alt + (last ? last.da : 0), 0)} km`, 1],
+          ];
+        mbox(lines, right ? ox + 30 : ox - 30, up ? oy - 100 : oy + g.RW + 28, fs, 'w', right ? 'left' : 'right');
+      } else if (flip(lt, 4)) TI('ACQUIRING', w / 2, (g.rule + g.top) / 2, FB(56, 900), Wt, 'center', 'middle', 0.8);
+
+      /* --- the title, the time to impact; the state and the solution on the limb --- */
+      cap('ORBITAL TRACKING', `軌道追跡   TRACK No.${trk}   ${radar}`, M, 40, port ? 30 : 28, 'a');
       {
-        const fy = port ? h - 420 : h - 150,
-          err = so ? spanKm * 0.25 * so.sz * (P90 / P99) : null,
-          sol = ks < 0 ? 'NONE' : fixed ? 'FIXED' : `${pad(ks + 1)} / ${pad(NSOL)}`;
-        lbox(`TRACK No.${trk}`, M, fy, 26, 'a', false, 'left');
-        T(tg[0] + '   ' + tg[1], M, fy + 62, FC(20, 700), A('a'), 'left', 'middle');
-        T(`SOLUTION  ${sol}`, M, fy + 94, FT(22), A(fixed ? 'r' : 'w'), 'left', 'middle');
-        if (so) T(`ERROR  ±${err.toFixed(2)} km   OBS ${pad(n, 3)}`, M, fy + 122, FT(22), A('a'), 'left', 'middle');
-        else if (flip(lt, 3)) T('INSUFFICIENT DATA  解析中', M, fy + 122, FT(22), A('b'), 'left', 'middle');
-        // TIME TO IMPACT: a boxed label over the boxed figures, a bar at its left (16327)
-        const tw = port ? w - 2 * M : 360,
-          tx = port ? M : w - M - tw,
-          ty = port ? h - 190 : h - 160,
-          th = port ? 140 : 120,
-          rem = Math.max(0, T0 - quant(lt, 24)),
-          str = `${pad(Math.floor(rem / 60))}:${pad(Math.floor(rem % 60))}:${pad(Math.floor((rem % 1) * 100))}`;
-        lbox('TIME TO IMPACT', tx + 22, ty - 42, 20, 'a', false, 'left');
-        FR(tx, ty - 42, 10, th + 42, A('a'));
-        SR(tx + 22, ty + 1.5, tw - 23.5, th - 3, A('a'), 3);
-        const dh = th * 0.62,
-          dw = dh * 4.7, // six digits and two colons
-          k = Math.min(1, (tw - 70) / Math.max(1, dw));
-        seven(str, tx + 22 + (tw - 22) / 2, ty + (th - dh * k) / 2, dh * k, Rd, A('r', 0.08), 'center');
+        const rem = Math.max(0, T0 - quant(lt, 24)),
+          str = `${pad(Math.floor(rem / 60))}:${pad(Math.floor(rem % 60))}:${pad(Math.floor((rem % 1) * 100))}`,
+          // as large as the room right of the title allows (six digits and two colons are 4.7 heights wide)
+          dh = port ? 150 : Math.min(120, (w - 2 * M - 440) / 4.7),
+          tx = port ? w / 2 : w - M,
+          ty = port ? 250 : 74 + (120 - dh) / 2;
+        if (!port) {
+          lbox('TIME TO IMPACT', tx, 28, 22, 'r', false, 'right', null);
+          T('落下まで', tx - 230, 46, FM(24, 900), Rd, 'right', 'middle');
+        } else {
+          lbox('TIME TO IMPACT', tx - 12, 168, 28, 'r', false, 'right', null);
+          T('落下まで', tx + 12, 188, FM(32, 900), Rd, 'left', 'middle');
+        }
+        seven(str, tx, ty, dh, Rd, A('r', 0.08), port ? 'center' : 'right');
+      }
+      {
+        const st = fixed ? 'SOLUTION FIXED' : ks >= 0 ? 'COMPUTING ORBIT' : 'TRACKING',
+          sol = ks < 0 ? 'SOLUTION  --' : fixed ? 'SOLUTION  FIXED' : `SOLUTION  ${pad(ks + 1)} / ${pad(NSOL)}`,
+          err = so ? `ERROR  ±${(spanKm * 0.25 * so.sz * (P90 / P99)).toFixed(2)} km` : 'INSUFFICIENT DATA',
+          fs = port ? 30 : 26,
+          sx = M,
+          sy = port ? h - 250 : h - 112;
+        if (fixed || (ks >= 0 && flip(lt, 2))) lbox(st, sx, sy, fs, 'a', false, 'left', '#000');
+        else lbox(st, sx, sy, fs, '#000', false, 'left', null);
+        T(sol + '    ' + err, sx, sy + fs * 1.45 + 34, FB(port ? 28 : 21, 900), '#000', 'left', 'middle');
       }
       X.restore();
     },

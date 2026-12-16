@@ -1,9 +1,10 @@
 import { X } from '../core/canvas.js';
-import { chance, flip, hash, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, FT, T, TI } from '../core/type.js';
-import { FR, SR, flickered, hexP, lbox, mbox } from '../core/draw.js';
-import { cap, pen, stage } from '../core/nerv.js';
+import { chance, clamp, flip, hash, mkOnce, pad, pick, ri, rr, shuffle } from '../core/util.js';
+import { A, E } from '../core/era.js';
+import { FB, FC, FM, MW, T, TI, fit, fontKey } from '../core/type.js';
+import { FR, flickered, lbox } from '../core/draw.js';
+import { boardLayer, putBoard } from '../core/layer.js';
+import { big, cap, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
@@ -31,20 +32,27 @@ const POOL = [
   ['MED. CENTER', '医療センター'],
   ['SHELTER NETWORK', '避難所網'],
 ];
+// the level bars: thirty segments a line on the toxicity rows' scale (-100 … +0 dB, CAUTION to +10, DANGER to +16)
+const NSEG = 30,
+  CZ = 21, // the first CAUTION segment (+0 dB)
+  DZ = 26; // the first DANGER segment (+10 dB)
 
-/* Communications, NERV version: the support-line diagram (v4-S34, still 17830): flat numbered plates on thick lines
-   round NERV HQ, a hexagon in the middle.
-   - each outside line is a plate (its number in a box, its name, its Japanese over it) on a thick line to the hub;
-     calling, the plate blinks over a dashed line; connecting, the line runs out from the hub in steps on twos while
-     the cipher syncs; SECURE, plate and line green;
-   - interference: the struck lines thrash yellow; then one to three are CUT (one white cel, the line red and broken
-     round a CUT chip, the plate swapping red and outline at 2.5 a second); the switch hunts a free trunk for each (a
-     trunk chip stepping T1…T8 on twos) and re-patches it, or, in about one in four (?v=lost|secure), the search fails
-     and the other lines drop one after another;
-   - one count (LINES SECURE) and the status word with its Japanese: ALL LINES SECURE / 回線確保 or COMMUNICATIONS
-     LOST / 通信途絶 at the end, swapping for 1.4 s, then held.
-   Same lines, timeline, variants and sounds as the original (comms.js), whose setup is copied so both versions show
-   the same run. The crossbar matrix, signal monitor and log go. */
+/* External communications, NERV version: the MENTAL TOXICITY LEVEL rows (87242: full-width rows of fat segmented
+   bars, a big number at the left of each, the CAUTION / DANGER marks over them).
+   - every outside line is one full-width row and the rows fill the screen under a header: the line's number giant
+     at the left, its name small and boxed with its Japanese under it, its traffic as a fat bar of thirty segments
+     moving on twos; the unlit segments tint the CAUTION and DANGER columns yellow and red down the whole stack;
+   - calling, the number blinks; connecting, the bar climbs on twos in orange; SECURE, it settles green under +0;
+     interference throws the struck bars about in yellow, up into CAUTION and DANGER;
+   - a cut line goes red: one white cel, its bar broken by a black gap with 切断 CUT boxed in it, its number on a red
+     slab swapping at 2.5 a second; the switch hunts a trunk (a block stepping along the dark bar on twos) and the bar
+     re-lights in yellow on the new trunk (its T-number boxed by the name); in the lost variant (?v=lost|secure) the
+     hunt fails and every other line drops one after another, 途絶 LOST boxed in each dark red row;
+   - the count of secure lines (08 / 10) as a giant slab at the top right, orange, red while lines are cut, green
+     at ALL LINES SECURE, red at COMMUNICATIONS LOST; the title and the status word boxed at the top left.
+   Cost: the board is drawn into a layer only when what it shows changes (at most once an anime frame), and copied
+   the rest of the time.
+   Same random draws, timeline and sounds as the original (comms.js). */
 EVN('comms', { tv: 1.2, eoe: 1.4, rb: 1.0 }, 'tension', () => {
   // ---- copied from comms.js: the same random draws in the same order ----
   const once = mkOnce(),
@@ -146,8 +154,8 @@ EVN('comms', { tv: 1.2, eoe: 1.4, rb: 1.0 }, 'tension', () => {
       };
     return { st: 'SECURE', lvl: L.tgt - wob, lamp: 'g', col: L.col, kind: 'ok' };
   }
-  const SK = { IDLE: 'a', CALL: 'a', SYNC: 'a', SECURE: 'g', NOISE: 'b', CUT: 'r', REROUTE: 'a', LOST: 'r' };
   // ---- end of the copied setup ----
+  void clk0;
 
   function bandState(lt) {
     if (lt >= tEnd)
@@ -168,38 +176,189 @@ EVN('comms', { tv: 1.2, eoe: 1.4, rb: 1.0 }, 'tension', () => {
     lost: ['COMMUNICATIONS LOST', '通信途絶'],
   };
 
-  // the hub and the plates: round an ellipse on a wide screen, in two columns either side of the hub on a tall one
-  const PW = 262,
-    PH = 58;
-  function geo(w, h, port) {
-    if (!port) {
-      const cx = w / 2,
-        cy = 470,
-        rx = w / 2 - 70 - PW / 2,
-        ry = 296,
-        step = (Math.PI * 2) / n,
-        pl = LS.map((L, i) => {
-          // a squarer ellipse (|cos|^0.5 across), so the plates near the top and foot stand apart
-          const a = -Math.PI / 2 + step / 2 + i * step,
-            c = Math.cos(a);
-          return [cx + Math.sign(c) * Math.sqrt(Math.abs(c)) * rx, cy + Math.sin(a) * ry];
-        });
-      return { cx, cy, hr: 116, pl, M: 60 };
-    }
-    const cx = w / 2,
-      cy = 250 + (h - 650) / 2,
-      nl = Math.ceil(n / 2),
-      y0 = 250,
-      y1 = h - 400,
-      pl = LS.map((L, i) => {
-        const right = i >= nl,
-          k = right ? n - 1 - i : i,
-          m = right ? n - nl : nl;
-        return [right ? w - 30 - PW / 2 : 30 + PW / 2, y0 + ((k + 0.5) * (y1 - y0)) / m];
-      });
-    return { cx, cy, hr: 96, pl, M: 50 };
+  // ---- a line's bar: how many segments are lit, and in what colour ----
+  const home = L => Math.round(13 + L.tgt * 1.5), // a secure line's level, under +0
+    rer = (L, lt) => !lost && L.tr1 != null && lt >= L.tr1; // re-patched onto a spare trunk
+  function lit(L, s, lt) {
+    const a2 = Math.floor(lt * 12);
+    if (s.st === 'SYNC') return Math.max(2, Math.round((home(L) * s.lvl) / L.tgt));
+    if (s.st === 'SECURE') return Math.min(CZ, home(L) - 2 + Math.floor(hash(a2 * 1.37 + L.i * 7.3) * 4));
+    if (s.st === 'NOISE') return clamp(8 + s.lvl * 4 + Math.floor(hash(a2 * 2.9 + L.i * 1.3) * 3), 4, NSEG);
+    if (s.st === 'CUT') return home(L);
+    return 0;
+  }
+  function barKey(L, s, lt) {
+    if (s.wh) return 'w';
+    if (s.st === 'SECURE' || s.st === 'SYNC') return rer(L, lt) ? 'b' : s.st === 'SECURE' ? 'g' : 'a';
+    if (s.st === 'NOISE') return 'b';
+    if (s.st === 'CUT' || s.st === 'LOST') return 'r';
+    return 'a';
   }
 
+  // ---- layout: a header, then the rows filling the rest ----
+  function geo(w, h, port) {
+    if (!port) {
+      const M = 44,
+        y0 = 196,
+        rh = (h - 26 - y0) / n,
+        nw = w < 1300 ? 84 : 104, // the number's column
+        cw = w < 1300 ? 168 : 214; // the name's column
+      return {
+        port,
+        M,
+        y0,
+        rh,
+        bh: Math.round(rh * 0.7),
+        ny: 0,
+        nh: rh * 0.62,
+        nx: M + nw - 14,
+        tx: M + nw,
+        bx0: M + nw + cw,
+        bx1: w - M,
+        fs: 16,
+        slab: [w - M - Math.min(420, w * 0.3), 18, Math.min(420, w * 0.3), 128],
+        st: [M, 106, 22],
+        sc: y0 - 20,
+      };
+    }
+    // a tall screen: the header stacked tighter when the screen is short (a tablet upright)
+    const M = 40,
+      short = h < 1500,
+      y0 = short ? 330 : 420,
+      rh = (h - 40 - y0) / n,
+      bh = Math.round(clamp(rh * 0.5, 34, 90));
+    return {
+      port,
+      M,
+      y0,
+      rh,
+      bh,
+      ny: (rh - 8 - bh) / 2 - 4, // the bar sits low in the row, the name over it
+      nh: Math.min(rh * 0.5, 74),
+      nx: M + 118,
+      tx: M + 138,
+      bx0: M + 138,
+      bx1: w - M,
+      fs: 18,
+      slab: short ? [w - M - 380, 112, 380, 160] : [w - M - 380, 136, 380, 190],
+      st: [M, short ? 136 : 168, 26],
+      sc: y0 - 14,
+    };
+  }
+
+  // ---- the board: the header, the scale and the rows, as the rows look (R) ----
+  function paint(w, h, port, R, b, nSec) {
+    const g = geo(w, h, port),
+      { M } = g,
+      pitch = (g.bx1 - g.bx0) / NSEG,
+      sl = Math.max(3, pitch * 0.68),
+      // the segments, gathered by colour and filled once a colour
+      paths = new Map(),
+      seg = (j, y, k, a = 1) => {
+        const id = k + a;
+        let p = paths.get(id);
+        if (!p) paths.set(id, (p = [new Path2D(), A(k, a)]));
+        p[0].rect(g.bx0 + j * pitch + (pitch - sl) / 2, y, sl, g.bh);
+      };
+    const [en, jp] = BW[b.mode];
+
+    // ---- the header: the title and the status at the left, the count slab at the right ----
+    cap('EXTERNAL COMMUNICATIONS', `通信回線   SWITCH No.${sw}   MODE ${mode}`, M, port ? 50 : 26, port ? 28 : 24);
+    {
+      const [sx, sy, fs] = g.st,
+        bw = lbox(en, sx, sy, fs, b.k, !!b.inv, 'left', '#000');
+      if (port) TI(jp, sx, sy + fs * 1.45 + fs * 1.3, FM(fs * 1.1, 900), A(b.k), 'left', 'alphabetic');
+      else TI(jp, sx + bw + 14, sy + fs * 1.1, FM(fs, 900), A(b.k), 'left', 'alphabetic');
+    }
+    {
+      const [x, y, sw2, sh] = g.slab,
+        k = b.mode === 'fin' ? 'g' : b.mode === 'lost' || b.mode === 'drop' || b.mode === 'cut' ? 'r' : 'a',
+        solid = b.mode !== 'lost' || b.inv,
+        ink = solid ? '#000' : A(k),
+        s = pad(nSec) + ' / ' + pad(n),
+        lf = port ? 22 : 20;
+      if (solid) FR(x, y, sw2, sh, A(k));
+      else {
+        FR(x, y, sw2, 6, A(k));
+        FR(x, y + sh - 6, sw2, 6, A(k));
+        FR(x, y, 6, sh, A(k));
+        FR(x + sw2 - 6, y, 6, sh, A(k));
+      }
+      T('LINES SECURE', x + 16, y + lf + 10, FB(lf, 900), ink, 'left', 'alphabetic', 0.9);
+      TI('回線確保', x + 16, y + lf * 2 + 22, FM(lf, 900), ink, 'left', 'alphabetic');
+      const ch = Math.min(sh - 30, fit('00 / 00', z => FB(z, 900), sw2 - 176, 999, 0.72) * 0.72);
+      TI(s, x + sw2 - 18, y + sh / 2 + ch / 2, FB(ch / 0.72, 900), ink, 'right', 'alphabetic', 0.72);
+    }
+
+    // ---- the scale over the first row: the dB marks, CAUTION and DANGER boxed over their columns ----
+    {
+      const y = g.sc,
+        xs = j => g.bx0 + j * pitch,
+        f = FB(port ? 20 : 19, 900),
+        cf = port ? 16 : 15;
+      T('-100.0 dB', xs(0), y, f, A('a'), 'left', 'alphabetic', 0.9);
+      for (const [j, j1, v, word, k] of [
+        [CZ, DZ, '+0', 'CAUTION', 'b'],
+        [DZ, NSEG, '+10.0', 'DANGER', 'r'],
+      ]) {
+        T(v, xs(j), y, f, A(k), 'left', 'alphabetic', 0.9);
+        const vw = MW(v, f) * 0.9 + 10;
+        if (xs(j1) - xs(j) - vw >= MW(word, FC(cf, 700)) + cf * 0.9 + 4)
+          lbox(word, xs(j) + vw, y - cf * 1.18, cf, k, false, 'left', null);
+      }
+      FR(xs(0), y + 6, g.bx1 - xs(0), 6, A('a'));
+    }
+
+    // ---- the rows: first every bar (gathered by colour, filled once a colour), then the numbers and boxes ----
+    const bf = port ? 22 : 20,
+      rows = R.map(({ L, s, k, n0, sc, slab, show, trunk }, i) => {
+        const ry = g.y0 + i * g.rh,
+          by = Math.round(ry + (g.rh - g.bh) / 2 + (port ? g.ny + 10 : 0)),
+          gone = s.st === 'LOST',
+          // a gap where the bar breaks round the CUT box (or under the LOST box)
+          word = s.st === 'CUT' && !s.wh ? '切断 CUT' : gone && !s.wh ? '途絶 LOST' : '',
+          gj0 = s.st === 'CUT' ? 5 : 0,
+          gj1 = word ? gj0 + Math.ceil((MW(word, FB(bf, 700)) + bf * 2.2) / pitch) : -1;
+        // lit, the trunk hunt's block, or unlit (tinting the CAUTION and DANGER columns down the stack)
+        for (let j = 0; j < NSEG; j++) {
+          if (j >= gj0 && j < gj1) continue;
+          if (j < n0) seg(j, by, k);
+          else if (sc >= 0 && j >= sc && j < sc + 3) seg(j, by, 'a');
+          else if (gone) seg(j, by, 'r', 0.16);
+          else seg(j, by, j >= DZ ? 'r' : j >= CZ ? 'b' : 'a', j >= DZ ? 0.26 : j >= CZ ? 0.2 : 0.13);
+        }
+        return { L, s, ry, by, k, word, gj0, slab, show, trunk };
+      });
+    for (const [p, c] of paths.values()) {
+      X.fillStyle = c;
+      X.fill(p);
+    }
+    const nw = MW('00', FB(g.nh / 0.72, 900)) * 0.8;
+    for (const { L, s, ry, by, k, word, gj0, slab, show, trunk } of rows) {
+      // the number, giant: on a red slab swapping at 2.5 a second while cut
+      const nc = s.st === 'IDLE' ? A('a', 0.4) : A(k),
+        nby = port ? by + g.bh / 2 + g.nh / 2 : ry + g.rh / 2 + g.nh / 2;
+      if (slab) FR(g.nx - nw - 10, nby - g.nh - 8, nw + 20, g.nh + 16, A('r'));
+      if (show) big(pad(L.no), g.nx, nby, g.nh, slab ? '#000' : nc, 'right', 0.8);
+      // the name, small and boxed, its Japanese under it (beside it on a tall screen)
+      const lk = s.st === 'IDLE' ? A('a', 0.5) : A(k === 'w' ? 'a' : k);
+      if (!port) {
+        const ny = ry + g.rh / 2 - g.fs * 1.32;
+        lbox(L.en, g.tx, ny, g.fs, lk, false, 'left', null);
+        TI(L.jp, g.tx + 2, ny + g.fs * 1.45 + g.fs * 1.1, FM(g.fs, 900), lk, 'left', 'alphabetic');
+        if (trunk) lbox('T' + (L.col2 + 1), g.bx0 - 12, ny, g.fs, 'b', true, 'right', null);
+      } else {
+        const ny = by - g.fs * 1.45 - 10,
+          bw = lbox(L.en, g.tx, ny, g.fs, lk, false, 'left', null);
+        TI(L.jp, g.tx + bw + 12, ny + g.fs * 1.08, FM(g.fs, 900), lk, 'left', 'alphabetic');
+        if (trunk) lbox('T' + (L.col2 + 1), g.bx1, ny, g.fs, 'b', true, 'right', null);
+      }
+      // 切断 CUT in the gap, 途絶 LOST at the start of a dead bar
+      if (word) lbox(word, g.bx0 + gj0 * pitch + 4, by + g.bh / 2 - (bf * 1.45) / 2, bf, 'r', slab, 'left', '#000');
+    }
+  }
+
+  const lay = {};
   return flickered({
     dur: tEnd + (lost ? 2.4 : 2.6),
     draw(lt) {
@@ -222,149 +381,29 @@ EVN('comms', { tv: 1.2, eoe: 1.4, rb: 1.0 }, 'tension', () => {
       } else once('end', lt >= tEnd, () => sfx('ok'));
 
       const { w, h, port } = stage(),
-        g = geo(w, h, port),
-        { cx, cy } = g,
+        a2 = Math.floor(lt * 12),
         S = LS.map(Ln => ls(Ln, lt)),
-        a2 = Math.floor(lt * 12);
-      let nSec = 0;
-      // the lines, under the hub and the plates
-      X.lineCap = 'butt';
-      S.forEach((s, i) => {
-        const [px, py] = g.pl[i],
-          dx = px - cx,
-          dy = py - cy,
-          d = Math.hypot(dx, dy),
-          ux = dx / d,
-          uy = dy / d,
-          k = SK[s.st],
-          C = A(k);
-        if (s.st === 'SECURE') nSec++;
-        if (s.st === 'IDLE' || s.st === 'CALL' || s.st === 'LOST') {
-          pen(s.st === 'IDLE' ? A('a', 0.35) : C, s.st === 'IDLE' ? 2 : 3, [10, 10]);
-          X.beginPath();
-          X.moveTo(cx, cy);
-          X.lineTo(px, py);
-          X.stroke();
-          X.setLineDash([]);
-        } else if (s.st === 'SYNC' || s.st === 'SECURE') {
-          // connecting, the line runs out from the hub a step at a time
-          const f = s.st === 'SYNC' ? Math.min(1, s.lvl / LS[i].tgt) : 1,
-            e = g.hr + (d - g.hr) * f;
-          pen(C, 10);
-          X.beginPath();
-          X.moveTo(cx, cy);
-          X.lineTo(cx + ux * e, cy + uy * e);
-          X.stroke();
-        } else if (s.st === 'NOISE') {
-          // thrashing: the line broken into jagged pieces, a new drawing on twos
-          pen(C, 6);
-          X.beginPath();
-          X.moveTo(cx, cy);
-          for (let q = 1; q < 10; q++) {
-            const j = (hash(a2 * 3.3 + i * 5.7 + q * 1.9) - 0.5) * 30,
-              t = (q / 10) * d;
-            X.lineTo(cx + ux * t - uy * j, cy + uy * t + ux * j);
-          }
-          X.lineTo(px, py);
-          X.stroke();
-        } else {
-          // CUT and REROUTE: broken round the middle (CUT), or dashed while a trunk is hunted
-          const m = (g.hr + d) / 2;
-          if (s.st === 'CUT') {
-            pen(C, 10);
-            X.beginPath();
-            X.moveTo(cx, cy);
-            X.lineTo(cx + ux * (m - 46), cy + uy * (m - 46));
-            X.moveTo(cx + ux * (m + 46), cy + uy * (m + 46));
-            X.lineTo(px, py);
-            X.stroke();
-          } else {
-            pen(C, 6, [14, 10]);
-            X.beginPath();
-            X.moveTo(cx, cy);
-            X.lineTo(px, py);
-            X.stroke();
-            X.setLineDash([]);
-          }
-        }
-      });
-      // the hub
-      hexP(cx, cy, g.hr);
-      X.fillStyle = A('a');
-      X.fill();
-      pen('#000', 6);
-      hexP(cx, cy, g.hr * 0.85);
-      X.stroke();
-      TI('NERV HQ', cx, cy - g.hr * 0.12, FB(g.hr * 0.36, 900), '#000', 'center', 'middle', 0.8);
-      TI('本部', cx, cy + g.hr * 0.3, FM(g.hr * 0.34, 900), '#000', 'center', 'middle');
-      // chips on the lines: CUT at the break, the trunk being hunted, the trunk a re-patched line is on
-      S.forEach((s, i) => {
-        const L = LS[i],
-          [px, py] = g.pl[i],
-          d = Math.hypot(px - cx, py - cy),
-          f = (g.hr + d) / 2 / d,
-          mx = cx + (px - cx) * f,
-          my = cy + (py - cy) * f;
-        if (s.st === 'CUT') lbox(s.wh ? '' : 'CUT', mx, my - 16, 22, s.wh ? 'w' : 'r', true, 'center');
-        else if (s.st === 'REROUTE') lbox(`T${s.scan + 1}`, mx, my - 16, 22, 'a', s.ph, 'center');
-        else if (L.tr1 != null && lt >= L.tr1 && !lost)
-          lbox(`T${L.col2 + 1}`, mx, my - 16, 20, SK[s.st], false, 'center');
-      });
-      // the plates
-      S.forEach((s, i) => {
-        const L = LS[i],
-          [px, py] = g.pl[i],
-          x = px - PW / 2,
-          y = py - PH / 2,
-          k = s.wh ? 'w' : SK[s.st],
-          C = A(k),
-          cutT = L.tx != null ? L.tx : L.td != null ? L.td : 0,
-          solid =
-            s.wh ||
-            s.st === 'SECURE' ||
-            (s.st === 'CALL' && s.ph) ||
-            (s.st === 'NOISE' && s.ph) ||
-            (s.st === 'CUT' && flip(lt - cutT, 5)),
-          dim = s.st === 'IDLE';
-        FR(x, y, PW, PH, solid ? C : '#000');
-        if (!solid) SR(x + 1.5, y + 1.5, PW - 3, PH - 3, dim ? A('a', 0.45) : C, 3);
-        FR(x + 7, y + 7, 46, PH - 14, solid ? '#000' : dim ? A('a', 0.45) : C);
-        TI(String(L.no), x + 30, y + PH / 2 + 1, FB(32, 900), solid ? C : '#000', 'center', 'middle');
-        TI(L.en, x + 64, y + PH / 2 + 1, FC(23, 700), solid ? '#000' : dim ? A('a', 0.5) : C, 'left', 'middle');
-        TI(L.jp, x + 4, y - 12, FM(19), dim ? A('a', 0.5) : C, 'left', 'alphabetic');
-        if (s.st === 'LOST' || s.st === 'CUT' || s.st === 'REROUTE' || s.st === 'NOISE')
-          TI(s.st, x + PW - 4, y - 12, FB(17, 900), C, 'right', 'alphabetic');
-      });
-
-      // the title, the switch, the count, the status word
-      const M = g.M,
         b = bandState(lt),
-        [en, jp] = BW[b.mode],
-        s = Math.floor(lt * 24) + clk0 * 24;
-      cap('EXTERNAL COMMUNICATIONS', `通信回線   SWITCH No.${sw}   MODE ${mode}`, M, 40, 28);
-      T(
-        `T+ ${pad(Math.floor(s / 1440) % 60)}:${pad(Math.floor(s / 24) % 60)}.${pad(s % 24)}`,
-        w - M,
-        port ? 150 : 66,
-        FT(24),
-        A('a'),
-        'right',
-        'middle'
-      );
-      mbox(
-        [
-          ['LINES SECURE', 0.7],
-          [pad(nSec) + ' / ' + pad(n), 1.6],
-        ],
-        M,
-        port ? h - 300 : 762,
-        32,
-        b.mode === 'fin' ? 'g' : b.mode === 'lost' || b.mode === 'drop' ? 'r' : 'a'
-      );
-      const sy = port ? h - 160 : 790,
-        sx = w - M;
-      lbox(en, sx, sy, port ? 34 : 32, b.k, b.inv, 'right');
-      TI(jp, sx, sy + (port ? 96 : 88), FM(port ? 34 : 30), A(b.k), 'right', 'alphabetic');
+        nSec = S.filter(s => s.st === 'SECURE').length,
+        // every row as it looks in this frame
+        R = LS.map((L, i) => {
+          const s = S[i];
+          return {
+            L,
+            s,
+            k: barKey(L, s, lt),
+            n0: lit(L, s, lt),
+            sc: s.st === 'REROUTE' ? (a2 * 2 + L.i * 5) % (NSEG - 3) : -1, // the trunk hunt's block
+            slab: s.st === 'CUT' && !s.wh && flip(lt - L.tx, 5), // the number on red, CUT solid
+            show: !(s.st === 'CALL' && !s.ph), // a calling line's number blinks
+            trunk: rer(L, lt),
+          };
+        }),
+        key = [w, h, E.id, fontKey(), b.mode, b.inv ? 1 : 0, nSec]
+          .concat(R.map(r => [r.s.st, r.k, r.n0, r.sc, r.slab ? 1 : 0, r.show ? 1 : 0, r.trunk ? 1 : 0].join(',')))
+          .join('|');
+      // the board changes at most once an anime frame: drawn into a layer then, copied the rest of the time
+      putBoard(boardLayer(lay, w, h, key, () => paint(w, h, port, R, b, nSec)));
       X.restore();
     },
   });

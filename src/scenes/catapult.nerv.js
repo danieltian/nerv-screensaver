@@ -1,27 +1,35 @@
 import { X } from '../core/canvas.js';
 import { chance, clamp, flip, hash, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, MW, T } from '../core/type.js';
-import { FR, L, SR, flickered, lbox } from '../core/draw.js';
-import { big, pen, stage } from '../core/nerv.js';
+import { A, E } from '../core/era.js';
+import { FB, FM, MW, T, TI, fontKey } from '../core/type.js';
+import { FR, SR, flickered, lbox } from '../core/draw.js';
+import { boardLayer, putBoard } from '../core/layer.js';
+import { big, cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
+/* Launch route, NERV version: the original's own rail diagram (catapult.js) in the boxed labels of the support-line
+   board (17830: orange outlined boxes with bold names, numbered plates). The whole rail network fills the screen in
+   thin dim lines: the launch bays' boxes along the foot, the rails climbing row by row through the junctions to the
+   surface exits' boxes along the top, the levels' scale down the left (SURFACE, LV-1 …, CAGES, each with its depth)
+   with a dashed level line across; every rail is two track circuits split by a joint (a tick across it), every
+   junction with two ways up a small diamond with its boxed number (P01 …) and a blade showing which way it lies.
+   - the route sets edge by edge on the anime-frame grid: the point at its foot throws (its diamond a white cel, the
+     blade swinging over, then green), its two circuits light green one after the other in a brighter, slightly
+     heavier line, and the rails that could foul it lock red (flank protection); the bay's box swaps while it waits,
+     the target exit's while the route sets;
+   - in about a third of showings (?v=fault|clean) a point sticks half-thrown: its diamond swaps red and white, the
+     rail it was sent to flashes red, POINT FAULT; then REROUTE: the route is set round it from there (often to
+     another exit), the stuck rail red and the point tagged FAULT for the rest of the run;
+   - ROUTE SET, LAUNCH: the car, a white block with its EVA tag, climbs the lit route at constant acceleration on
+     twos, its circuit red, the route and its flank locks releasing behind it; the speed (km/h) and G in giant
+     figures beside the network (under it on a narrow or tall screen), the G red past the 8 G limit, the route's
+     progress (points thrown, circuits lit) in two plates that go solid green when complete. At the surface
+     発進 / LIFT-OFF cuts in as a giant green slab across the top, swapping for 1.2 s, then held.
+   Same random draws, timeline and sounds as the original (catapult.js). */
+
 const AF = 1 / 24,
   RS = 1.25; // row spacing in lane widths, for the depth scale
-
-/* Launch route, NERV version: the reserve-energy shot's stepped line (23228: SEG.1 … SEG.6 climbing over a BORDER
-   LINE, stacked boxed labels with lamps, a two-line caption box). The route from the cage to the surface is a
-   staircase of six sections, one a level, each a bar of two track circuits with its section number over it and the
-   point at its foot in a small box; a depth ruler stands at the left, the cage level is the cyan border line with the
-   bay's box on it, the exit's box waits at the top.
-   - the route sets section by section: the point throws (white cel, then green N / R), its two circuits light one
-     after the other; three stacked boxes count the points, circuits and launch gates, their lamps lighting when done;
-   - in about a third of showings (?v=fault|clean) a point sticks half-thrown: its section swaps red and black and a
-     red POINT FAULT box names it; then REROUTE: the sections above it are set again to another exit;
-   - ROUTE SET and LAUNCH cut in as giant words; the car climbs the staircase at constant acceleration on twos, its
-     circuit red and the route releasing behind it, speed and G in big figures; SURFACE, then 発進 / LIFT-OFF held.
-   Same network, route, schedule, numbers and sounds as the original (catapult.js). */
 
 // the rail network: lanes 0..NC-1, rows 0 (bays) .. NR-1 (surface exits); as the original builds it
 function build(NC, NR) {
@@ -63,42 +71,6 @@ function build(NC, NR) {
     es.push({ c, r, c2: c + 1, a: id(c, r), b: id(c + 1, r + 1) });
   }
   return { bays: [...Array(NC).keys()], exits: [...Array(NC).keys()], es };
-}
-
-// a box of two lines split by a rule (23228's RESERVE ENERGY REMAINING / EVA-01 : ENTRY PLUG); x as al says
-function box2(l1, l2, x, y, fs, k, al = 'left') {
-  const f1 = FB(fs, 900),
-    f2 = FB(fs * 0.86, 800),
-    w = Math.max(MW(l1, f1) * 0.86, MW(l2, f2) * 0.9) + fs * 1.2,
-    h = fs * 2.75,
-    bx = al === 'right' ? x - w : al === 'center' ? x - w / 2 : x,
-    c = A(k);
-  FR(bx, y, w, h, '#000');
-  SR(bx + 1.5, y + 1.5, w - 3, h - 3, c, Math.max(2, fs * 0.1));
-  T(l1, bx + fs * 0.6, y + fs * 1.0, f1, c, 'left', 'middle', 0.86);
-  FR(bx + fs * 0.5, y + fs * 1.62, w - fs, Math.max(1.5, fs * 0.07), c);
-  T(l2, bx + fs * 0.6, y + fs * 2.13, f2, c, 'left', 'middle', 0.9);
-  return w;
-}
-
-// a boxed label of an English word and its Japanese (lbox sets a line with kanji wholly in Mincho)
-function tag2(en, jp, x, y, fs, k, fill, al = 'left') {
-  const fe = FB(fs, 900),
-    fj = FM(fs * 0.9, 900),
-    ew = MW(en, fe) * 0.86,
-    jw = jp ? MW(jp, fj) : 0,
-    p = fs * 0.5,
-    gp = jp ? fs * 0.6 : 0,
-    w = ew + gp + jw + p * 2,
-    h = fs * 1.5,
-    bx = al === 'right' ? x - w : al === 'center' ? x - w / 2 : x,
-    c = A(k),
-    ink = fill ? '#000' : c;
-  FR(bx, y, w, h, fill ? c : '#000');
-  if (!fill) SR(bx + 1.5, y + 1.5, w - 3, h - 3, c, Math.max(2, fs * 0.1));
-  T(en, bx + p, y + h * 0.54, fe, ink, 'left', 'middle', 0.86);
-  if (jp) T(jp, bx + p + ew + gp, y + h * 0.54, fj, ink, 'left', 'middle');
-  return w;
 }
 
 EVN('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
@@ -240,13 +212,6 @@ EVN('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
       const f = Math.floor(tt * 24);
       return clamp(Gpk * Math.min(1, (tt - tLaunch) / (3 * AF)) + (hash(f * 0.71) - 0.5) * 0.3, 0, 9.9);
     };
-  function gateState(g, tt) {
-    let s = 'C';
-    for (const [te, v] of g.ev) if (te <= tt) s = v;
-    return s;
-  }
-  // the section's rail as planned at lt: the old plan above a stuck point until the reroute
-  const plan = (j, lt) => (fault && j >= fault.j && lt < fault.t1 ? route0[j] : route[j]);
   function status(lt) {
     if (lt >= tLift) return ['LIFT-OFF', '発進', 'g'];
     if (lt >= tArr) return ['SURFACE', '地上到着', 'g'];
@@ -258,267 +223,298 @@ EVN('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
     return ['STANDBY', '待機', 'a'];
   }
 
-  /* ---------- layout ---------- */
+  /* ---------- layout: the network edge to edge, the exits along the top, the bays along the foot, the levels'
+     scale down the left; the giant readouts in a column at the right on a wide screen, under the network on a
+     narrow or tall one ---------- */
+  let gk = '',
+    G = null;
   function geo(w, h, port) {
-    const M = port ? 44 : 64,
-      rx = port ? 110 : 150, // the depth ruler's line
-      x0 = rx + (port ? 40 : 60),
-      x1 = w - M,
-      yB = port ? h - 470 : h - 150, // cage level
-      yT = port ? 470 : 175, // surface
-      sw = (x1 - x0) / (NR - 1),
-      lv = r => yB - ((yB - yT) * r) / (NR - 1);
-    return { M, rx, x0, x1, yB, yT, sw, lv, bh: clamp((yB - yT) / 18, 26, 44) };
-  }
-
-  // one section: its bar of two circuits at the level it climbs to, the number over it, the point's box at its foot
-  function section(g, j, lt, car, port) {
-    const st = steps[j],
-      e = plan(j, lt),
-      xs = g.x0 + j * g.sw,
-      bx = xs + g.sw * 0.08,
-      bw = g.sw * 0.84,
-      hw = (bw - 6) / 2,
-      y = g.lv(j + 1) - g.bh / 2,
-      lf = clamp(g.sw * 0.1, 15, 22),
-      stuck = fault && fault.j === j && lt >= fault.t0 && lt < fault.t1,
-      setF = lt >= tSet && lt < tSet + 0.5 && !flip(lt - tSet, 12),
-      replanned = fault && j >= fault.j && lt < fault.t1;
-    // SEC.n over the bar, the lane under it
-    T('SEC.' + (j + 1), bx, y - lf * 0.55, FB(lf * 1.05, 800), A(lt >= st.tc[1] && !replanned ? 'g' : 'a'), 'left');
-    T(
-      'L' + (e.c + 1) + (e.c2 !== e.c ? ' → L' + (e.c2 + 1) : ''),
-      bx + bw,
-      y + g.bh + lf * 1.05,
-      FC(lf * 0.85, 700),
-      A('a', 0.75),
-      'right'
-    );
-    for (let h = 0; h < 2; h++) {
-      const cx = bx + h * (hw + 6),
-        tc = st.tc[h],
-        ci = j * 2 + h;
-      let fill = null;
-      if (stuck) fill = flip(lt, 12) ? A('r') : null;
-      else if (!replanned && lt >= tc) {
-        fill = lt - tc < AF || setF ? A('w') : A('g');
-        if (car) {
-          const cc = car[0] * 2 + (car[1] >= 0.5 ? 1 : 0);
-          if (ci < cc) fill = 'rel';
-          else if (ci === cc) fill = lt >= tLift ? A('g') : lt >= tArr ? A('w') : A('r');
-        }
-      }
-      if (fill === 'rel') SR(cx + 1, y + 1, hw - 2, g.bh - 2, A('a', 0.4), 1.5);
-      else if (fill) FR(cx, y, hw, g.bh, fill);
-      else {
-        pen(stuck ? A('r') : A('a', replanned ? 0.45 : 0.7), 2, replanned ? [6, 5] : null);
-        X.strokeRect(cx + 1, y + 1, hw - 2, g.bh - 2);
-        X.setLineDash([]);
-      }
-    }
-    // the point: a small box at the section's foot with its number and the way it lies
-    if (!pno.has(e.a)) return;
-    const s0 = 'P' + pad(pno.get(e.a)),
-      ps = lf * 0.95,
-      py = g.lv(j) - g.bh / 2 - ps * 1.45 - 6;
-    let tag = s0 + ' ' + (e === normal(e.a) ? 'N' : 'R'),
-      k = 'a',
-      fill = false;
-    if (stuck) [tag, k, fill] = [s0 + ' FAULT', flip(lt, 12) ? 'r' : 'w', true];
-    else if (!replanned && st.tThrow != null && lt >= st.tThrow) {
-      const r = lt - st.tThrow,
-        mid = st.rev && r < 2 * AF;
-      [tag, k, fill] = [s0 + ' ' + (mid ? '··' : e === normal(e.a) ? 'N' : 'R'), r < AF ? 'w' : 'g', true];
-    }
-    if (port && j % 2) return void lbox(tag, xs + g.sw * 0.04, py - ps * 1.6, ps, k, fill, 'left', '#000');
-    lbox(tag, xs + g.sw * 0.04, py, ps, k, fill, 'left', '#000');
-  }
-
-  // the staircase: the thin stepped line from the bay to the exit, through the sections' left ends
-  function stair(g) {
-    pen(A('a', 0.6), 2);
-    X.beginPath();
-    X.moveTo(g.x0 - 30, g.lv(0));
-    for (let j = 0; j < NR - 1; j++) {
-      const xs = g.x0 + j * g.sw;
-      X.lineTo(xs + g.sw * 0.04, g.lv(j));
-      X.lineTo(xs + g.sw * 0.04, g.lv(j + 1));
-    }
-    X.lineTo(g.x1, g.lv(NR - 1));
-    X.stroke();
-  }
-
-  // the depth ruler: a level a major tick, its depth beside it (the +05— scale at 23228's left)
-  function ruler(g, port) {
-    const C = A('c'),
-      fs = port ? 20 : 24;
-    pen(C, 2.5);
-    X.beginPath();
-    X.moveTo(g.rx, g.yT - 40);
-    X.lineTo(g.rx, g.yB);
-    for (let r = 0; r < NR; r++) {
-      const y = g.lv(r);
-      X.moveTo(g.rx - 4, y);
-      X.lineTo(g.rx + 30, y);
-      if (r < NR - 1) {
-        const ym = (y + g.lv(r + 1)) / 2;
-        X.moveTo(g.rx + 8, ym);
-        X.lineTo(g.rx + 22, ym);
-      }
-    }
-    X.stroke();
-    for (let r = 0; r < NR; r++) {
-      const y = g.lv(r);
-      T(r === NR - 1 ? '±0' : '−' + depth(r), g.rx - 10, y, FB(fs, 900), C, 'right', 'middle', 0.8);
-    }
-    T('DEPTH m', g.rx - 10, g.yT - 56, FC(fs * 0.7, 700), C, 'right', 'middle');
-    // the surface: a dashed cyan line
-    pen(A('c', 0.7), 1.5, [10, 8]);
-    L(g.rx + 30, g.yT, g.x1, g.yT);
-    X.setLineDash([]);
-    // the cage level: the border line, solid, its box over the middle
-    FR(g.rx, g.yB - 3, g.x1 + g.M - g.rx, 6, C);
-    const lab = 'CAGE LEVEL  −' + pad(depth(0), 4) + ' m';
-    lbox(lab, (g.x0 + g.x1) / 2 + g.sw * 0.6, g.yB - fs * 0.72, fs, 'c', false, 'center', '#000');
-  }
-
-  // the bay at the foot (green bar under the line, like 23228's), the exit at the top
-  function ends(g, lt, port) {
-    const fs = port ? 22 : 26,
-      bayOn = lt < tLaunch && (lt >= tRS || flip(lt, 6)),
-      by = g.yB + 22,
-      bn = 'BAY ' + pad(bayNo.get(bay0));
-    if (lt >= tLaunch) lbox(bn + '  EMPTY', g.x0 - 30, by, fs, 'a', false, 'left', '#000');
-    else lbox(bn + '  EVA-' + unit, g.x0 - 30, by, fs, 'b', bayOn, 'left', '#000');
-    const ex = lt >= (fault ? fault.t1 : 0) ? exit1 : exit0,
-      fresh = fault && lt >= fault.t1 && lt - fault.t1 < AF,
-      on = lt >= tLift ? lt - tLift > 1.2 || flip(lt - tLift, 6) : lt >= tSet || (lt >= tRS && flip(lt, 3)),
-      s = 'EXIT ' + pad(exitNo.get(ex)) + (lt >= tSet ? '  OPEN' : '');
-    lbox(s, g.x1, g.yT - g.bh / 2 - fs * 2.6, fs, fresh ? 'w' : lt >= tSet ? 'g' : 'b', on, 'right', '#000');
-  }
-
-  // the stacked boxes with their lamps (23228's LIFE SUPPORT / LINK CONTROL / EXTERNAL COMMUNICATIONS)
-  function stack(x, y, fs, lt, car) {
-    const nSet = steps.filter(st => st.tThrow != null && lt >= st.tThrow).length,
-      nLit = steps.reduce((s, st) => s + st.tc.filter(tc => lt >= tc).length, 0),
-      nO = gates.filter(gt => {
-        if (gateState(gt, lt) !== 'O') return false;
-        const onR = steps.findIndex(st => st.e === gt.e);
-        return !(car && onR >= 0 && onR * 2 + gt.h < car[0] * 2 + (car[1] >= 0.5 ? 1 : 0));
-      }).length,
-      rows = [
-        ['ROUTE POINTS', nSet, nPts],
-        ['TRACK CIRCUITS', nLit, nCirc],
-        ['LAUNCH GATES OPEN', nO, 24],
-      ],
-      f = FB(fs, 900),
-      lw = Math.max(...rows.map(r => MW(r[0] + '  00/00', f))) * 0.86 + fs * 1.2,
-      h = fs * 1.6;
-    rows.forEach(([s, n, of], i) => {
-      const yy = y + i * (h + 8),
-        done = n >= of && of > 0,
-        busy = n > 0 && !done;
-      FR(x, yy, lw, h, '#000');
-      SR(x + 1.5, yy + 1.5, lw - 3, h - 3, A('a'), Math.max(2, fs * 0.1));
-      T(s, x + fs * 0.55, yy + h * 0.54, f, A('a'), 'left', 'middle', 0.86);
-      T(pad(n) + '/' + pad(of), x + lw - fs * 0.55, yy + h * 0.54, f, A(done ? 'g' : 'a'), 'right', 'middle', 0.86);
-      // the lamp
-      const lx = x + lw + 10,
-        lc = done ? A('g') : busy ? (flip(lt, 3) ? A('a') : null) : null;
-      if (lc) FR(lx, yy, h * 0.62, h, lc);
-      else SR(lx + 1, yy + 1, h * 0.62 - 2, h - 2, A('a', 0.6), 2);
-    });
-    return 3 * (h + 8);
-  }
-
-  // speed and G, big, with their labels
-  function meters(x, y, fs, lt, al) {
-    const v = speed(lt),
-      gv = gNow(lt),
-      run = lt >= tLaunch && lt < tArr,
-      c = A(run ? 'w' : 'a', run ? 1 : 0.55),
-      nf = FB(fs, 900),
-      w = MW('0000', nf) * 0.8,
-      ux = al === 'right' ? x - fs * 1.9 : x + w + fs * 0.2,
-      vx = al === 'right' ? ux - fs * 0.25 : x;
-    T(
-      'SPEED 速度',
-      vx + (al === 'right' ? 0 : 0),
-      y - fs * 0.92,
-      FC(fs * 0.3, 700),
-      A('a'),
-      al === 'right' ? 'right' : 'left'
-    );
-    T(pad(Math.round(v), 4), vx, y, nf, c, al === 'right' ? 'right' : 'left', 'alphabetic', 0.8);
-    T('km/h', ux, y, FB(fs * 0.3, 800), A('a'), 'left');
-    const y2 = y + fs * 1.35;
-    T(
-      'ACCEL 加速度   PEAK ' + Gpk.toFixed(1) + ' G',
-      vx,
-      y2 - fs * 0.92,
-      FC(fs * 0.3, 700),
-      A('a'),
-      al === 'right' ? 'right' : 'left'
-    );
-    T(
-      gv.toFixed(1).padStart(4, '0'),
-      vx,
-      y2,
-      nf,
-      run && gv >= 8 ? A('r') : run ? A('b') : c,
-      al === 'right' ? 'right' : 'left',
-      'alphabetic',
-      0.8
-    );
-    T('G', ux, y2, FB(fs * 0.3, 800), A('a'), 'left');
-  }
-
-  // the giant word: ROUTE SET and LAUNCH flash in for half a second, LIFT-OFF / 発進 cuts in and holds
-  function word(w, h, port, lt) {
-    let s = null,
-      j = '',
-      k = 'g',
-      on = true;
-    if (lt >= tLift) {
-      [s, j, k] = ['LIFT-OFF', '発進', 'g'];
-      on = lt - tLift > 1.2 || flip(lt - tLift, 5);
-    } else if (lt >= tLaunch && lt < tLaunch + 0.6)
-      [s, k, on] = ['LAUNCH', 'a', !flip(lt - tLaunch, 5) || lt - tLaunch > 0.4];
-    else if (lt >= tSet && lt < tSet + 0.6) [s, k, on] = ['ROUTE SET', 'g', flip(lt - tSet, 5) || lt - tSet > 0.4];
-    if (!s) return;
-    const cw = Math.min(w - 80, port ? 840 : 1100),
-      ch = port ? 300 : 250,
-      cx = w / 2,
-      cy = port ? h * 0.47 : h * 0.47,
-      c = on ? '#000' : A(k);
-    FR(cx - cw / 2 - 10, cy - ch / 2 - 10, cw + 20, ch + 20, '#000');
-    if (on) FR(cx - cw / 2, cy - ch / 2, cw, ch, A(k));
-    SR(cx - cw / 2 + 3, cy - ch / 2 + 3, cw - 6, ch - 6, A(k), 6);
-    if (j) {
-      const jh = ch * 0.62,
-        jf = FM(jh, 900),
-        jw = MW(j, jf),
-        eh = ch * 0.42,
-        ew = MW(s, FB(eh / 0.72, 900)) * 0.62,
-        sc = Math.min(1, (cw - 120) / (jw + 40 + ew)),
-        x0 = cx - ((jw + 40 + ew) * sc) / 2;
-      T(j, x0, cy - ch * 0.06, FM(jh * sc, 900), c, 'left', 'middle');
-      big(s, x0 + (jw + 40) * sc, cy - ch * 0.06 + (eh * sc) / 2, eh * sc, c, 'left');
-      const eNo = exitNo.get(exit1),
-        l2 = `EXIT ${pad(eNo)}   X${sgn(coord[0], 4)}  Y${sgn(coord[1], 4)}  ELEV +${pad(coord[2], 4)} m`;
-      T(
-        l2,
-        cx,
-        cy + ch * 0.36,
-        FB(Math.min(ch * 0.1, ((cw - 60) / MW(l2, FB(100, 800))) * 100), 800),
-        c,
-        'center',
-        'middle'
-      );
+    const key = `${w}|${h}`;
+    if (key === gk) return G;
+    gk = key;
+    const m = port ? 40 : 34,
+      col = !port && w >= 1250,
+      LS = port ? 128 : 140; // the level scale's width
+    let x0, x1, ey, eh, yT, yB, R; // R: the readouts' box [x, y, w, h]
+    if (col) {
+      const RW = clamp(w * 0.25, 340, 450);
+      x0 = m + LS + 14;
+      x1 = w - m - RW - 36;
+      ey = 116;
+      eh = 60;
+      yT = ey + eh + 46;
+      yB = 764;
+      R = [w - m - RW, 138, RW, 730];
+    } else if (!port) {
+      x0 = m + LS + 14;
+      x1 = w - m;
+      ey = 112;
+      eh = 54;
+      yT = ey + eh + 40;
+      yB = 584;
+      R = [m, yB + 32 + eh + 26, w - 2 * m, 0];
+      R[3] = h - 16 - R[1];
     } else {
-      const eh = Math.min(ch * 0.56, ((cw - 80) / MW(s, FB(100, 900)) / 0.62) * 72);
-      big(s, cx, cy + eh / 2, eh, c, 'center');
+      x0 = m + LS + 8;
+      x1 = w - m + 10;
+      ey = 196;
+      eh = 66;
+      yT = ey + eh + 52;
+      const rh = clamp(h * 0.2, 290, 390);
+      yB = h - rh - 128;
+      R = [m, yB + 40 + eh + 28, w - 2 * m, 0];
+      R[3] = h - 30 - R[1];
     }
+    const ln = (x1 - x0) / NC,
+      rs = (yB - yT) / (NR - 1);
+    return (G = {
+      port,
+      col,
+      w,
+      h,
+      m,
+      LS,
+      x0,
+      x1,
+      ey,
+      eh,
+      yT,
+      yB,
+      by: yB + (port ? 40 : col ? 38 : 32), // the bay boxes' top
+      R,
+      ln,
+      rs,
+      bw: Math.min(ln * 0.8, port ? 116 : 126),
+      lw: port ? 3 : 2.5, // a rail
+      hw: port ? 5.5 : 4.5, // a lit rail
+      ps: port ? 17 : 15, // the points' numbers
+      dr: port ? 11 : 9, // the points' diamonds
+    });
+  }
+  const lx = (g, c) => g.x0 + (c + 0.5) * g.ln,
+    P = (g, n) => [lx(g, n % NC), g.yB - Math.floor(n / NC) * g.rs];
+  // a circuit's ends: half hh of edge e, node to joint, pulled back from the joint
+  function circ(g, e, hh) {
+    const [ax, ay] = P(g, e.a),
+      [bx, by] = P(g, e.b),
+      mx = (ax + bx) / 2,
+      my = (ay + by) / 2,
+      l = Math.hypot(bx - ax, by - ay) || 1,
+      jx = ((bx - ax) / l) * 4,
+      jy = ((by - ay) / l) * 4;
+    return hh ? [mx + jx, my + jy, bx, by] : [ax, ay, mx - jx, my - jy];
+  }
+  // circuits [edge, half] in one colour and width
+  function rails(g, list, c, lw) {
+    if (!list.length) return;
+    pen(c, lw);
+    X.lineCap = 'butt';
+    X.beginPath();
+    for (const [e, hh] of list) {
+      const [x1, y1, x2, y2] = circ(g, e, hh);
+      X.moveTo(x1, y1);
+      X.lineTo(x2, y2);
+    }
+    X.stroke();
+  }
+  // the joints between circuits: a tick across the middle of each rail given
+  function joints(g, list, c) {
+    pen(c, 2);
+    X.beginPath();
+    for (const e of list) {
+      const [ax, ay] = P(g, e.a),
+        [bx, by] = P(g, e.b),
+        l = Math.hypot(bx - ax, by - ay),
+        nx = (-(by - ay) / l) * 7,
+        ny = ((bx - ax) / l) * 7,
+        mx = (ax + bx) / 2,
+        my = (ay + by) / 2;
+      X.moveTo(mx - nx, my - ny);
+      X.lineTo(mx + nx, my + ny);
+    }
+    X.stroke();
+  }
+  // a point's diamond: outlined (dim) or filled in colour k
+  function diamond(g, n, k, fill) {
+    const [x, y] = P(g, n),
+      r = g.dr;
+    X.beginPath();
+    X.moveTo(x, y - r);
+    X.lineTo(x + r, y);
+    X.lineTo(x, y + r);
+    X.lineTo(x - r, y);
+    X.closePath();
+    X.fillStyle = fill ? A(k) : '#000';
+    X.fill();
+    if (!fill) {
+      pen(A(k), 2);
+      X.stroke();
+    }
+  }
+  // a boxed plate as 17830's: outline (mode 0 dim, 1 bright) or solid with black type (2); a small word over the
+  // number
+  function plate(x, y, w, h, s, small, k, mode) {
+    const c = mode === 0 ? A(k, 0.6) : A(k);
+    FR(x - w / 2, y, w, h, mode === 2 ? c : '#000');
+    if (mode !== 2) SR(x - w / 2 + 1.5, y + 1.5, w - 3, h - 3, c, mode ? 3 : 2.5);
+    const ink = mode === 2 ? '#000' : c;
+    TI(small, x, y + h * 0.25, FB(Math.max(13, h * 0.22), 800), ink, 'center', 'middle');
+    TI(s, x, y + h * 0.64, FB(h * 0.48, 900), ink, 'center', 'middle', 0.9);
+  }
+  const bayPlate = (g, c, k, mode, small = 'BAY') =>
+      plate(lx(g, c), g.by, g.bw, g.eh, pad(bayNo.get(c)), small, k, mode),
+    exitPlate = (g, c, k, mode, small = 'EXIT') =>
+      plate(lx(g, c), g.ey, g.bw, g.eh, pad(exitNo.get(c)), small, k, mode),
+    // the flank rails of section j: those that could foul it
+    flank = j => [...(outs.get(steps[j].e.a) || []), ...(ins.get(steps[j].e.b) || [])].filter(f => !onRoute.has(f));
+
+  /* ---------- the network as it stands: every rail thin and dim, every box outlined; one picture ---------- */
+  const board = {};
+  function network(g) {
+    const { w, h, m, LS, x0, x1, yT, yB, rs, port } = g;
+    return boardLayer(board, w, h, `${w}x${h}|${E.id}|${fontKey()}`, () => {
+      // the levels: a dashed line across at each row, the scale down the left with each one named and its depth
+      pen(A('a', 0.3), 1.5, [6, 8]);
+      X.beginPath();
+      for (let r = 0; r < NR; r++) {
+        X.moveTo(m + LS - 6, yB - r * rs);
+        X.lineTo(x1 + 10, yB - r * rs);
+      }
+      X.stroke();
+      X.setLineDash([]);
+      const sx = m + LS - 8,
+        fs = port ? 17 : 15;
+      pen(A('a'), 2);
+      X.beginPath();
+      X.moveTo(sx, yT - rs * 0.5);
+      X.lineTo(sx, yB + rs * 0.5);
+      for (let q = -2; q <= (NR - 1) * 4 + 2; q++) {
+        const y = yB - (q * rs) / 4;
+        X.moveTo(sx, y);
+        X.lineTo(sx - (q % 4 ? 7 : 16), y);
+      }
+      X.stroke();
+      for (let r = 0; r < NR; r++) {
+        const y = yB - r * rs,
+          nm = r === 0 ? 'CAGES' : r === NR - 1 ? 'SURFACE' : 'LV-' + (NR - 1 - r);
+        lbox(nm, m, y - fs * 1.45 - 4, fs, 'a', r === 0 || r === NR - 1, 'left', '#000');
+        T(r === NR - 1 ? '±0000' : '−' + pad(depth(r), 4), m + 2, y + fs * 0.95, FB(fs, 900), A('a'), 'left', 'middle');
+      }
+      // every rail: two circuits, thin and dim, the joint ticked between them
+      const dim = A('a', 0.5);
+      rails(
+        g,
+        es.flatMap(e => [
+          [e, 0],
+          [e, 1],
+        ]),
+        dim,
+        g.lw
+      );
+      pen(dim, g.lw);
+      X.beginPath();
+      for (const c of bays) {
+        X.moveTo(lx(g, c), yB);
+        X.lineTo(lx(g, c), g.by);
+      }
+      for (const c of exits) {
+        X.moveTo(lx(g, c), yT);
+        X.lineTo(lx(g, c), g.ey + g.eh);
+      }
+      X.stroke();
+      joints(g, es, A('a', 0.8));
+      // the junctions: a small square, a point a diamond with its boxed number
+      for (const n of nodes) {
+        if (pno.has(n)) continue;
+        const [x, y] = P(g, n);
+        FR(x - 3, y - 3, 6, 6, A('a', 0.7));
+      }
+      for (const n of pts) {
+        diamond(g, n, 'a', false);
+        const [x, y] = P(g, n);
+        lbox('P' + pad(pno.get(n)), x + g.dr + 8, y - (g.ps * 1.45) / 2, g.ps, A('a', 0.85), false, 'left', '#000');
+      }
+      // the bays and the exits
+      for (const c of bays) bayPlate(g, c, 'a', 0);
+      for (const c of exits) exitPlate(g, c, 'a', 0);
+    });
+  }
+
+  // a corner box as 17830's boxed names: the Japanese small, the English large
+  function corner(lab, word, x, y, fs, k, fill, al) {
+    const f1 = FM(fs * 0.62, 900),
+      f2 = FB(fs * 1.12, 900),
+      w1 = MW(lab, f1),
+      w2 = MW(word, f2) * 0.84,
+      p = fs * 0.45,
+      bw = w1 + w2 + p * 3,
+      bh = fs * 1.6,
+      bx = al === 'right' ? x - bw : x,
+      c = fill ? '#000' : A(k);
+    FR(bx, y, bw, bh, fill ? A(k) : '#000');
+    if (!fill) SR(bx + 1.5, y + 1.5, bw - 3, bh - 3, A(k), Math.max(2, fs * 0.1));
+    TI(lab, bx + p, y + bh * 0.62, f1, c, 'left', 'middle');
+    TI(word, bx + p * 2 + w1, y + bh * 0.56, f2, c, 'left', 'middle', 0.84);
+  }
+
+  // a giant readout: its caption (Japanese, English, the unit at the right) over the figures, a rule under them
+  function readout(x, y, wd, dh, jp, en, unit, s, c, note, nk) {
+    const lf = clamp(dh * 0.18, 18, 24);
+    TI(jp + '  ' + en, x, y + lf * 0.6, FB(lf, 900), A('a'), 'left', 'middle', 0.9);
+    if (note) TI(note, x + wd, y + lf * 0.6, FB(lf * 0.8, 900), A(nk || 'a'), 'right', 'middle', 0.9);
+    const f = FB(dh / 0.72, 900),
+      by = y + lf * 1.3 + 10 + dh,
+      sw = MW(s, f) * 0.62;
+    T(s, x - dh * 0.03, by, f, c, 'left', 'alphabetic', 0.62);
+    TI(unit, x + sw + 8, by, FB(dh * 0.34, 900), c, 'left', 'alphabetic', 0.86);
+    FR(x, by + 12, wd, 2, A('a', 0.6));
+    return by + 14;
+  }
+  // a counter plate: its name small at the top left, the count large at the right; solid in k once complete
+  function counter(x, y, wd, ht, lab, val, k, solid) {
+    FR(x, y, wd, ht, solid ? A(k) : '#000');
+    if (!solid) SR(x + 1.5, y + 1.5, wd - 3, ht - 3, A(k), 3);
+    const ink = solid ? '#000' : A(k);
+    TI(lab, x + 12, y + 20, FB(17, 900), ink, 'left', 'middle', 0.9);
+    T(val, x + wd - 12, y + ht * 0.62, FB(ht * 0.52, 900), ink, 'right', 'middle', 0.9);
+  }
+  // the cap height at which a run of figures (and its unit) fits wd
+  const fitDH = (s, unit, wd, max) =>
+    Math.min(max, (wd / (MW(s, FB(100, 900)) * 0.62 + 8 + MW(unit, FB(34, 900)) * 0.86)) * 72);
+
+  // 発進 / LIFT-OFF: a giant slab across the top, swapping solid and outlined for 1.2 s, then held
+  function liftPlate(g, w, lt) {
+    if (lt < tLift) return;
+    const on = lt - tLift > 1.2 || flip(lt - tLift, 5),
+      x0 = g.m * 0.5,
+      cw = w - g.m,
+      y0 = g.port ? 24 : 14,
+      ch = g.ey + g.eh + (g.port ? 30 : 22) - y0,
+      c = on ? '#000' : A('g');
+    FR(x0 - 8, y0 - 8, cw + 16, ch + 16, '#000');
+    if (on) FR(x0, y0, cw, ch, A('g'));
+    SR(x0 + 3, y0 + 3, cw - 6, ch - 6, A('g'), 6);
+    const j = '発進',
+      s = 'LIFT-OFF',
+      jh = ch * 0.56,
+      jw = MW(j, FM(jh, 900)),
+      eh = ch * 0.4,
+      ew = MW(s, FB(eh / 0.72, 900)) * 0.62,
+      sc = Math.min(1, (cw - 80) / (jw + 36 + ew)),
+      tx = x0 + cw / 2 - ((jw + 36 + ew) * sc) / 2,
+      cy = y0 + ch * 0.42;
+    TI(j, tx, cy, FM(jh * sc, 900), c, 'left', 'middle');
+    big(s, tx + (jw + 36) * sc, cy + (eh * sc) / 2, eh * sc, c, 'left');
+    const l2 = `EXIT ${pad(exitNo.get(exit1))}   X${sgn(coord[0], 4)}  Y${sgn(coord[1], 4)}  ELEV +${pad(coord[2], 4)} m`;
+    TI(
+      l2,
+      x0 + cw / 2,
+      y0 + ch * 0.85,
+      FB(Math.min(ch * 0.1, ((cw - 60) / MW(l2, FB(100, 800))) * 100), 800),
+      c,
+      'center',
+      'middle'
+    );
   }
 
   return flickered({
@@ -527,7 +523,7 @@ EVN('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
       once('in', true, () => sfx('stat'));
       steps.forEach((st, j) => {
         if (st.tThrow != null && st.rev) once('p' + j, lt >= st.tThrow, () => chatS('relay'));
-        st.tc.forEach((tc, h) => once('c' + j + h, lt >= tc, () => chatS('tick')));
+        st.tc.forEach((tc, hh) => once('c' + j + hh, lt >= tc, () => chatS('tick')));
       });
       if (fault) {
         once('f', lt >= fault.t0, () => sfx('ng'));
@@ -541,76 +537,232 @@ EVN('catapult', { tv: 1.4, eoe: 1, rb: 1.2 }, 'plan', () => {
       const { w, h, port } = stage(),
         g = geo(w, h, port),
         car = lt >= tLaunch ? carAt(lt) : null,
+        cc = car ? car[0] * 2 + (car[1] >= 0.5 ? 1 : 0) : -1, // the circuit the car is on
+        gone = j => car && car[0] > j, // the car has left section j: its rails and locks released
+        setF = lt >= tSet && lt < tSet + 0.5 && !flip(lt - tSet, 12),
         [se, sj, sk] = status(lt);
-      ruler(g, port);
-      stair(g);
-      for (let j = 0; j < NR - 1; j++) section(g, j, lt, car, port);
-      ends(g, lt, port);
-      // the car on its section, with its tag
+
+      /* --- the network, printing in from the top in six steps on twos --- */
+      putBoard(network(g), Math.min(1, (Math.floor(lt * 12) + 1) / 6));
+
+      /* --- flank protection: the rails that could foul a set section, locked red until the car has passed --- */
+      const red = [];
+      steps.forEach((st, j) => {
+        if (lt >= st.tc[0] && !gone(j)) for (const f of flank(j)) red.push([f, 0], [f, 1]);
+      });
+      if (fault && lt >= fault.t1 && !gone(fault.j)) red.push([fault.e, 0], [fault.e, 1]);
+      rails(g, red, A('r'), g.lw + 1);
+      // the stuck point's rail: its first circuit flashing red while the point sticks
+      if (fault && lt >= fault.t0 && lt < fault.t1 && flip(lt, 12)) rails(g, [[fault.e, 0]], A('r'), g.hw);
+
+      /* --- the route: each circuit lights green as it is set (a white cel first), red under the car, then gone --- */
+      const lit = { g: [], w: [], r: [] };
+      steps.forEach((st, j) =>
+        st.tc.forEach((tc, hh) => {
+          if (lt < tc) return;
+          const ci = j * 2 + hh;
+          if (car && ci < cc) return;
+          lit[car && ci === cc ? 'r' : lt - tc < AF || setF ? 'w' : 'g'].push([st.e, hh]);
+        })
+      );
+      for (const k of ['g', 'w', 'r']) rails(g, lit[k], A(k), g.hw);
+      // the bay's and the exit's links
+      const ex = lt >= (fault ? fault.t1 : 0) ? exit1 : exit0,
+        last = steps[NR - 2];
+      X.lineCap = 'butt';
+      if (lt >= tRS && lt < tLaunch) {
+        pen(A('g'), g.hw);
+        X.beginPath();
+        X.moveTo(lx(g, bay0), g.yB);
+        X.lineTo(lx(g, bay0), g.by);
+        X.stroke();
+      }
+      if (lt >= last.tc[1] && lt < tLift && (!car || car[0] === NR - 2)) {
+        pen(A(car ? 'r' : 'g'), g.hw);
+        X.beginPath();
+        X.moveTo(lx(g, ex), g.yT);
+        X.lineTo(lx(g, ex), g.ey + g.eh);
+        X.stroke();
+      }
+      // the joints over the live rails, ticked again
+      {
+        const eds = new Set([...red, ...lit.g, ...lit.w, ...lit.r].map(([e]) => e));
+        if (eds.size) joints(g, eds, A('a', 0.8));
+      }
+
+      /* --- the points: a blade from each diamond along the way it lies; on the route a white cel as it throws, the
+         blade swinging over in two drawings, then green --- */
+      const dir = (n, e) => {
+        const [px, py] = P(g, n),
+          [bx, by] = P(g, e.b),
+          l = Math.hypot(bx - px, by - py);
+        return [(bx - px) / l, (by - py) / l];
+      };
+      const bl = Math.min(port ? 34 : 28, g.rs * 0.34);
+      X.lineCap = 'round';
+      for (const n of pts) {
+        const st = steps.find(s => s.e.a === n),
+          j = st ? steps.indexOf(st) : -1;
+        let to = normal(n),
+          mid = null,
+          k = null,
+          fill = false;
+        if (st && !gone(j)) {
+          if (fault && fault.n === n && lt >= fault.t0 && lt < fault.t1) {
+            // stuck half-way between where it lay and where it was sent
+            mid = [normal(n), fault.e];
+            k = flip(lt, 12) ? 'r' : 'w';
+            fill = true;
+          } else if (st.tThrow != null && lt >= st.tThrow) {
+            const r = lt - st.tThrow;
+            if (st.rev && r < 4 * AF) mid = r < 2 * AF ? [st.from, st.e] : null;
+            to = st.rev && r < 2 * AF ? st.from : st.e;
+            k = r < AF ? 'w' : 'g';
+            fill = r < AF || !st.rev || r >= 5 * AF || flip(r, 12);
+          }
+        }
+        if (fault && fault.n === n && lt >= fault.t1) {
+          to = steps[fault.j].e;
+          k = 'r';
+          fill = true;
+        }
+        let [ux, uy] = dir(n, to);
+        if (mid) {
+          const [a1, b1] = dir(n, mid[0]),
+            [a2, b2] = dir(n, mid[1]),
+            l = Math.hypot(a1 + a2, b1 + b2) || 1;
+          [ux, uy] = [(a1 + a2) / l, (b1 + b2) / l];
+        }
+        const [px, py] = P(g, n);
+        pen(k ? A(k) : A('a', 0.85), k ? g.hw : 3);
+        X.beginPath();
+        X.moveTo(px, py);
+        X.lineTo(px + ux * bl, py + uy * bl);
+        X.stroke();
+        diamond(g, n, k || 'a', fill);
+      }
+      X.lineCap = 'butt';
+      // the stuck point: tagged FAULT over its diamond
+      if (fault && lt >= fault.t1) {
+        const [px, py] = P(g, fault.n),
+          fs = g.ps + 1;
+        lbox('FAULT', px, py - g.dr - fs * 1.45 - 6, fs, 'r', true, 'center', '#000');
+      }
+
+      /* --- the bay in use and the exit it is bound for --- */
+      if (lt < tLaunch) bayPlate(g, bay0, 'w', lt >= tRS || flip(lt, 6) ? 2 : 1);
+      else bayPlate(g, bay0, 'a', 1, 'EMPTY');
+      if (lt >= tRS)
+        exitPlate(
+          g,
+          ex,
+          lt >= tSet ? 'g' : 'w',
+          lt >= tSet || flip(lt, 3) ? 2 : 1,
+          lt >= tArr ? 'OPEN' : lt >= tSet ? 'SET' : 'EXIT'
+        );
+
+      /* --- the car: a white block on the route with its tag, stepping on twos --- */
       if (lt >= tRS) {
-        const [j, u] = car || [0, 0],
-          xs = g.x0 + j * g.sw + g.sw * 0.08,
-          cx = car ? xs + u * g.sw * 0.84 : g.x0 - 6,
-          cy = car ? g.lv(j + 1) : g.yB,
-          cw = 16,
-          chh = g.bh * 1.5,
-          lit = lt >= tLift ? A('g') : A('w');
-        FR(cx - cw / 2 - 3, cy - chh / 2 - 3, cw + 6, chh + 6, '#000');
-        FR(cx - cw / 2, cy - chh / 2, cw, chh, lit);
+        let cx = lx(g, bay0),
+          cy = g.yB;
         if (car) {
-          const right = cx + 100 < g.x1;
-          lbox(
-            'EVA-' + unit,
-            right ? cx + 14 : cx - 14,
-            cy - chh / 2 - 34,
-            18,
-            lt >= tLift ? 'g' : 'w',
-            true,
-            right ? 'left' : 'right'
+          const e = route[car[0]],
+            [ax, ay] = P(g, e.a),
+            [bx, by] = P(g, e.b);
+          cx = ax + (bx - ax) * car[1];
+          cy = ay + (by - ay) * car[1];
+        }
+        const cw = port ? 20 : 16,
+          ch = cw * 1.7,
+          fs = port ? 17 : 15,
+          k = lt >= tLift ? 'g' : 'w',
+          tw = MW('EVA-' + unit, FB(fs, 900)) + fs * 0.9,
+          right = cx + cw / 2 + 8 + tw < w - 10;
+        FR(cx - cw / 2 - 3, cy - ch / 2 - 3, cw + 6, ch + 6, '#000');
+        FR(cx - cw / 2, cy - ch / 2, cw, ch, A(k));
+        lbox(
+          'EVA-' + unit,
+          right ? cx + cw / 2 + 8 : cx - cw / 2 - 8,
+          cy - fs * 0.72,
+          fs,
+          k,
+          true,
+          right ? 'left' : 'right'
+        );
+      }
+
+      /* --- the title, the status box --- */
+      const m = g.m,
+        sOn = sk === 'r' ? flip(lt, 5) : ['ROUTE SET', 'LAUNCH', 'SURFACE', 'LIFT-OFF'].includes(se);
+      cap('LAUNCH ROUTE', `射出経路   EVA-${unit} : CATAPULT RAIL NETWORK`, m, port ? 40 : 24, port ? 28 : 26);
+      corner(sj, se, w - m, port ? 40 : 24, port ? 30 : 28, sk, sOn, 'right');
+
+      /* --- the giant readouts: speed and G, the route's figures under them --- */
+      {
+        const v = speed(lt),
+          gv = gNow(lt),
+          run = lt >= tLaunch && lt < tArr,
+          s1 = pad(Math.round(v), 4),
+          s2 = gv.toFixed(1),
+          c1 = run ? A('w') : A('a', 0.4),
+          c2 = run ? (gv >= 8 ? A('r') : A('w')) : A('a', 0.4),
+          fx = fault && lt >= fault.t0 && lt < fault.t1,
+          nLit = steps.reduce((s, st) => s + st.tc.filter(tc => lt >= tc).length, 0),
+          nSet = steps.filter(st => st.tThrow != null && lt >= st.tThrow).length,
+          rt = fx
+            ? lt < fault.t0 + 0.6
+              ? `P${pad(pno.get(fault.n))} NOT IN POSITION`
+              : `VIA P${pad(pno.get(fault.n))} → EXIT ${pad(exitNo.get(exit1))}`
+            : `ROUTE  BAY ${pad(bayNo.get(bay0))} → EXIT ${pad(exitNo.get(ex))}`,
+          rk = fx ? (lt < fault.t0 + 0.6 ? 'r' : 'w') : 'a',
+          cnt = `POINTS ${pad(nSet)}/${pad(nPts)}   CIRCUITS ${pad(nLit)}/${pad(nCirc)}   RAIL ${Math.round(rail)} m`,
+          vmax = `MAX ${Math.round(acc * TL * 3.6)} km/h`,
+          [rx, ry, rw, rh] = g.R,
+          lf = port ? 20 : 18;
+        if (g.col) {
+          const dh = fitDH('0000', 'km/h', rw, 150);
+          let y = readout(rx, ry, rw, dh, '速度', 'SPEED', 'km/h', s1, c1, vmax);
+          y = readout(rx, y + 30, rw, dh, '加速度', 'ACCEL', 'G', s2, c2, 'LIMIT 8.0 G', 'r');
+          // the route's progress: points thrown and circuits lit, each a plate
+          const pw = (rw - 16) / 2,
+            ph = 84,
+            py = y + 26,
+            fk = fault && lt >= fault.t0 && lt < fault.t1 ? 'r' : null;
+          counter(
+            rx,
+            py,
+            pw,
+            ph,
+            'POINTS 転轍機',
+            `${pad(nSet)}/${pad(nPts)}`,
+            fk || (nSet === nPts ? 'g' : 'a'),
+            !fk && nSet === nPts
           );
+          counter(
+            rx + pw + 16,
+            py,
+            pw,
+            ph,
+            'CIRCUITS 軌道回路',
+            `${pad(nLit)}/${pad(nCirc)}`,
+            nLit === nCirc ? 'g' : 'a',
+            nLit === nCirc
+          );
+          lbox(`RAIL ${Math.round(rail)} m   T ${TL.toFixed(2)} s`, rx, py + ph + 22, lf, 'a', false, 'left', '#000');
+          lbox(rt, rx, py + ph + 22 + lf * 2.1, lf, rk, fx, 'left', '#000');
+        } else {
+          const gap = port ? 40 : 34,
+            w1 = (rw - gap) * 0.6,
+            w2 = rw - gap - w1,
+            dh = Math.min(fitDH('0000', 'km/h', w1, port ? 150 : 120), rh - lf * 4.2 - 36),
+            y = readout(rx, ry, w1, dh, '速度', 'SPEED', 'km/h', s1, c1, vmax);
+          readout(rx + w1 + gap, ry, w2, dh, '加速度', 'G', 'G', s2, c2, 'LIMIT 8.0', 'r');
+          lbox(rt, rx, y + 14, lf, rk, fx, 'left', '#000');
+          if (port) lbox(cnt, rx, y + 14 + lf * 2, lf * 0.9, 'a', false, 'left', '#000');
+          else lbox(cnt, rx + rw, y + 14, lf, 'a', false, 'right', '#000');
         }
       }
-      // the stacked boxes, the status under them
-      const sx = port ? g.M : g.x0,
-        sy = port ? 150 : 60,
-        fs = port ? 26 : 24,
-        sh = stack(sx, sy, fs, lt, car),
-        sOn = sk === 'r' ? flip(lt, 5) : se === 'LIFT-OFF' || se === 'ROUTE SET' || se === 'SURFACE';
-      tag2(se, sj, sx, sy + sh + 10, fs * 1.15, sk, sOn, 'left');
-      if (fault && lt >= fault.t0 && lt < fault.t1) {
-        const s =
-          lt < fault.t0 + 0.6
-            ? `P${pad(pno.get(fault.n))} NOT IN POSITION`
-            : `VIA P${pad(pno.get(fault.n))} → EXIT ${pad(exitNo.get(exit1))}`;
-        lbox(s, sx, sy + sh + 10 + fs * 1.15 * 1.5 + 10, fs, lt < fault.t0 + 0.6 ? 'r' : 'a', false, 'left', '#000');
-      }
-      // the readouts and the caption box: bottom right (landscape), at the foot (portrait)
-      if (port) {
-        meters(g.M, h - 250, 92, lt, 'left');
-        box2('LAUNCH ROUTE  射出経路', 'EVA-' + unit + ' : CATAPULT RAIL', w - g.M, h - 150, 30, 'a', 'right');
-        T(
-          `ROUTE  BAY ${pad(bayNo.get(bay0))} → EXIT ${pad(exitNo.get(lt >= (fault ? fault.t1 : 0) ? exit1 : exit0))}   RAIL ${Math.round(rail)} m`,
-          w - g.M,
-          h - 182,
-          FC(20, 700),
-          A('a'),
-          'right'
-        );
-      } else {
-        const mf = clamp(w * 0.06, 64, 96);
-        meters(g.x1 - mf * 1.6, g.yB - mf * 2.2, mf, lt, 'right');
-        box2('LAUNCH ROUTE  射出経路', 'EVA-' + unit + ' : CATAPULT RAIL NETWORK', g.x1, g.yB + 26, 30, 'a', 'right');
-        T(
-          `ROUTE  BAY ${pad(bayNo.get(bay0))} → EXIT ${pad(exitNo.get(lt >= (fault ? fault.t1 : 0) ? exit1 : exit0))}   RAIL ${Math.round(rail)} m   T ${TL.toFixed(2)} s`,
-          sx,
-          sy + sh + 10 + fs * 1.15 * 1.5 + fs * 1.45 + 46,
-          FC(20, 700),
-          A('a'),
-          'left',
-          'middle'
-        );
-      }
-      word(w, h, port, lt);
+      liftPlate(g, w, lt);
       X.restore();
     },
   });

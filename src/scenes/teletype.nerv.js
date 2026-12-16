@@ -1,15 +1,16 @@
 import { X } from '../core/canvas.js';
-import { chance, clamp, flip, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
+import { TAU, chance, clamp, flip, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { CJK, FB, FM, FV, MW, T, fontKey } from '../core/type.js';
-import { FR, flickered, lbox } from '../core/draw.js';
-import { big, pen, stage } from '../core/nerv.js';
+import { CJK, FB, FC, FM, FV, MW, T, TI, TS, fontKey } from '../core/type.js';
+import { FR, SR, flickered, lbox } from '../core/draw.js';
+import { big, cap, pen, stage } from '../core/nerv.js';
 import { sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
 const TW = 1 / 12, // one drawing on twos
   snap = t => Math.round(t * 12) * TW,
-  COLS = 46; // print columns
+  COLS = 46, // print columns (the schedule's, as the original)
+  DC = 30; // the sheet's columns: the report condensed to its big lines
 
 // a print line's characters: { ch, col, w } in columns
 function cells(s, x2) {
@@ -25,15 +26,80 @@ function cells(s, x2) {
 const colsOf = (s, x2) => cells(s, x2).n;
 const center = (s, x2) => ' '.repeat(Math.max(0, Math.floor((COLS - colsOf(s, x2)) / 2 / (x2 ? 2 : 1)))) + s;
 
-/* Teleprinter, NERV version: the terminal text dump (10477, 66166: a full screen of monospace text in one colour).
-   - the printer's output as a terminal: the previous job's tail already on the screen, the new MAGI report
-     printing line by line on twos (alternate lines right to left, as the bidirectional head does), the screen
-     scrolling up a line at each feed, a block cursor at the head; titles double width; a dashed rule at each
-     page's perforation; at the end the form feed runs the page up to its perforation;
-   - one boxed label, the printer's state (RECEIVING DATA, PRINTING REPORT, FORM FEED, END OF REPORT / 出力終了);
-     a paper jam (?v=jam|clean as the original) stops the cursor red and swaps the label red ↔ black;
-   - a big job number, with the line count under it.
-   Same report, print schedule and printer sounds as the original (teletype.js). */
+/* the sheet's line for a print line: its fields (runs of two spaces or more split them) cut down to what reads
+   big, kana and kanji two columns wide */
+const colW = s => colsOf(s, false),
+  cutTo = (s, n) => {
+    let o = '';
+    for (const ch of s) {
+      if (colW(o + ch) > n) break;
+      o += ch;
+    }
+    return o;
+  },
+  shorter = s =>
+    s
+      .replace('REPORT NO. ', 'REPORT ')
+      .replace(/^ORIGIN /, '')
+      .replace('DATE ', '')
+      .replace('TIME ', '');
+function sheetLines(LINES) {
+  const D = LINES.map(l => {
+    const t = l.s.trim();
+    if (!t) return { kind: 'blank' };
+    if (/^=+$/.test(t)) return { kind: 'rule', dbl: true };
+    if (/^-+$/.test(t)) return { kind: 'rule', dbl: false };
+    // a section's heading: its name and kanji, without the number
+    if (/^SEC\.\d/.test(t)) return { kind: 'text', f: t.split(/\s{2,}/).slice(1), sec: true };
+    return { kind: 'text', f: shorter(t).split(/\s{2,}/), cen: l.s[0] === ' ' };
+  });
+  // a table (a run of lines of three fields or more): its first column padded, its second set right
+  const tab = d => d.kind === 'text' && !d.sec && !d.cen && d.f.length >= 3;
+  for (let i = 0; i < D.length;) {
+    if (!tab(D[i])) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < D.length && tab(D[j])) j++;
+    const run = D.slice(i, j),
+      w0 = Math.max(...run.map(d => d.f[0].length)),
+      w1 = Math.max(...run.map(d => d.f[1].length));
+    for (const d of run) d.al = [w0, w1];
+    i = j;
+  }
+  for (const d of D) {
+    if (d.kind === 'rule') Object.assign(d, { x0: 0, n: DC, cs: [] });
+    if (d.kind !== 'text') continue;
+    const f = d.f,
+      z = f[f.length - 1],
+      o = [];
+    if (d.al) o.push(f[0].padEnd(d.al[0]) + '  ' + f[1].padStart(d.al[1]) + '  ' + z);
+    o.push(f.join('  '), f.join(' '));
+    if (f.length > 3) o.push([f[0], f[1], z].join(' '));
+    if (f.length > 1) o.push(f[0] + '  ' + z);
+    o.push(f[0]);
+    const s = o.find(v => colW(v) <= DC) ?? cutTo(f[0], DC),
+      c = cells(s, false);
+    Object.assign(d, { s, cs: c.cs, n: c.n, x0: d.cen ? Math.floor((DC - c.n) / 2) : 0, plain: !CJK.test(s) });
+  }
+  return D;
+}
+
+/* Teleprinter, NERV version: the orange data sheet (7729 / 8077 MULTINOMINAL ANALYSIS: flat orange sheets with
+   black type), as one huge sheet of tractor-feed paper running the screen's height beside a giant job number.
+   - the MAGI report prints in big black dot-matrix type, about ten lines on the sheet: each line the original's,
+     cut down to its first, second and last fields (the tables kept in columns); the rules print as fat black bars,
+     and the lines the original inks red (titles, HIGH, CONTACT, REJECT, the errors) as black bars with orange type;
+   - the print head, a black slab, steps along the line on twos (alternate lines right to left, as the
+     bidirectional head does); at each line feed the paper steps up a line in two held drawings; a column of
+     sprocket holes runs down each edge with the paper, a perforation crosses it at each page break, and at the
+     end the form feed runs the page up to its perforation;
+   - beside the sheet the job number giant, the line count, and the printer's state boxed (RECEIVING, PRINTING,
+     FORM FEED, then END OF REPORT / 出力終了 in green);
+   - a paper jam (?v=jam|clean) stops the head red and puts a red PAPER JAM / 紙詰まり card over the sheet, on and
+     off 2.5 times a second, until the feed is restored.
+   Same random draws, timeline and sounds as the original (teletype.js). */
 EVN('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
   // ---- the original's setup, copied as it is (the slider replays the same random state) ----
   const once = mkOnce(),
@@ -281,15 +347,44 @@ EVN('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
     return { mode: q < LINES[P0].tS ? 'wait' : 'print', inv: false, k: 'g' };
   }
   const SM = {
-    wait: ['RECEIVING DATA', '受信中'],
-    print: [`PRINTING REPORT // J-${jobS}`, '印字中'],
-    resume: ['FEED RESTORED // RESUMING', '印字再開'],
-    ff: ['FORM FEED // TEAR OFF', '改頁'],
-    jam: [`PAPER JAM // ${lp} // FEED ERROR`, '紙詰まり'],
+    wait: ['RECEIVING', '受信中'],
+    print: ['PRINTING', '印字中'],
+    resume: ['FEED RESTORED', '印字再開'],
+    ff: ['FORM FEED', '改頁'],
+    jam: ['PAPER JAM', '紙詰まり'],
     fin: ['END OF REPORT', '出力終了'],
   };
-  // a line with no kana, kanji or double-width letters is set in one call (the face is monospaced)
-  for (const l of LINES) l.plain = !l.x2 && !CJK.test(l.s);
+
+  /* ---------- the sheet ---------- */
+  const D = sheetLines(LINES);
+  // where the head rests once line n is printed (the end it finished at), in the sheet's columns
+  const REST = [];
+  {
+    let r = 0;
+    for (let n = 0; n < N; n++) {
+      const l = LINES[n],
+        d = D[n];
+      if (n >= P0 && l.cs.length) r = l.dir > 0 ? d.x0 + d.n : d.x0;
+      REST.push(r);
+    }
+  }
+  // the head's column on the sheet while line n prints, its print column at col
+  function headOn(n, col) {
+    const l = LINES[n],
+      d = D[n],
+      u = clamp((l.dir > 0 ? col - l.a : l.b - col) / Math.max(1, l.b - l.a), 0, 1);
+    return d.x0 + (l.dir > 0 ? u : 1 - u) * d.n;
+  }
+  // the head at print time q: its column and which way it runs
+  function headAt(q, s) {
+    const n = Math.min(s.fed, N - 1),
+      l = LINES[n];
+    if (s.fed < N && l.cs.length && q >= l.tS) return [q >= l.tE ? REST[n] : headOn(n, s.col), l.dir];
+    let k = n - (s.fed < N ? 1 : 0);
+    while (k > P0 && !LINES[k].cs.length) k--;
+    return [k >= P0 ? REST[k] : 0, k >= P0 ? LINES[k].dir : 1];
+  }
+
   // the face's advance and cap height at size 100, measured once a font state
   const met = new Map(),
     metOf = () => {
@@ -306,20 +401,34 @@ EVN('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
       if (!fitK.has(k)) fitK.set(k, Math.min(mh, (mh * mw) / Math.max(1, MW(s, FB(mh / 0.72, 900)) * 0.62)));
       return fitK.get(k);
     };
-  // a line's characters (those shown when col is given) at x0, its baseline y
-  // (f the face at cap height ch, stretched sx to the column)
-  function setLine(l, x0, y, cw, f, ch, sx, c, col) {
-    if (col == null && l.plain) {
-      T(l.s, x0, y, f, c, 'left', 'alphabetic', sx);
-      return;
+
+  // ---- layout: the sheet down the left (in portrait under the job number), its columns and line pitch ----
+  function geo(w, h, port) {
+    let o;
+    if (!port) {
+      const rw = clamp(w * 0.3, 340, 520),
+        sw = Math.min(w - rw - 90, 1240);
+      o = { sx0: 40, sx1: 40 + sw, top: 0, yH: h - clamp(h * 0.22, 160, 240) };
+      o.strip = clamp(sw * 0.055, 40, 62);
+      o.cx = o.sx1 + 50;
+      o.cw2 = w - 50 - o.cx;
+    } else {
+      const top = clamp(h * 0.29, 420, 600);
+      o = { sx0: 24, sx1: w - 24, top, yH: h - clamp(h * 0.13, 170, 280), strip: 46 };
+      o.jh = clamp(top - 270, 140, 270);
     }
-    for (const g of l.cs) {
-      if (col != null && !shows(l, g, col)) continue;
-      const x = x0 + g.col * cw;
-      if (l.x2) T(g.ch, x + cw, y, f, c, 'center', 'alphabetic', sx * 2);
-      else if (g.w === 2) T(g.ch, x + cw, y, FM(Math.min(ch * 1.45, cw * 1.84), 700), c, 'center', 'alphabetic');
-      else T(g.ch, x, y, f, c, 'left', 'alphabetic', sx);
-    }
+    const tp = o.strip * 0.6,
+      cw = (o.sx1 - o.sx0 - 2 * o.strip - 2 * tp) / DC,
+      lh = clamp(cw * (port ? 2.9 : 2.3), 62, 96);
+    return {
+      ...o,
+      port,
+      tx0: o.sx0 + o.strip + tp,
+      cw,
+      lh,
+      ch: Math.min(lh * (port ? 0.42 : 0.48), cw * 1.3),
+      hr: Math.min(o.strip * 0.22, lh * 0.18),
+    };
   }
 
   return flickered({
@@ -340,82 +449,159 @@ EVN('teletype', { tv: 1.3, eoe: 1.0, rb: 0.9 }, 'plan', () => {
       once('all', lt >= tAll, () => sfx('printOnline'));
 
       const { w, h, port } = stage(),
-        G = A('g'),
-        M = port ? 30 : 36,
-        rw = port ? 0 : Math.round(clamp(w * 0.25, 290, 420)),
-        tx0 = M,
-        tx1 = w - M - rw,
-        cw = (tx1 - tx0) / COLS,
-        lh = cw * (port ? 1.3 : 1.12),
+        g = geo(w, h, port),
+        { cw, lh, ch, tx0, sx0, sx1, top } = g,
         [adv100, asc100] = metOf(),
-        ch = lh * 0.66,
         fs = (100 * ch) / asc100,
         sx = cw / ((adv100 * fs) / 100),
-        ty0 = port ? 420 : 22,
-        ty1 = h - (port ? 30 : 22),
-        rows = Math.floor((ty1 - ty0) / lh),
         f = FV(fs),
+        lw = ch * 0.09,
         jm = jammed(lt),
         fed = s.fed,
-        // the bottom row holds the line under the head
-        yOf = n => ty0 + (rows - 1 - (fed - n)) * lh + lh * 0.8;
+        O = A('a'),
+        // the feed steps the paper a line in two drawings: the first cel after it holds it short of the line
+        mid = fed > P0 && fed <= N && q - LINES[fed - 1].tF < TW / 2,
+        pos = fed - (mid ? 0.45 : 0),
+        yOf = n => g.yH - (pos - n) * lh,
+        k0 = Math.floor(pos - (g.yH - top) / lh) - 1,
+        k1 = Math.ceil(pos + (h - g.yH) / lh) + 1;
 
-      // ---- the text ----
+      // ---- the sheet: flat orange, its sprocket holes and perforations moving with it ----
       X.save();
       X.beginPath();
-      X.rect(tx0 - 4, ty0 - 4, tx1 - tx0 + 8, ty1 - ty0 + 8);
+      X.rect(sx0, top, sx1 - sx0, h - top);
       X.clip();
-      for (let n = Math.max(0, fed - rows + 1); n < fed && n < N; n++)
-        setLine(LINES[n], tx0, yOf(n), cw, f, ch, sx, G, null);
-      if (fed < N) {
-        const l = LINES[fed];
-        if (q >= l.tE) setLine(l, tx0, yOf(fed), cw, f, ch, sx, G, null);
-        else if (s.busy || jm) setLine(l, tx0, yOf(fed), cw, f, ch, sx, G, s.col);
+      FR(sx0, top, sx1 - sx0, h - top, O);
+      X.fillStyle = '#000';
+      X.beginPath();
+      for (let k = k0; k <= k1; k++) {
+        const y = yOf(k) - ch * 0.5;
+        for (const x of [sx0 + g.strip / 2, sx1 - g.strip / 2]) {
+          X.moveTo(x + g.hr, y);
+          X.arc(x, y, g.hr, 0, TAU);
+        }
       }
-      // the pages' perforations: a dashed rule over the report's first line and under its page
-      pen(A('g', 0.6), 2, [cw * 0.6, cw * 0.4]);
+      X.fill();
+      // the strips' tear lines, and the page breaks (over the report's first line and under its page)
+      pen('#000', 4, [12, 10]);
+      X.lineDashOffset = -((pos * lh) % 22);
+      X.beginPath();
+      for (const x of [sx0 + g.strip, sx1 - g.strip]) {
+        X.moveTo(x, top);
+        X.lineTo(x, h);
+      }
+      X.stroke();
+      X.lineDashOffset = 0;
+      pen('#000', 6, [18, 12]);
       X.beginPath();
       for (const n of [P0, N]) {
-        const y = yOf(n) - lh * 0.86;
-        if (y > ty0 && y < ty1) {
-          X.moveTo(tx0, y);
-          X.lineTo(tx1, y);
+        const y = yOf(n) - lh / 2 - ch * 0.45;
+        if (y > top && y < h) {
+          X.moveTo(sx0, y);
+          X.lineTo(sx1, y);
         }
       }
       X.stroke();
       X.setLineDash([]);
-      // the cursor: a block at the head, blinking while it waits, red while jammed
-      if (fed < N || lt < tAll) {
-        const cx = tx0 + clamp(s.col, 0, COLS - 1) * cw,
-          on = jm ? flip(lt - tJ, 5) : s.busy || flip(lt, 3);
-        if (on && fed <= N) FR(cx, yOf(Math.min(fed, N)) - lh * 0.72, cw * 0.9, lh * 0.82, jm ? A('r') : G);
+
+      // ---- the printed lines ----
+      const [hc, hd] = headAt(q, s),
+        // a line's characters (all of them, or those the head has passed) at baseline y
+        line = (n, y, part) => {
+          const d = D[n],
+            l = LINES[n];
+          if (d.kind === 'blank') return;
+          // the extent printed, in columns
+          let a = d.x0,
+            b = d.x0 + d.n;
+          if (part) {
+            if (l.dir > 0) b = Math.min(b, hc);
+            else a = Math.max(a, hc);
+            if (b <= a) return;
+          }
+          if (d.kind === 'rule') {
+            const t = Math.max(6, lh * 0.08);
+            for (const yy of d.dbl ? [y - ch * 0.85, y - ch * 0.15 - t] : [y - ch * 0.5 - t / 2])
+              FR(tx0 + a * cw, yy, (b - a) * cw, t, '#000');
+            return;
+          }
+          const inv = l.ink === 'r',
+            c = inv ? O : '#000';
+          if (inv) {
+            const pa = part && l.dir < 0 ? a : a - 0.45,
+              pb = part && l.dir > 0 ? b : b + 0.45;
+            FR(tx0 + pa * cw, y - ch * 1.4, (pb - pa) * cw, ch * 1.85, '#000');
+          }
+          if (!part && d.plain) {
+            TI(d.s, tx0 + d.x0 * cw, y, f, c, 'left', 'alphabetic', sx, lw);
+            return;
+          }
+          for (const k of d.cs) {
+            const x = tx0 + (d.x0 + k.col) * cw;
+            if (part && (l.dir > 0 ? d.x0 + k.col >= hc : d.x0 + k.col < hc)) continue;
+            if (k.w === 2) T(k.ch, x + cw, y + ch * 0.06, FM(Math.min(ch * 1.5, cw * 1.9), 900), c, 'center');
+            else TS(k.ch, x, y, f, c, lw, 'left', 'alphabetic', sx);
+          }
+        };
+      for (let n = Math.max(0, k0); n <= Math.min(fed, N - 1); n++) {
+        const l = LINES[n],
+          printing = n === fed && n >= P0;
+        if (!printing || q >= l.tE) line(n, yOf(n), false);
+        else if (l.cs.length && q >= l.tS) line(n, yOf(n), true);
+      }
+
+      // ---- the head: a black slab on the line (red while the paper is jammed) ----
+      if (lt < tAll) {
+        const x = tx0 + hc * cw,
+          hw = cw * 1.35;
+        FR(hd > 0 ? x - cw * 0.12 : x - hw + cw * 0.12, g.yH - ch * 1.55, hw, ch * 2.1, jm ? A('r') : '#000');
+      }
+      // the jam: a red card over the sheet, on and off
+      if (jm && flip(lt - tJ, 5)) {
+        const cw2 = Math.min((sx1 - sx0) * 0.8, 760),
+          chh = Math.min(cw2 * 0.42, 300),
+          cx = (sx0 + sx1) / 2,
+          cy = top + (g.yH - top) * 0.48;
+        FR(cx - cw2 / 2 - 8, cy - chh / 2 - 8, cw2 + 16, chh + 16, '#000');
+        FR(cx - cw2 / 2, cy - chh / 2, cw2, chh, A('r'));
+        const js = chh * 0.22,
+          jw = MW('紙詰まり', FM(js, 900)) + js;
+        SR(cx - jw / 2, cy - chh * 0.4, jw, js * 1.5, '#000', 4);
+        T('紙詰まり', cx, cy - chh * 0.4 + js * 0.78, FM(js, 900), '#000', 'center', 'middle');
+        const es = Math.min(chh * 0.36, fitJ('PAPER JAM', cw2 * 0.86, 999));
+        big('PAPER JAM', cx, cy + chh * 0.38, es, '#000', 'center');
       }
       X.restore();
 
-      // ---- the boxed label and the big job number ----
+      // ---- beside the sheet: the title, the job number giant, the state and the line count ----
       const b = bandState(lt, q),
         [ben, bjp] = SM[b.mode],
-        line = Math.min(REP.length, Math.max(1, fed - P0 + 1)),
-        rx = port ? M : tx1 + 34,
-        lfs = port ? 26 : 22;
+        ln = Math.min(REP.length, Math.max(1, fed - P0 + 1)),
+        lc = `LINE ${pad(ln)} / ${pad(REP.length)}`,
+        suf = jobS.slice(4);
       if (!port) {
-        T('TELEPRINTER  印字出力', rx, 52, FB(19, 900), G);
-        T(lp + ' // DOT MATRIX // 46 COL', rx, 78, FB(15, 900), A('g', 0.8));
-        T('JOB', rx, 300, FB(24, 900), G);
-        big(pad(job, 4), rx - 4, 300 + 210, fitJ(pad(job, 4), w - M - rx, 200), G, 'left', 0.62);
-        T(jobS.slice(4), rx, 300 + 270, FB(52, 900), G, 'left', 'alphabetic', 0.7);
-        lbox(ben, rx, 640, lfs, b.k, !!b.inv, 'left', '#000');
-        T(bjp, rx, 640 + lfs * 2.4, FM(lfs * 0.8), A(b.k));
-        T('LINE  ' + pad(line, 3) + ' / ' + pad(REP.length, 3), rx, 820, FB(22, 900), G);
-        T('COLUMN  ' + pad(Math.round(s.col), 3), rx, 852, FB(22, 900), G);
+        const cx = g.cx,
+          cw2 = g.cw2,
+          jh = fitJ(pad(job, 4), cw2, 300);
+        cap('TELEPRINTER', `印字出力   ${lp} // TERM ${term}`, cx, 40, 26);
+        T('JOB  ジョブ', cx, 236, FC(24, 700), O);
+        big(pad(job, 4), cx - 4, 256 + jh, jh, O, 'left', 0.62);
+        big(suf, cx, 276 + jh + 84, 84, O, 'left', 0.7);
+        const sy = h - 250;
+        lbox(ben, cx, sy, 30, b.k, !!b.inv, 'left', '#000');
+        T(bjp, cx, sy + 30 * 2.45, FM(26), A(b.k), 'left', 'middle');
+        T(lc, cx, h - 46, FB(34 / 0.72, 900), O, 'left', 'alphabetic', 0.7);
       } else {
-        T('TELEPRINTER  印字出力   ' + lp, M, 64, FB(22, 900), G);
-        T('JOB', M, 118, FB(24, 900), G);
-        big(pad(job, 4), M - 4, 290, 160, G, 'left', 0.62);
-        T(jobS.slice(4), M + 470, 290, FB(64, 900), G, 'left', 'alphabetic', 0.7);
-        T('LINE ' + pad(line, 3) + '/' + pad(REP.length, 3), w - M, 118, FB(22, 900), G, 'right');
-        lbox(ben, M, 330, lfs, b.k, !!b.inv, 'left', '#000');
-        T(bjp, w - M, 360, FM(lfs * 0.9), A(b.k), 'right', 'middle');
+        const jh = Math.min(g.jh, fitJ(pad(job, 4), w - 300, 999)),
+          jb = top - 60,
+          jw = MW(pad(job, 4), FB(jh / 0.72, 900)) * 0.62;
+        cap('TELEPRINTER', `印字出力   ${lp}`, 50, 46, 26);
+        T('JOB  ジョブ', 50, jb - jh - 26, FC(24, 700), O);
+        big(pad(job, 4), 46, jb, jh, O, 'left', 0.62);
+        big(suf, 50 + jw + 24, jb, Math.min(96, jh * 0.4), O, 'left', 0.7);
+        lbox(ben, w - 50, 46, 28, b.k, !!b.inv, 'right', '#000');
+        T(bjp, w - 50, 46 + 28 * 2.4, FM(24), A(b.k), 'right', 'middle');
+        T(lc, w - 50, jb - jh * 0.55, FB(30 / 0.72, 900), O, 'right', 'alphabetic', 0.7);
       }
       X.restore();
     },

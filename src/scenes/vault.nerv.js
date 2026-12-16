@@ -1,9 +1,10 @@
 import { X } from '../core/canvas.js';
-import { chance, clamp, flip, hash, mkOnce, pad, quant, ri, rr } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, MW, T, TI, fit } from '../core/type.js';
-import { FR, L, SR, flickered, lbox, mbox } from '../core/draw.js';
-import { big, pen, stage } from '../core/nerv.js';
+import { TAU, chance, clamp, flip, hash, mkOnce, pad, quant, ri, rr } from '../core/util.js';
+import { A, E } from '../core/era.js';
+import { FB, FC, FM, MW, T, TI, fontKey } from '../core/type.js';
+import { FR, SR, flickered, lbox } from '../core/draw.js';
+import { boardLayer, putBoard } from '../core/layer.js';
+import { big, cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
@@ -21,34 +22,48 @@ const prof = u => {
   return 1 - (0.5 * v * (1 - u) ** 2) / a;
 };
 const NB = 12, // bolts
-  NR = 3, // lock rings, one per key
-  RR = [
-    [0.47, 0.57],
-    [0.34, 0.44],
-    [0.21, 0.31],
-  ]; // the rings' inner and outer radii, outer ring first, as fractions of the door's radius
+  NR = 3; // keys, one lock dial each (the original's lock rings)
 const SM = {
   stby: ['AWAITING KEYHOLDERS', '鍵待機', 'a'],
-  run: ['UNLOCK SEQUENCE IN PROGRESS', '照合中', 'r'],
-  vent: ['SEAL RELEASE // VENTING', '気密解除', 'b'],
-  fin: ['UNLOCKED', '解錠', 'g'],
-  denied: ['ACCESS DENIED // RELOCK', '認証拒否', 'r'],
+  run: ['UNLOCK SEQUENCE', '照合中', 'a'],
+  vent: ['SEAL RELEASE // VENTING', '気密解除', 'a'],
+  fin: ['UNLOCK COMPLETE', '解錠完了', 'g'],
+  denied: ['RELOCK // BOLTS HOME', '再施錠', 'r'],
 };
-
-/* Vault locks, NERV version: the MAGI outline shot (v4-S32 / 103217): one thin frame round the screen, giant boxed
-   kanji in its top corners (保管庫 and 解錠) between double rules, a code block under the first and a red status box
-   (照合中 …) under the second, and in the middle the door as a thin line drawing: the jamb, twelve radial bolts
-   reaching into it, three lock rings with their notches and the white index line, the handwheel, the seal dashed
-   round the rim.
-   - three key readers as small boxes: their six digits rolling on twos and locking left to right, then solid
-     ACCEPTED green (or REJECTED red, two digits wrong);
-   - each accepted key turns its ring in 7.5° detents into line (green) and draws its four bolts, one by one, while
-     the handwheel turns; the count of drawn bolts in a box;
-   - with all twelve out the seal vents (the code block's SEAL kPa runs down) and the door swings open on its hinge
-     in steps over the passage behind; a green UNLOCKED / 解錠 card, swapping on and off at 2.5 a second, then held;
-   - in about 40 % (?v=denied|open) the third key is REJECTED: its ring BLOCKED red, a red ACCESS DENIED / 認証拒否
-     card, the aligned rings spin back off the index and the drawn bolts drive home in reverse order.
-   Same keys, schedule and sounds as the original (vault.js). */
+const KJ = ['第一鍵', '第二鍵', '第三鍵'];
+// measured once per string, font and font state, not on every frame
+const MEMO = new Map(),
+  mwK = (s, f) => {
+    const k = s + '|' + f + '|' + fontKey();
+    let v = MEMO.get(k);
+    if (v === undefined) MEMO.set(k, (v = MW(s, f)));
+    return v;
+  },
+  // the cap height at which a giant word (big(), 0.62 wide) fits maxW
+  fitH = (s, maxW, maxH) => Math.min(maxH, (maxW / (mwK(s, FB(100, 900)) * 0.62)) * 72),
+  fitJ = (s, maxW, maxH) => Math.min(maxH, (maxW / mwK(s, FM(100, 900))) * 100);
+/* Vault locks, NERV version: the door seen from the front, filling the frame, drawn as the ringed dials of the
+   TYPE-B DEFENSE SCREEN (15515 / 15995: concentric ring bands with dense ticks, boxed readouts in the corners) with
+   the bolts as the BORDER-LINE board's slanted-tipped bars (29739: fat red bars with a yellow cut tip, each labelled
+   at the edge). Flat and straight on:
+   - the door's face a field of thin concentric rings running off the frame, a seam down the middle, the door's
+     edges two thin lines near the frame's edges;
+   - the twelve bolts fat red bars coming in from the left and right edges across the door's edge into the door,
+     each in its stroke's outline and labelled B01 … B12; a drawn bolt is pulled back out to the edge in held steps
+     on twos, a short orange stub;
+   - across the middle the three lock dials: a tick band and an index mark at the top, fixed; a fat ring band with
+     a notch, turning in 7.5° detents; the offset in its centre; each keyholder's six-digit code boxed above its dial,
+     the digits rolling on twos and locking left to right. A key accepted fills its box green, its dial turns its
+     notch up to the index and goes green, and its four bolts (one pair of rows) draw; the count of drawn bolts giant
+     at the bottom, the status beside it, the seal's pressure at the top right;
+   - with all twelve drawn the seal vents, the kPa running down to 000 in held steps on twos (the gaskets along the
+     top and bottom edges stay as they are: the door does not move); then a green 解錠 / UNLOCKED slab cuts in over
+     the dials, swapping green and black 2.5 times a second and then held, the denied ending's mirror;
+   - in about 40 % (?v=denied|open) the third key is rejected: its box goes red, two digits wrong; an ACCESS DENIED /
+     認証拒否 slab cuts in over the dials, swapping red and black 2.5 times a second and then held; the two aligned
+     dials spin back off the index and the drawn bolts drive home red in reverse order.
+   On a tall screen the dials are stacked down the middle, on a squarer upright one two stand over the third.
+   Same random draws, timeline and sounds as the original (vault.js). */
 EVN('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
   // the original's setup, draw for draw (the version slider replays the same random state into either make())
   const once = mkOnce(),
@@ -59,16 +74,17 @@ EVN('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
     clk0 = ri(1, 20) * 3600 + ri(0, 59) * 60 + ri(0, 59),
     codes = [0, 1, 2].map(() => Array.from({ length: 6 }, () => ri(0, 9))),
     ids = [0, 1, 2].map(() => `${ri(16, 255).toString(16).toUpperCase().padStart(2, '0')}-${pad(ri(1, 99))}`),
-    a0 = [0, 1, 2].map(k => ri(6, 20) * 7.5 * (k % 2 ? -1 : 1)), // ring offsets, degrees
-    aBack = [0, 1].map(k => ri(6, 18) * 7.5 * (k % 2 ? 1 : -1)), // denied: where the aligned rings spin back to
+    a0 = [0, 1, 2].map(k => ri(6, 20) * 7.5 * (k % 2 ? -1 : 1)), // the dials' offsets, degrees
+    aBack = [0, 1].map(k => ri(6, 18) * 7.5 * (k % 2 ? 1 : -1)), // denied: where the aligned dials spin back to
     P0 = ri(290, 340), // seal pressure, kPa
     bad = [ri(0, 2), ri(3, 5)]; // denied: the third key's mismatched digits
+  void clk0;
   // ---- the schedule ----
   const KD = snap(rr(2.0, 2.2)),
     tK = [0.6, 0.6 + KD, 0.6 + 2 * KD].map(snap), // a key goes into its reader
     tA = tK.map(t => t + 18 * AF), // ... and is accepted (or not)
     TT = snap(0.75),
-    tR0 = tA.map(t => t + 3 * AF), // its ring turns
+    tR0 = tA.map(t => t + 3 * AF), // its dial turns
     tR1 = tR0.map(t => t + TT),
     BT = 4 * AF, // a bolt's stroke
     tBw = new Array(NB).fill(1e9), // a bolt starts to withdraw
@@ -78,7 +94,7 @@ EVN('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
     for (let j = 0; j < 4; j++) tBw[k + 3 * j] = tR1[k] + (2 + 5 * j) * AF;
   }
   const tD = denied ? tA[2] : 1e9,
-    tRB0 = tD + 12 * AF, // denied: the aligned rings spin back
+    tRB0 = tD + 12 * AF, // denied: the aligned dials spin back
     TB = snap(0.6);
   let tEnd;
   if (denied) {
@@ -99,30 +115,27 @@ EVN('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
 
   // ---- states at time t (on twos) ----
   const u = (t, a, d) => clamp((t - a) / d, 0, 1);
-  function ringA(k, t) {
+  function dialA(k, t) {
     let a = a0[k];
     if (t >= tR0[k] && !(denied && k === 2)) a = a0[k] * (1 - prof(u(t, tR0[k], TT)));
     if (denied && k < 2 && t >= tRB0) a = aBack[k] * prof(u(t, tRB0, TB));
     return Math.round(a / 7.5) * 7.5;
   }
-  function ringSt(k, t) {
+  function dialSt(k, t) {
     if (denied && k === 2 && t >= tD) return 'BLOCKED';
     if (denied && k < 2 && t >= tRB0) return t < tRB0 + TB ? 'RESET' : 'OFFSET';
     if (t < tR0[k] || (denied && k === 2)) return 'OFFSET';
-    return t < tR1[k] ? 'TURN' : 'ALIGNED';
+    return t < tR1[k] ? 'TURNING' : 'ALIGNED';
   }
   function boltW(i, t) {
     let w = t >= tBw[i] ? u(t, tBw[i], BT) : 0;
     if (t >= tBh[i]) w = 1 - u(t, tBh[i], BT);
     return Math.round(w * 2) / 2;
   }
-  const boltSt = (i, t) => {
-    const w = boltW(i, t);
-    return w === 0 ? (t >= tBh[i] ? 'HOME' : 'LOCK') : w === 1 ? 'OPEN' : 'MOVE';
-  };
   function keySt(k, t) {
     if (t < tK[k]) return 'WAIT';
     if (t < tA[k]) return 'READ';
+    if (denied && k < 2 && t >= tRB0) return 'RESET';
     return denied && k === 2 ? 'REJECT' : 'ACCEPT';
   }
   // the digits a reader shows: dashes, rolling, then the code locking left to right
@@ -142,14 +155,7 @@ EVN('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
     }
     return { s, red };
   }
-  const press = t => (denied || t < tV0 ? P0 : Math.round(P0 * (1 - prof(u(t, tV0, TV))))),
-    swing = t => (denied ? 0 : 72 * prof(u(t, tS0, TS0))),
-    hubA = t => {
-      let s = 0;
-      for (let i = 0; i < NB; i++) s += boltW(i, t);
-      return (s / NB) * 120;
-    };
-
+  const press = t => (denied || t < tV0 ? P0 : Math.round(P0 * (1 - prof(u(t, tV0, TV)))));
   function stMode(t) {
     const [mode, t0] =
       t >= tD
@@ -165,145 +171,393 @@ EVN('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
       inv = fixed ? t - t0 > 1.4 || flip(t - t0, 5) : t0 > 0 && (t - t0 < 0.8 ? flip(t - t0, 5) : mode === 'run');
     return { mode, inv };
   }
+  // where bolt i sits: its side (-1 the left, 1 the right) and row (0–5, top down). Each key's four bolts are a
+  // row's pair on both sides, top and bottom: key 1 the outer rows, key 3 the middle ones
+  function boltAt(i) {
+    const k = i % 3,
+      j = Math.floor(i / 3);
+    return { s: j % 2 ? -1 : 1, row: j < 2 ? k : 5 - k };
+  }
 
-  /* ---------- layout ---------- */
+  /* ---------- layout ----------
+     Wide: the dials in a row across the middle, between the bolts. Tall: stacked down the middle. Both keep the
+     title at the top left, the seal at the top right, the count and the status along the foot. */
+  // each returns the bolts' reach (BL) and rows, the dials' radius and centres, the code boxes' size, the ring
+  // field's centre (ctr), the denied slab's centre and height (dsl), and the foot's line and ends
+  function row(w, h, port) {
+    const HB = port ? 40 : 34,
+      BL = clamp(w * 0.16, 130, 300),
+      xL = BL + 34,
+      xR = w - BL - 34,
+      R = Math.min((xR - xL) / 6.6, (h - 130 - HB - 30 - 24 - 34 - 30 - 150) / 2.66, 190),
+      cbh = Math.max(56, R * 0.42),
+      stack = 24 + cbh + 34 + 2.24 * R + 30 + 150,
+      top = 130 + Math.max(0, (h - HB - 16 - 130 - stack) / 2),
+      cy = top + 24 + cbh + 34 + 1.12 * R,
+      dx = (xR - xL) / 3;
+    return {
+      HB,
+      BL,
+      xL,
+      xR,
+      R,
+      cbh,
+      cbw: Math.min(R * 2.3, dx - 24),
+      dials: [0, 1, 2].map(k => [w / 2 + (k - 1) * dx, cy]),
+      ctr: [w / 2, cy],
+      dsl: [cy, Math.min(R * 1.4, 340)],
+      rows: [0, 1, 2, 3, 4, 5].map(r => 160 + (r * (h - 320)) / 5),
+      bt: Math.min(60, ((h - 320) / 5) * 0.52),
+      foot: cy + 1.12 * R + 30 + 150 - 14,
+      fx: [xL, xR],
+      cz: port ? 96 : 100,
+    };
+  }
+  // a tall screen: the dials stacked down the middle
+  function column(w, h) {
+    const HB = 44,
+      BL = 190,
+      xL = BL + 30,
+      xR = w - BL - 30,
+      foot = h - 60,
+      top = 150,
+      unit = (foot - 150 - top) / 3,
+      R = Math.min((xR - xL) / 2.3, (unit - 24 - 34 - 34) / 2.66),
+      cbh = Math.max(56, R * 0.42),
+      used = 24 + cbh + 34 + 2.24 * R,
+      gap = (unit - used) / 2,
+      dials = [0, 1, 2].map(k => [w / 2, top + unit * k + gap + 24 + cbh + 34 + 1.12 * R]);
+    return {
+      HB,
+      BL,
+      xL,
+      xR,
+      R,
+      cbh,
+      cbw: Math.min(R * 2.3, xR - xL),
+      dials,
+      ctr: dials[1],
+      dsl: [dials[1][1], R * 2.2],
+      rows: [0, 1, 2, 3, 4, 5].map(r => 260 + (r * (h - 580)) / 5),
+      bt: 70,
+      foot,
+      fx: [40, w - 40],
+      cz: 120,
+    };
+  }
+  // a squarer upright screen: two dials over one
+  function tri(w, h) {
+    const HB = 40,
+      BL = clamp(w * 0.16, 130, 300),
+      xL = BL + 34,
+      xR = w - BL - 34,
+      avail = h - 130 - HB - 16,
+      R = Math.min((xR - xL) / 4.7, (avail - 286) / 5.32, 190),
+      cbh = Math.max(56, R * 0.42),
+      stack = 2 * (24 + cbh + 34 + 2.24 * R) + 20 + 150,
+      top = 130 + Math.max(0, (avail - stack) / 2),
+      y1 = top + 24 + cbh + 34 + 1.12 * R,
+      y2 = y1 + 1.12 * R + 20 + 24 + cbh + 34 + 1.12 * R,
+      dx = (xR - xL) / 2;
+    return {
+      HB,
+      BL,
+      xL,
+      xR,
+      R,
+      cbh,
+      cbw: Math.min(R * 2.3, dx - 24),
+      dials: [
+        [w / 2 - dx / 2, y1],
+        [w / 2 + dx / 2, y1],
+        [w / 2, y2],
+      ],
+      ctr: [w / 2, (y1 + y2) / 2],
+      dsl: [y1, R * 1.4],
+      rows: [0, 1, 2, 3, 4, 5].map(r => 160 + (r * (h - 320)) / 5),
+      bt: Math.min(64, ((h - 320) / 5) * 0.52),
+      foot: y2 + 1.12 * R + 30 + 150 - 14,
+      fx: [xL, xR],
+      cz: 100,
+    };
+  }
+  let gk = '',
+    G = null;
   function geo(w, h, port) {
-    // landscape: the door between the readers (left) and the status and count (right), narrower on 4:3
-    if (!port) return { port, R: clamp((w - 660) / 2.4, 210, 296), cx: w / 2, cy: 470, kw: w < 1400 ? 236 : 290 };
-    // a tall screen: the door between the code block and the readers, the readers and the count at the foot
-    const R = clamp((h - 880) / 2 / 1.22, 190, (w / 2 - 70) / 1.2),
-      cy = (400 + h - 480) / 2;
-    return { port, R, cx: w / 2, cy, ky: Math.max(h - 420, cy + R * 1.22 + 30) };
-  }
-  // a giant kanji between double rules, as 提訴 / 決議
-  function corner(s, x, y, fs, al) {
-    const f = FM(fs, 900),
-      tw = MW(s, f) + 8,
-      lx = al === 'right' ? x - tw : x;
-    FR(lx, y, tw, 3, A('g'));
-    FR(lx, y + 8, tw, 1.5, A('g'));
-    TI(s, al === 'right' ? x - 4 : x + 4, y + 16 + fs * 0.5, f, A('a'), al, 'middle');
-    FR(lx, y + fs + 20, tw, 1.5, A('g'));
-    FR(lx, y + fs + 26, tw, 3, A('g'));
-    return tw;
+    const key = `${w}|${h}`;
+    if (key === gk) return G;
+    gk = key;
+    let g = row(w, h, port);
+    if (port) for (const c of [column(w, h), tri(w, h)]) if (c.R > g.R * 1.05) g = c;
+    g.BS = Math.max(g.BL * 0.3, 88); // a drawn bolt's stub
+    g.de = g.BS + 14; // the door's edge, in from the frame's edge
+    Object.assign(g, { w, h, port, m: port ? 40 : 44 });
+    return (G = g);
   }
 
-  // the door: jamb, bolts, seal, rings, index, handwheel; swinging on its left hinge at the end
-  function doorDraw(g, t) {
-    const { cx, cy, R } = g,
-      sw = swing(t),
-      P = (r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
-    // the jamb and the bolts' sockets stay where they are
-    pen(A('a'), 2);
+  /* ------- the fixed board: the bolts' strokes, the door's edges, the title, the captions, the gaskets ------- */
+  const board = {};
+  function paintFixed(g) {
+    const { w, h, HB, BL, bt, de } = g;
+    // the door's edges
+    pen(A('a', 0.8), 2);
     X.beginPath();
-    X.arc(cx, cy, R * 1.2, 0, Math.PI * 2);
-    X.moveTo(cx + R * 1.04, cy);
-    X.arc(cx, cy, R * 1.04, 0, Math.PI * 2);
+    for (const x of [de, w - de]) {
+      X.moveTo(x, HB + 10);
+      X.lineTo(x, h - HB - 10);
+    }
     X.stroke();
-    // the passage behind, once the door moves
-    if (sw > 0) {
-      FR(cx - R * 1.03, cy - R * 1.03, R * 2.06, R * 2.06, '#000');
-      pen(A('a', 0.45), 1.5);
-      X.beginPath();
-      for (const f of [0.82, 0.62, 0.44, 0.28]) {
-        X.moveTo(cx + R * f, cy);
-        X.arc(cx, cy, R * f, 0, Math.PI * 2);
-      }
-      X.stroke();
-      T('開放', cx, cy, FM(R * 0.22, 900), A('g'), 'center', 'middle');
-    }
-    X.save();
-    if (sw > 0) {
-      // the hinge at the jamb's left: the door turns away, seen edge-on as it goes
-      const hx = cx - R * 1.04;
-      X.translate(hx, 0);
-      X.scale(Math.cos(sw * D2R), 1);
-      X.translate(-hx, 0);
-      FR(cx - R, cy - R, R * 2, R * 2, '#000');
-    }
-    // the door's edge, the pressure seal (dashed while it holds)
-    pen(A('a'), 3);
-    X.beginPath();
-    X.arc(cx, cy, R, 0, Math.PI * 2);
-    X.stroke();
-    const p = press(t);
-    if (p > 0) {
-      pen(A('b', 0.35 + (0.65 * p) / P0), 2, [10, 8]);
-      X.beginPath();
-      X.arc(cx, cy, R * 0.94, 0, Math.PI * 2);
-      X.stroke();
-      X.setLineDash([]);
-    }
-    // the bolts: red and reaching into the jamb while they hold, drawn back to an outline
+    // each bolt's stroke, outlined, its number at the edge
     for (let i = 0; i < NB; i++) {
-      const a = (i * Math.PI * 2) / NB,
-        wv = boltW(i, t),
-        st = boltSt(i, t),
-        r0 = R * (0.9 - 0.22 * wv),
-        r1 = r0 + R * 0.26;
-      X.save();
-      X.translate(cx, cy);
-      X.rotate(a);
-      if (st === 'OPEN') SR(-11, -r1, 22, r1 - r0, A('a'), 2);
-      else if (st === 'MOVE' && flip(t, 6)) SR(-11, -r1, 22, r1 - r0, A('r'), 3);
-      else FR(-11, -r1, 22, r1 - r0, A('r'));
-      X.restore();
+      const { s, row: r } = boltAt(i),
+        y = g.rows[r],
+        x0 = s < 0 ? 0 : w - BL - 10;
+      SR(x0 - 2, y - bt / 2 - 5, BL + 12, bt + 10, A('a', 0.45), 1.5);
     }
-    // the lock rings, their notches; the index line at the top
-    for (let k = 0; k < NR; k++) {
-      const [ri0, ro] = RR[k],
-        st = ringSt(k, t),
-        a = ringA(k, t) * D2R,
-        kc = st === 'ALIGNED' ? 'g' : st === 'BLOCKED' ? 'r' : st === 'TURN' || st === 'RESET' ? 'b' : 'a';
-      pen(A(kc), 2);
-      X.beginPath();
-      X.arc(cx, cy, R * ri0, 0, Math.PI * 2);
-      X.moveTo(cx + R * ro, cy);
-      X.arc(cx, cy, R * ro, 0, Math.PI * 2);
-      X.stroke();
-      // the notch: a block across the ring, flashing while it turns
-      if (!((st === 'TURN' || st === 'RESET') && !flip(t, 6))) {
-        const [x0, y0] = P(R * ri0, a),
-          [x1, y1] = P(R * ro, a);
-        pen(A(kc), R * 0.05);
-        L(x0, y0, x1, y1);
-      }
+    // the title, the captions
+    const tt = `VAULT B${lvl}`,
+      sub = `保管庫   DOOR ${pad(door)} // ${NB} BOLTS // 3 KEYS`,
+      ts = g.port ? 30 : 26;
+    FR(g.m - 10, 30, Math.max(mwK(tt, FC(ts, 700)) + ts * 0.9, mwK(sub, FC(ts * 0.72, 700))) + 20, ts * 2.8, '#000');
+    cap(tt, sub, g.m, 40, ts, 'a');
+    T('SEAL  気密', w - g.m, 52, FC(20, 700), A('a'), 'right', 'middle');
+    T('BOLTS DRAWN  閂', g.fx[0], g.foot - g.cz - 22, FC(20, 700), A('a'), 'left', 'middle');
+    // the gaskets along the top and bottom edges: two rules and a row of seal dashes
+    X.fillStyle = A('a');
+    for (const y of [0, h - HB]) {
+      X.fillRect(0, y + 4, w, 3);
+      X.fillRect(0, y + HB - 7, w, 3);
+      for (let j = 0, cw = w / 32; j < 32; j++) X.fillRect(j * cw + cw * 0.2, y + HB / 2 - 5, cw * 0.6, 10);
     }
-    pen(A('w'), 2.5);
-    L(cx, cy - R * 0.17, cx, cy - R * 0.6);
-    // the handwheel
-    const ha = hubA(t) * D2R;
-    pen(A('a'), 3);
+  }
+  // the door's face: the ring field, each dial's fixed tick band and index, the code boxes' captions, the seam
+  function paintFace(g) {
+    const { w, h, R, HB } = g,
+      [mx, my] = g.ctr;
+    X.save();
     X.beginPath();
-    X.arc(cx, cy, R * 0.15, 0, Math.PI * 2);
-    for (let k = 0; k < 6; k++) {
-      const a = ha + (k * Math.PI) / 3;
-      X.moveTo(cx + Math.cos(a) * R * 0.04, cy + Math.sin(a) * R * 0.04);
-      X.lineTo(cx + Math.cos(a) * R * 0.15, cy + Math.sin(a) * R * 0.15);
-    }
+    X.rect(0, HB, w, h - 2 * HB);
+    X.clip();
+    // the ring field round the middle dial, running off the frame
+    const far = Math.hypot(Math.max(mx, w - mx), Math.max(my, h - my));
+    pen(A('a', 0.2), 1.5);
+    X.beginPath();
+    let n = 0;
+    for (let r = R * 1.3; r < far; r += R * 0.16, n++)
+      if (n % 4) {
+        X.moveTo(mx + r, my);
+        X.arc(mx, my, r, 0, TAU);
+      }
+    X.stroke();
+    pen(A('a', 0.38), 2.5);
+    X.beginPath();
+    n = 0;
+    for (let r = R * 1.3; r < far; r += R * 0.16, n++)
+      if (!(n % 4)) {
+        X.moveTo(mx + r, my);
+        X.arc(mx, my, r, 0, TAU);
+      }
+    X.stroke();
+    // the seam
+    pen(A('a', 0.85), 2);
+    X.beginPath();
+    X.moveTo(w / 2 - 4, HB);
+    X.lineTo(w / 2 - 4, h - HB);
+    X.moveTo(w / 2 + 4, HB);
+    X.lineTo(w / 2 + 4, h - HB);
     X.stroke();
     X.restore();
+    g.dials.forEach(([cx, cy], k) => {
+      // a black disc under the dial, then the fixed tick band (a tick every 7.5°, longer every 30°) and two rings
+      X.fillStyle = '#000';
+      X.beginPath();
+      X.arc(cx, cy, R * 1.2, 0, TAU);
+      X.fill();
+      pen(A('a'), 2);
+      X.beginPath();
+      X.arc(cx, cy, R * 1.0, 0, TAU);
+      X.moveTo(cx + R * 0.9, cy);
+      X.arc(cx, cy, R * 0.9, 0, TAU);
+      X.moveTo(cx + R * 0.5, cy);
+      X.arc(cx, cy, R * 0.5, 0, TAU);
+      X.moveTo(cx + R * 0.46, cy);
+      X.arc(cx, cy, R * 0.46, 0, TAU);
+      for (let j = 0; j < 48; j++) {
+        const a = j * 7.5 * D2R,
+          r1 = j % 4 ? R * 0.96 : R * 0.92,
+          c = Math.sin(a),
+          sn = -Math.cos(a);
+        X.moveTo(cx + c * r1, cy + sn * r1);
+        X.lineTo(cx + c * R, cy + sn * R);
+      }
+      X.stroke();
+      // the index: a fat mark at the top
+      X.fillStyle = A('a');
+      X.beginPath();
+      X.moveTo(cx, cy - R * 1.03);
+      X.lineTo(cx - R * 0.09, cy - R * 1.17);
+      X.lineTo(cx + R * 0.09, cy - R * 1.17);
+      X.closePath();
+      X.fill();
+      // the code box's captions
+      const bx = cx - g.cbw / 2,
+        by = cy - 1.12 * R - 34 - g.cbh;
+      FR(bx - 4, by - 30, g.cbw + 8, 28, '#000');
+      // the key, its kanji and its holder, as many as the box's width has room for
+      const kf = FB(19, 900),
+        kw = mwK(`KEY ${k + 1}`, kf),
+        jw = mwK(KJ[k], FM(18, 900)),
+        hs = `HOLDER ${ids[k]}`,
+        hw = mwK(hs, FC(17, 700)),
+        fitAll = kw + jw + hw + 36 <= g.cbw;
+      T(`KEY ${k + 1}`, bx, by - 14, kf, A('a'), 'left', 'middle');
+      if (fitAll || kw + jw + 24 + mwK(ids[k], FC(17, 700)) <= g.cbw)
+        T(KJ[k], bx + kw + 10, by - 14, FM(18, 900), A('a'), 'left', 'middle');
+      T(fitAll ? hs : ids[k], bx + g.cbw, by - 14, FC(17, 700), A('a'), 'right', 'middle');
+    });
   }
 
-  // a key reader: a small box with its number, digits and state; solid once it has its answer
-  function reader(k, x, y, bw, t) {
-    const st = keySt(k, t),
-      { s, red } = keyDigits(k, t),
-      bh = 104,
-      kc = st === 'ACCEPT' ? 'g' : st === 'REJECT' ? 'r' : st === 'READ' ? 'b' : 'a',
-      solid = st === 'ACCEPT' || (st === 'REJECT' && (t - tD > 1.6 || flip(t - tD, 5))),
-      ink = solid ? '#000' : A(kc, st === 'WAIT' ? 0.45 : 1);
-    if (solid) FR(x, y, bw, bh, A(kc));
-    else SR(x + 1, y + 1, bw - 2, bh - 2, ink, st === 'WAIT' ? 1.5 : 2.5);
-    T('KEY ' + (k + 1), x + 12, y + 20, FB(17, 900), ink, 'left', 'middle', 0.9);
-    T(['第一認証', '第二認証', '第三認証'][k], x + bw - 12, y + 20, FM(16, 900), ink, 'right', 'middle');
-    const dw = (bw - 24) / 6;
-    for (let d = 0; d < 6; d++) {
-      const bad = red.includes(d);
-      T(s[d], x + 12 + dw * (d + 0.5), y + 54, FC(34, 700), bad && !solid ? A('r') : ink, 'center', 'middle');
+  // ---- the live parts of the door's face: each dial's ring band and centre, each code box ----
+  function dial(g, k, t, lt) {
+    const [cx, cy] = g.dials[k],
+      R = g.R,
+      a = dialA(k, t),
+      st = dialSt(k, t),
+      kk = st === 'ALIGNED' ? 'g' : st === 'BLOCKED' ? 'r' : 'a',
+      c = A(kk),
+      r0 = R * 0.73,
+      bw = R * 0.24,
+      gap = 9 * D2R,
+      base = (a - 90) * D2R;
+    // the ring band, its notch a gap at the offset
+    pen(c, bw);
+    X.lineCap = 'butt';
+    X.beginPath();
+    X.arc(cx, cy, r0, base + gap, base + TAU - gap);
+    X.stroke();
+    // its ticks, turning with it
+    pen('#000', 3);
+    X.beginPath();
+    for (let j = 1; j < 24; j++) {
+      const q = base + (j * TAU) / 24,
+        ci = Math.cos(q),
+        si = Math.sin(q),
+        ri = j % 3 ? r0 + bw * 0.18 : r0 - bw * 0.3;
+      X.moveTo(cx + ci * ri, cy + si * ri);
+      X.lineTo(cx + ci * (r0 + bw * 0.5), cy + si * (r0 + bw * 0.5));
     }
-    const word = st === 'WAIT' ? 'STANDBY' : st === 'READ' ? 'READING' : st === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED';
-    if (st !== 'READ' || flip(t, 3)) T(word, x + 12, y + 86, FB(17, 900), ink, 'left', 'middle', 0.9);
+    X.stroke();
+    // the notch's key: a bar across the gap, white while the dial turns
+    {
+      const ci = Math.cos(base),
+        si = Math.sin(base);
+      pen(st === 'TURNING' || st === 'RESET' ? A('w') : c, 5);
+      X.beginPath();
+      X.moveTo(cx + ci * (r0 - bw * 0.75), cy + si * (r0 - bw * 0.75));
+      X.lineTo(cx + ci * (r0 + bw * 0.75), cy + si * (r0 + bw * 0.75));
+      X.stroke();
+    }
+    // the centre: the offset, the state
+    const off = `${a < 0 ? '−' : a > 0 ? '+' : ''}${Math.abs(a).toFixed(1)}°`,
+      fz = R * 0.2;
+    TI(off, cx, cy + fz * 0.3, FB(fz / 0.72, 900), c, 'center', 'alphabetic', 0.72);
+    const blinkOff = (st === 'BLOCKED' && !flip(lt - tD, 5) && lt - tD < 1.6) || (st === 'TURNING' && !flip(lt, 6));
+    if (!blinkOff) TI(st, cx, cy + fz * 1.15, FB(Math.max(14, R * 0.085), 900), c, 'center', 'middle');
+  }
+  function codeBox(g, k, t, lt) {
+    const [cx, cy] = g.dials[k],
+      { cbw, cbh, R } = g,
+      x = cx - cbw / 2,
+      y = cy - 1.12 * R - 34 - cbh,
+      st = keySt(k, t),
+      { s, red } = keyDigits(k, t),
+      sw = st === 'REJECT' && !(lt - tD > 1.6 || flip(lt - tD, 5)), // the rejection's black cel
+      bg = st === 'ACCEPT' ? A('g') : st === 'REJECT' ? (sw ? '#000' : A('r')) : '#000',
+      ink = st === 'ACCEPT' ? '#000' : st === 'REJECT' ? (sw ? A('r') : '#000') : A('a', st === 'WAIT' ? 0.5 : 1);
+    FR(x, y, cbw, cbh, bg);
+    SR(x + 2, y + 2, cbw - 4, cbh - 4, st === 'REJECT' ? A('r') : st === 'ACCEPT' ? A('g') : A('a'), 3.5);
+    const dw = (cbw - 24) / 6,
+      dz = cbh * 0.58,
+      f = FB(dz / 0.72, 900);
+    for (let d = 0; d < 6; d++) {
+      const dx = x + 12 + dw * (d + 0.5),
+        isBad = red.includes(d);
+      if (isBad) FR(dx - dw * 0.42, y + cbh * 0.12, dw * 0.84, cbh * 0.76, sw ? A('r') : '#000');
+      if (s[d] === '-') FR(dx - dw * 0.2, y + cbh / 2 - 3, dw * 0.4, 6, ink);
+      else TI(s[d], dx, y + cbh / 2 + dz / 2, f, isBad ? (sw ? '#000' : A('r')) : ink, 'center', 'alphabetic', 0.8);
+    }
+    if (st === 'READ' && flip(lt, 3)) FR(x + cbw - 16, y + 10, 6, cbh - 20, A('a'));
+  }
+  function face(g, t, lt) {
+    for (let k = 0; k < NR; k++) {
+      dial(g, k, t, lt);
+      codeBox(g, k, t, lt);
+    }
+  }
+
+  // a bolt: a fat red bar in from its edge with a cut orange tip (29739), its number on it; drawn, an orange stub
+  function bolt(g, i, t) {
+    const { s, row: r } = boltAt(i),
+      y = g.rows[r],
+      bt = g.bt,
+      wv = boltW(i, t),
+      L = g.BS + (g.BL - g.BS) * (1 - wv),
+      home = wv < 1,
+      k = bt * 0.5,
+      tip = Math.min(bt * 0.7, L * 0.3),
+      num = (s < 0 ? 0 : 6) + r + 1,
+      X0 = s < 0 ? 0 : g.w;
+    X.save();
+    X.translate(X0, y);
+    X.scale(-s, 1); // the bar runs in from x = 0 toward +x (mirrored on the right)
+    FR(-12, -bt / 2 - 3, L + 15, bt + 6, '#000');
+    // home, the bar stops short of its tip; drawn, the stub is cut at the tip's slant
+    const e = home ? L - tip - 6 : L;
+    X.fillStyle = A(home ? 'r' : 'a');
+    X.beginPath();
+    X.moveTo(-10, -bt / 2);
+    X.lineTo(e, -bt / 2);
+    X.lineTo(e - k, bt / 2);
+    X.lineTo(-10, bt / 2);
+    X.closePath();
+    X.fill();
+    if (home) {
+      X.fillStyle = A('a');
+      X.beginPath();
+      X.moveTo(L - tip, -bt / 2);
+      X.lineTo(L, -bt / 2);
+      X.lineTo(L - k, bt / 2);
+      X.lineTo(L - tip - k, bt / 2);
+      X.closePath();
+      X.fill();
+    }
+    X.restore();
+    TI(
+      `B${pad(num)}`,
+      s < 0 ? 14 : g.w - 14,
+      y + 1,
+      FB(Math.min(20, bt * 0.36), 900),
+      '#000',
+      s < 0 ? 'left' : 'right',
+      'middle'
+    );
+  }
+
+  // the ending's slab over the dials (the row, the middle one, the upper two), cutting in at t0: swapping its
+  // colour and black 2.5 times a second, then held. Denied, red 認証拒否 / ACCESS DENIED; open, green 解錠 / UNLOCKED
+  function slab(g, lt, t0, k, jp, en) {
+    const { xL, xR } = g,
+      [cy, bh] = g.dsl,
+      bw = xR - xL,
+      on = lt - t0 > 1.6 || flip(lt - t0, 5),
+      F = on ? A(k) : '#000',
+      ink = on ? '#000' : A(k);
+    FR(xL - 10, cy - bh / 2 - 10, bw + 20, bh + 20, '#000');
+    FR(xL, cy - bh / 2, bw, bh, F);
+    if (!on) SR(xL + 3, cy - bh / 2 + 3, bw - 6, bh - 6, A(k), 6);
+    const jz = fitJ(jp, bw - 80, bh * 0.38);
+    TI(jp, (xL + xR) / 2, cy - bh * 0.14, FM(jz, 900), ink, 'center', 'middle');
+    big(en, (xL + xR) / 2, cy + bh * 0.36, fitH(en, bw - 80, bh * 0.26), ink, 'center');
   }
 
   return flickered({
@@ -338,77 +592,39 @@ EVN('vault', { tv: 1.2, eoe: 1.3, rb: 1.0 }, 'tension', () => {
         tq = quant(lt, 12),
         { mode, inv } = stMode(lt),
         [sme, smj, smk] = SM[mode],
-        drawn = Array.from({ length: NB }, (_, i) => boltSt(i, tq) === 'OPEN').filter(Boolean).length,
-        nAcc = [0, 1, 2].filter(k => keySt(k, lt) === 'ACCEPT').length,
-        m = port ? 40 : 30;
+        drawn = Array.from({ length: NB }, (_, i) => boltW(i, tq) === 1).filter(Boolean).length,
+        key = `${w}x${h}|${E.id}|${fontKey()}`;
 
-      // the frame
-      SR(m, m, w - m * 2, h - m * 2, A('a'), 2);
-      doorDraw(g, tq);
+      // ---- the door's face (its fixed parts and the fixed board one picture), the ending's slab ----
+      putBoard(
+        boardLayer(board, w, h, key, () => {
+          paintFace(g);
+          paintFixed(g);
+        })
+      );
+      face(g, tq, lt);
+      if (denied && lt >= tD) slab(g, lt, tD, 'r', '認証拒否', 'ACCESS DENIED');
+      if (!denied && lt >= tV1) slab(g, lt, tV1, 'g', '解錠', 'UNLOCKED');
 
-      const code = [
-        `FILE : VAULT_B${lvl}`,
-        `DOOR : ${pad(door)}  //  BOLTS ${NB}`,
-        `KEYS : ${nAcc} / 3`,
-        `SEAL : ${press(tq)} kPa`,
-        'PRIORITY : AAA',
-      ];
-      const codeBlock = (x, y) => {
-        T(`CODE : ${lvl}-${pad(door)}${ids[0].slice(0, 2)}`, x, y, FC(36, 700), A('a'));
-        code.forEach((s, i) => T(s, x, y + 38 + i * 27, FC(21, 700), A('a')));
-      };
-      const status = (x, y, al) => {
-        lbox(smj, x, y, 34, smk, inv, al, null);
-        T(sme, x, y + 76, FB(16, 900), A(smk), al, 'middle', 0.9);
-      };
-      const count = (x, y, al) =>
-        mbox(
-          [
-            ['BOLTS WITHDRAWN', 0.62],
-            [pad(drawn) + ' / ' + NB, 1.6],
-          ],
-          x,
-          y,
-          32,
-          drawn === NB ? 'g' : 'a',
-          al
-        );
-      if (!port) {
-        corner('保管庫', 66, 60, 74, 'left');
-        corner('解錠', w - 66, 60, 74, 'right');
-        codeBlock(70, 230);
-        status(w - 70, 232, 'right');
-        [0, 1, 2].forEach(k => reader(k, 70, 448 + k * 128, g.kw, lt));
-        count(w - 70, 704, 'right');
-      } else {
-        corner('保管庫', 70, 70, 80, 'left');
-        corner('解錠', w - 70, 70, 80, 'right');
-        codeBlock(76, 250);
-        status(w - 76, 250, 'right');
-        const ky = g.ky,
-          bw = (w - 152 - 40) / 3;
-        [0, 1, 2].forEach(k => reader(k, 76 + k * (bw + 20), ky, bw, lt));
-        count(w - 76, ky + 140, 'right');
-      }
+      // ---- the bolts ----
+      for (let i = 0; i < NB; i++) bolt(g, i, tq);
 
-      // the end: UNLOCKED, or ACCESS DENIED, as a card over the door, on and off at 2.5 a second, then held
-      const end =
-        !denied && lt >= tV1
-          ? ['UNLOCKED', '解錠', 'g', tV1, 1.2]
-          : denied && lt >= tD
-            ? ['ACCESS DENIED', '認証拒否', 'r', tD, 1.6]
-            : null;
-      if (end && (lt - end[3] > end[4] || flip(lt - end[3], 5))) {
-        const cw = Math.min(w - 140, 900),
-          ch = 220,
-          { cx } = g,
-          cy = g.cy + g.R * 0.6;
-        FR(cx - cw / 2 - 10, cy - ch / 2 - 10, cw + 20, ch + 20, '#000');
-        FR(cx - cw / 2, cy - ch / 2, cw, ch, A(end[2]));
-        const ef = Math.min(100, fit(end[0], z => FB(z, 900), cw - 80, 999, 0.62) * 0.72);
-        big(end[0], cx, cy + 30, ef, '#000', 'center');
-        TI(end[1], cx, cy + 72, FM(40, 900), '#000', 'center', 'middle');
-      }
+      // ---- the seal's pressure, the bolts drawn (giant), the status ----
+      const p = press(tq),
+        sk = p === 0 ? 'g' : 'a',
+        pz = g.port ? 50 : 44;
+      FR(w - g.m - 230, 66, 240, pz + 16, '#000');
+      TI('kPa', w - g.m, 72 + pz, FB(pz * 0.42, 900), A(sk), 'right', 'alphabetic', 0.8);
+      TI(pad(p, 3), w - g.m - pz * 0.95, 72 + pz, FB(pz / 0.72, 900), A(sk), 'right', 'alphabetic', 0.72);
+      const bk = drawn === NB ? 'g' : denied && lt >= tD ? 'r' : 'a',
+        cz = g.cz,
+        cs = `${pad(drawn)}/${NB}`,
+        cf = FB(cz / 0.72, 900);
+      FR(g.fx[0] - 10, g.foot - cz - 10, mwK(cs, cf) * 0.72 + 20, cz + 20, '#000');
+      TI(cs, g.fx[0], g.foot, cf, A(bk), 'left', 'alphabetic', 0.72);
+      const sz = g.port ? 38 : 34;
+      lbox(smj, g.fx[1], g.foot - cz * 0.55 - sz * 1.45, sz, smk, inv, 'right', '#000');
+      TI(sme, g.fx[1], g.foot - 4, FB(Math.max(16, sz * 0.55), 900), A(smk), 'right', 'alphabetic', 0.9);
       X.restore();
     },
   });

@@ -7,7 +7,8 @@ import { EV } from './registry.js';
 
 // v1-S29 / v3-S28 / v4-S44: the MAGI network map. Five foreign MAGI copies hack toward Tokyo-3 across a funnel of
 // gradient barrier walls. Two cels alternate on every anime frame for the whole shot: A carries the blue intrusion
-// web (a fresh random set on every appearance), B the clean map with the two COLLAPSING tags.
+// web (a fresh random set on every appearance), B the clean map. The two COLLAPSING tags were B's; since 2026-12-15
+// they stay on both, over the web (owner).
 const OR = '#ff8a2a',
   // slots of one MAGI unit in its own frame (upright, as MATSUSHIRO): two tall slots on top, one below
   SLOT = [
@@ -461,19 +462,19 @@ EV('netmap', { tv: 2, eoe: 1.8, rb: 1.2 }, 'battle', () => {
         if (k === 'g') tag(s, x, y, z, a);
         else if (k === 't') T(s, x, y, FC(22, 700), OR, z, 'middle');
         else T(s, x, y, FB(40, 900), '#ffae30', 'center', 'middle', 0.86);
-      // cel B: the main barrier is giving way on both flanks
-      if (!celA) {
-        once('x', true, () => sfx('alarm'));
-        L.col.forEach(([x, y]) => {
-          rrect(x - 90, y - 27, 180, 52, 10);
-          X.fillStyle = '#a5081d';
-          X.fill();
-          X.strokeStyle = '#ff3a4a';
-          X.lineWidth = 3;
-          X.stroke();
-          T('COLLAPSING', x, y, FC(30, 700), '#ff6070', 'center', 'middle');
-        });
-      }
+      // the main barrier is giving way on both flanks. In the footage the tags are on cel B only, so they flicker
+      // at half strength under the blue web; the owner wants them solid and on top (2026-12-15), so they are drawn
+      // on both cels, last
+      if (!celA) once('x', true, () => sfx('alarm'));
+      L.col.forEach(([x, y]) => {
+        rrect(x - 90, y - 27, 180, 52, 10);
+        X.fillStyle = '#a5081d';
+        X.fill();
+        X.strokeStyle = '#ff3a4a';
+        X.lineWidth = 3;
+        X.stroke();
+        T('COLLAPSING', x, y, FC(30, 700), '#ff6070', 'center', 'middle');
+      });
       X.restore();
     },
   };

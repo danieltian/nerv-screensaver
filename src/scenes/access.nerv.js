@@ -1,13 +1,15 @@
 import { X } from '../core/canvas.js';
-import { A } from '../core/era.js';
-import { chance, flip, mkOnce, pad, pick, quant, ri, rr, shuffle, strobe } from '../core/util.js';
-import { FB, FC, FM, MW, T } from '../core/type.js';
-import { FR, SR, flickered, lbox } from '../core/draw.js';
+import { A, E } from '../core/era.js';
+import { chance, flip, mkOnce, pad, pick, quant, ri, rr, shuffle } from '../core/util.js';
+import { FB, FC, FM, FX, MW, T, TI, fit, fontKey } from '../core/type.js';
+import { FR, flickered, lbox } from '../core/draw.js';
+import { boardLayer, putBoard } from '../core/layer.js';
 import { big, cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
-/* ---------- the floor plan, in a 10 × 12 grid (as the original) ---------- */
+/* the floor plan in a 10 × 12 grid, as the original: rooms x0, y0, x1, y1 and the door [u, v, wall] ('v': in a
+   wall of constant u, 'h': of constant v); the stair cores, the lift lobby and its four lifts */
 const ROOMS = [
   [0.2, 0.2, 4.2, 2.4, [4.2, 1.3, 'v']],
   [0.2, 2.4, 4.2, 4.6, [4.2, 3.5, 'v']],
@@ -18,16 +20,11 @@ const ROOMS = [
   [5.8, 5.8, 9.8, 8.0, [5.8, 6.9, 'v']],
   [6.8, 8.0, 9.8, 10.6, [6.8, 9.95, 'v']],
 ];
-const HALLS = [
-    [4.2, 0.2, 5.8, 9.4],
-    [0.2, 4.6, 9.8, 5.8],
-    [3.2, 9.4, 6.8, 10.6],
-  ],
-  LOBBY = [0.2, 10.6, 9.8, 11.8],
-  CORES = [
+const CORES = [
     [3.2, 8.0, 4.2, 9.4],
     [5.8, 8.0, 6.8, 9.4],
   ],
+  LOBBY = [0.2, 10.6, 9.8, 11.8],
   LIFTS = [
     [0.55, 10.95, 1.55, 11.7],
     [1.75, 10.95, 2.75, 11.7],
@@ -46,45 +43,43 @@ const RN = [
   ['RECORDS', '記録室'],
   ['CRYPTO', '暗号室'],
 ];
-const LVN = [
-  ['NORMAL', '平常'],
-  ['CAUTION', '注意'],
-  ['ALERT', '警戒'],
-  ['BREACH', '侵入'],
-  ['LOCKDOWN', '封鎖'],
-];
-const lvK = n => (n <= 1 ? 'g' : n <= 3 ? 'b' : 'r');
 
-/* a short portrait or narrow landscape screen: the layout drawn at its least size (900 × H0, or 1200 × 900) and
-   scaled down to fit, centred on the black */
-function fitStage({ w, h, port }, H0) {
-  const s = port ? Math.min(1, h / H0) : Math.min(1, w / 1200);
-  if (s < 1) {
-    if (port) {
-      X.translate((w - w * s) / 2, 0);
-      h = H0;
-    } else {
-      X.translate(0, (h - h * s) / 2);
-      w = 1200;
-    }
-    X.scale(s, s);
-  }
-  return { w, h, port };
-}
+// fit() and MW() remembered per string, font, width and font state: measured once, not on every frame
+const MEMO = new Map();
+const mem = (k, f) => {
+  k += '|' + fontKey();
+  let v = MEMO.get(k);
+  if (v === undefined) MEMO.set(k, (v = f()));
+  return v;
+};
+const fitB = (s, mw, sx = 0.62) => mem(`b|${s}|${Math.round(mw)}|${sx}`, () => fit(s, z => FB(z, 900), mw, 999, sx));
+const fitM = (s, mw) => mem(`m|${s}|${Math.round(mw)}`, () => fit(s, z => FM(z, 900), mw, 999));
+const mwK = (s, f) => mem(`w|${s}|${f}`, () => MW(s, f));
+// an lbox's width, without drawing it
+const lboxW = (s, fs) => mwK(s, FX(s, fs, 700)) + fs * 0.9;
 
-/* Access control, NERV version: the PASSWORD prompt (72833) and the LOST card (89841). The left of the screen is a
-   black terminal: one word and a cursor, BADGE ▮; at each read the badge's number types itself in on twos, the gate
-   and its clearance above it, the answer under it (ACCESS GRANTED, green). A refusal cuts in as a LOST-style card:
-   a red slab with DENIED giant in black across it, flashing on its first frames; the forced door is a FORCED card
-   swapping red and black; the end a SECURED card (red) or a RELEASED card (green, the false trigger), flashing three
-   times and held.
-   - the level's floor plan on the right as one thin line drawing (rooms, the spine, the cross corridor, the
-     checkpoint, the lobby), each gate a small square: outlined when secure, green open, red when refused, forced or
-     locked. The lockdown sweeps out from the forced door behind a thin red ring, one gate a drawing, and the
-     corridors turn red; on a false trigger a green ring unlocks them the same way;
-   - the alert level boxed at the top right, the head count big at the foot (frozen by the lockdown), the granted and
-     denied counts beside it, the stage boxed under the terminal.
-   Same level, gates, log, timeline, variants (?v=secured|false) and sounds as the original (access.js). */
+/* Badge control (access), NERV version: the MAGI board (5072 / 119673: flat polygons with fat outlines and their
+   names on them, fat orange connectors across the black between them to a boxed label at the hub). The level's
+   floor plan fills the frame (lying on its side on a wide screen, upright on a tall one):
+   - the rooms are flat dim polygons, the corner towards the hub cut as the MAGI board's, each with its code, boxed
+     name and clearance; the stair cores hatched, the lift lobby with its four lifts; a + grid in the black;
+   - the corridors are fat connectors (the spine, the cross corridor, the checkpoint), each door a short stub off
+     them; the level's code boxed at the hub where they cross;
+   - every door, exit and turnstile is a gate bar on its wall with its number boxed beside it: amber while secure,
+     green while open. Each badge read happens at its door, on the corridor side: a green tick for a grant, a red
+     block for a refusal; the intruder's refusals at one door count up on theirs (×1 … ×4) and stay;
+   - the forced door's bar and its FORCED tag blink two-cel; then the lockdown sweeps out from it, a thin red ring
+     stepping on twos from gate to gate, each bar turning red and thick, each room filling red with its name in black
+     as its door seals (the MELCHIOR plate), the corridors red;
+   - at the side (above and below the plan on a tall screen): the boxed title, GATES LOCKED giant, the status slab,
+     the last badge read, the granted and denied counts and a legend of the gate marks. It ends on LEVEL SECURED /
+     区画封鎖, or (?v=false|secured) on FALSE TRIGGER — RELEASED / 誤検知 解除, the gates unlocking in the same sweep
+     behind a green ring and traffic resuming.
+   Nothing large flashes: a read marks only its door; the rooms turn red one at a time and never back and forth; the
+   status slab (a twentieth of the screen) cuts in three times at most in a stage's first second and not at all when
+   the stage before it lasted under a second. So no second has more than three large screen changes (the
+   photosensitivity limit the full-screen cards of round two had to be budgeted against).
+   Same random draws, timeline and sounds as the original (access.js). */
 EVN('access', { tv: 1.2, eoe: 1.4, rb: 1.0 }, 'tension', () => {
   const once = mkOnce(),
     pin = new URLSearchParams(location.search).get('v'),
@@ -199,43 +194,11 @@ EVN('access', { tv: 1.2, eoe: 1.4, rb: 1.0 }, 'tension', () => {
   const GR = rows.filter(r => r.t >= 0 && r.res === 'GRANTED'),
     DN = rows.filter(r => r.t >= 0 && r.res === 'DENIED'),
     READS = rows.filter(r => r.t >= 0 && (r.res === 'GRANTED' || r.res === 'DENIED'));
-  const persAt = q => {
-      let p = P0;
-      for (const r of GR) if (r.t <= q && r.dir) p += r.dir === 'IN' ? 1 : -1;
-      return p;
-    },
-    countAt = (L, q) => {
-      let n = 0;
-      for (const r of L) if (r.t <= q) n++;
-      return n;
-    },
-    lastAt = (gi, q) => {
-      let e = null;
-      for (const r of rows) {
-        if (r.t > q) break;
-        if (r.g === gi) e = r;
-      }
-      return e;
-    },
-    alertAt = q => {
-      if (fals && q >= T_END + 0.5) return Math.max(1, 4 - Math.floor((q - T_END - 0.5) * 4));
-      if (q >= T_LOCK) return 5;
-      if (q >= T_FORCE) return 4;
-      if (q >= T_DENY + 2 * DG) return 3;
-      if (q >= T_DENY) return 2;
-      return 1;
-    },
-    gateAt = (i, q) => {
-      const locked = q >= lockT(i) && !(fals && q >= unlockT(i));
-      if (locked) return 'lock';
-      if (i === tgt && q >= T_FORCE && !(fals && q >= T_END)) return 'forced';
-      const e = lastAt(i, q);
-      if (e && q - e.t < 0.9 && (!fals || e.t >= T_END || q < T_LOCK)) {
-        if (e.res === 'GRANTED') return 'open';
-        if (e.res === 'DENIED') return 'deny';
-      }
-      return 'sec';
-    };
+  const countAt = (L, q) => {
+    let n = 0;
+    for (const r of L) if (r.t <= q) n++;
+    return n;
+  };
   const STG = [
     ['NORMAL TRAFFIC', '通常運用', 'g'],
     ['INVALID CREDENTIAL', '認証失敗', 'b'],
@@ -247,43 +210,501 @@ EVN('access', { tv: 1.2, eoe: 1.4, rb: 1.0 }, 'tension', () => {
   const stageAt = q => (q >= T_END ? (fals ? 5 : 4) : q >= T_LOCK ? 3 : q >= T_FORCE ? 2 : q >= T_DENY ? 1 : 0),
     stT = [0, T_DENY, T_FORCE, T_LOCK, T_END, T_END];
 
-  /* ---------- layout ---------- */
-  function lay(w, h, port) {
-    if (!port) {
-      const pw = Math.min(500, w * 0.33),
-        k = Math.min(pw / 10, 640 / 12),
-        px = w - 60 - 10 * k;
-      return {
-        plan: [px, 170, k],
-        term: [60, 200, px - 120, 450],
-        title: [60, 44],
-        alert: [w - 60, 40],
-        stage: [60, 686],
-        pers: [60, 868],
-        cnt: [330, 868],
-      };
+  /* ---------- the gates at time q (as the original's gateAt) ---------- */
+  const lastAt = (gi, q) => {
+      let e = null;
+      for (const r of rows) {
+        if (r.t > q) break;
+        if (r.g === gi) e = r;
+      }
+      return e;
+    },
+    lockedAt = (i, q) => q >= lockT(i) && !(fals && q >= unlockT(i)),
+    gateAt = (i, q) => {
+      if (lockedAt(i, q)) return 'lock';
+      if (i === tgt && q >= T_FORCE && !(fals && q >= T_END)) return 'forced';
+      const e = lastAt(i, q);
+      if (e && q - e.t < 0.9 && (!fals || e.t >= T_END || q < T_LOCK)) {
+        if (e.res === 'GRANTED') return 'open';
+        if (e.res === 'DENIED') return 'deny';
+      }
+      return 'sec';
+    },
+    // the refusals counted on a gate's red block: the intruder's at the target door, kept from the first one (until
+    // a false trigger is cleared); elsewhere one, for 0.9 s; with the time of the last (it cuts in on it)
+    denyAt = (i, q) => {
+      let n = 0,
+        t0 = 0;
+      for (const r of DN) {
+        if (r.t > q) break;
+        if (r.g === i) {
+          n++;
+          t0 = r.t;
+        }
+      }
+      if (!n) return null;
+      if (i === tgt) return fals && q >= T_END ? null : [n, t0];
+      return q - t0 < 0.9 ? [1, t0] : null;
+    },
+    lockedN = q => {
+      let n = 0;
+      for (let i = 0; i < NG; i++) if (lockedAt(i, q)) n++;
+      return n;
+    },
+    corrRed = q => q >= T_LOCK && !(fals && q >= T_END + 0.5 + SWEEP);
+
+  /* ---------- geometry: the plan (u across, v down; lying on its side on a wide screen) and the readouts ---------- */
+  let G = null;
+  function geo(w, h, port) {
+    if (G && G.w === w && G.h === h) return G;
+    const wide = !port,
+      m = port ? 36 : 44,
+      L = 26;
+    let R, Tp, B, cx, cw, bot;
+    if (wide) {
+      cw = Math.min(520, Math.max(380, w * 0.3));
+      cx = w - m - cw;
+      R = cx - 40;
+      Tp = 26;
+      B = h - 26;
+    } else {
+      bot = Math.min(420, Math.max(290, h * 0.21));
+      R = w - 26;
+      Tp = 300;
+      B = h - bot;
     }
-    const k = Math.max(16, Math.min((w - 140) / 10, (h - 1030) / 12)),
-      px = (w - 10 * k) / 2;
-    return {
-      plan: [px, 750, k],
-      term: [40, 260, w - 80, 370],
-      title: [50, 50],
-      alert: [w - 50, 150],
-      stage: [50, 652],
-      pers: [50, h - 70],
-      cnt: [340, h - 70],
+    const ku = (wide ? B - Tp : R - L) / 9.6,
+      kv = (wide ? R - L : B - Tp) / 11.6,
+      P = (u, v) => (wide ? [L + (v - 0.2) * kv, Tp + (u - 0.2) * ku] : [L + (u - 0.2) * ku, Tp + (v - 0.2) * kv]),
+      RC = (u0, v0, u1, v1) => {
+        const [a, b] = P(u0, v0),
+          [c, d] = P(u1, v1);
+        return [Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b)];
+      },
+      D = ([du, dv]) => (wide ? [dv, du] : [du, dv]),
+      hub = P(5.0, 5.2),
+      ga = 7; // half the gutter between neighbouring rooms
+    // a room: its rectangle less the gutter, the corner nearest the hub cut (the MAGI board's polygons)
+    const poly = (r, cut = true) => {
+      const [x, y, rw, rh] = RC(r[0], r[1], r[2], r[3]),
+        x0 = x + ga,
+        y0 = y + ga,
+        x1 = x + rw - ga,
+        y1 = y + rh - ga,
+        c = Math.min(x1 - x0, y1 - y0) * 0.3,
+        K = [
+          [x0, y0],
+          [x1, y0],
+          [x1, y1],
+          [x0, y1],
+        ];
+      let ci = -1,
+        best = 1e9;
+      if (cut)
+        K.forEach(([a, b], k) => {
+          const d = Math.hypot(a - hub[0], b - hub[1]);
+          if (d < best) {
+            best = d;
+            ci = k;
+          }
+        });
+      const pts = [];
+      K.forEach(([a, b], k) => {
+        if (k !== ci) return pts.push([a, b]);
+        const [pa, pb] = K[(k + 3) % 4],
+          [na, nb] = K[(k + 1) % 4];
+        pts.push([a + Math.sign(pa - a) * c, b + Math.sign(pb - b) * c]);
+        pts.push([a + Math.sign(na - a) * c, b + Math.sign(nb - b) * c]);
+      });
+      return { pts, box: [x0, y0, x1 - x0, y1 - y0] };
     };
+    const rooms = ROOMS.map(r => poly(r)),
+      lobby = poly(LOBBY, false),
+      gates = GATES.map(g => {
+        const barH = (g.o === 'v') === wide,
+          len = 0.8 * (g.o === 'v' ? kv : ku) * (g.kind === 'turn' ? 0.72 : g.kind === 'blast' ? 1.3 : 1);
+        return { a: P(g.u, g.v), barH, len, inw: D(g.dir), al: barH ? [1, 0] : [0, 1] };
+      });
+    // the connectors: [u0, v0, u1, v1, width, run off the plan at the start, at the end]
+    const CN = [
+      [5.0, 0.2, 5.0, 9.95, 20, 1, 0],
+      [0.2, 5.2, 9.8, 5.2, 20, 1, 1],
+      [3.2, 9.95, 6.8, 9.95, 16, 0, 0],
+      ...[4.1, 5.0, 5.9].map(u => [u, 9.95, u, 10.6, 14, 0, 0]),
+      ...[0, 1, 2, 4, 5, 6].map(i => [GATES[i].u, GATES[i].v, 5.0, GATES[i].v, 14, 0, 0]),
+    ];
+    const ext = wide ? 40 : 20,
+      conn = CN.map(([u0, v0, u1, v1, wd, o0, o1]) => {
+        let [ax, ay] = P(u0, v0),
+          [bx, by] = P(u1, v1);
+        const vert = Math.abs(ax - bx) < 0.5;
+        if (vert) {
+          if (o0) ay += ay < by ? -ext : ext;
+          if (o1) by += by < ay ? -ext : ext;
+          return [ax - wd / 2, Math.min(ay, by) - wd / 2, wd, Math.abs(by - ay) + wd];
+        }
+        if (o0) ax += ax < bx ? -ext : ext;
+        if (o1) bx += bx < ax ? -ext : ext;
+        return [Math.min(ax, bx) - wd / 2, ay - wd / 2, Math.abs(bx - ax) + wd, wd];
+      });
+    return (G = { w, h, port, wide, m, L, R, Tp, B, cx, cw, bot, ku, kv, P, RC, D, hub, rooms, lobby, gates, conn });
   }
 
-  // a LOST-style card: a slab of colour k with the word giant in black across it, a line under it
-  function card(r, word, sub, k) {
-    const [x, y, w, h] = r,
-      f = FB(100 / 0.72, 900),
-      cz = Math.min(h * 0.5, (100 * (w * 0.88)) / (MW(word, f) * 0.62));
-    FR(x, y, w, h, A(k));
-    big(word, x + w / 2, y + h * 0.5 + cz * 0.42, cz, '#000', 'center', 0.62);
-    T(sub, x + w / 2, y + h * 0.84, FM(Math.min(34, h * 0.08)), '#000', 'center', 'middle');
+  /* ---------- drawing pieces ---------- */
+  const polyPath = pts => {
+    X.beginPath();
+    pts.forEach(([a, b], k) => (k ? X.lineTo(a, b) : X.moveTo(a, b)));
+    X.closePath();
+  };
+  // a room's code, boxed name, Japanese name and clearance, centred away from its door; ink on the dim polygon, or
+  // black on a sealed (red) one
+  function roomLabel(i, g, sealed) {
+    const [x, y, rw, rh] = g.rooms[i].box,
+      gt = g.gates[i],
+      [en, jp] = roomName(i),
+      ink = sealed ? '#000' : A('a'),
+      big0 = g.port ? 30 : 26,
+      fs = Math.max(14, Math.min(big0, fitB(en, rw * 0.74, 0.86))),
+      f = FB(fs, 900),
+      tw = mwK(en, f) * 0.86,
+      bh = fs * 1.3,
+      jz = Math.max(14, Math.min(g.port ? 26 : 22, fitM(jp, rw * 0.7))),
+      cz = g.port ? 19 : 17,
+      // the block's height: code, name box, Japanese
+      hb = cz + 10 + bh + 8 + jz,
+      ext = gt.inw[0] ? rw : rh,
+      cx = x + rw / 2 + gt.inw[0] * ext * 0.1,
+      cy = y + rh / 2 + gt.inw[1] * ext * 0.1,
+      y0 = cy - hb / 2;
+    T(
+      `R-${lvl}${pad(i + 1)}   LV${GATES[i].req}`,
+      cx,
+      y0 + cz * 0.8,
+      FC(cz, 700),
+      sealed ? '#000' : A('a', 0.8),
+      'center'
+    );
+    pen(ink, sealed ? 4 : 3);
+    X.strokeRect(cx - tw / 2 - fs * 0.35, y0 + cz + 10, tw + fs * 0.7, bh);
+    T(en, cx, y0 + cz + 10 + bh / 2 + fs * 0.04, f, ink, 'center', 'middle', 0.86);
+    T(jp, cx, y0 + cz + 18 + bh + jz * 0.86, FM(jz, 900), sealed ? '#000' : A('a', 0.85), 'center');
+  }
+  // a tick in a green box (a grant), centred at x, y
+  function tick(x, y, s) {
+    FR(x - s / 2, y - s / 2, s, s, A('g'));
+    pen('#000', Math.max(3, s * 0.13));
+    X.lineJoin = 'miter';
+    X.beginPath();
+    X.moveTo(x - s * 0.3, y + s * 0.02);
+    X.lineTo(x - s * 0.08, y + s * 0.24);
+    X.lineTo(x + s * 0.32, y - s * 0.24);
+    X.stroke();
+  }
+
+  /* the base: what never changes (the + grid, the level's outline and its ruler ticks, the cores, the lobby and its
+     lifts, the rooms dim, the connectors amber, the hub) */
+  const baseO = {},
+    stateO = {};
+  function paintBase(g) {
+    const { P, RC, ku, kv, wide } = g,
+      ac = A('a');
+    // the + grid, every grid unit
+    pen(A('a', 0.3), 1.5);
+    X.beginPath();
+    for (let u = 0; u <= 10; u++)
+      for (let v = 0; v <= 12; v++) {
+        const [x, y] = P(u, v);
+        X.moveTo(x - 6, y);
+        X.lineTo(x + 6, y);
+        X.moveTo(x, y - 6);
+        X.lineTo(x, y + 6);
+      }
+    X.stroke();
+    // the level's outline, a thin line outside the walls with a tick every half unit
+    {
+      const [x, y, rw, rh] = RC(0.2, 0.2, 9.8, 11.8),
+        o = 12;
+      pen(A('a', 0.55), 2);
+      X.strokeRect(x - o, y - o, rw + 2 * o, rh + 2 * o);
+      X.beginPath();
+      const su = wide ? ku : kv,
+        sv = wide ? kv : ku;
+      for (let k = 0, n = Math.floor(rw / (sv * 0.5)); k <= n; k++) {
+        const tx = x + k * sv * 0.5,
+          tl = k % 2 ? 6 : 12;
+        X.moveTo(tx, y - o);
+        X.lineTo(tx, y - o - tl);
+        X.moveTo(tx, y + rh + o);
+        X.lineTo(tx, y + rh + o + tl);
+      }
+      for (let k = 0, n = Math.floor(rh / (su * 0.5)); k <= n; k++) {
+        const ty = y + k * su * 0.5,
+          tl = k % 2 ? 6 : 12;
+        X.moveTo(x - o, ty);
+        X.lineTo(x - o - tl, ty);
+        X.moveTo(x + rw + o, ty);
+        X.lineTo(x + rw + o + tl, ty);
+      }
+      X.stroke();
+    }
+    // the stair cores: hatched
+    for (const r of CORES) {
+      const [x, y, rw, rh] = RC(...r),
+        b = [x + 7, y + 7, rw - 14, rh - 14];
+      X.save();
+      X.beginPath();
+      X.rect(...b);
+      X.clip();
+      pen(A('a', 0.55), 2);
+      X.beginPath();
+      for (let k = -b[3]; k < b[2]; k += 11) {
+        X.moveTo(b[0] + k, b[1] + b[3]);
+        X.lineTo(b[0] + k + b[3], b[1]);
+      }
+      X.stroke();
+      X.restore();
+      pen(ac, 3);
+      X.strokeRect(...b);
+    }
+    // the lobby: a dim polygon, its lifts outlined and crossed, its name between them
+    {
+      const lb = g.lobby;
+      polyPath(lb.pts);
+      X.fillStyle = A('a', 0.12);
+      X.fill();
+      pen(ac, 4);
+      X.stroke();
+      pen(A('a', 0.7), 2);
+      for (const r of LIFTS) {
+        const [x, y, rw, rh] = RC(...r);
+        X.strokeRect(x, y, rw, rh);
+        X.beginPath();
+        X.moveTo(x, y);
+        X.lineTo(x + rw, y + rh);
+        X.moveTo(x + rw, y);
+        X.lineTo(x, y + rh);
+        X.stroke();
+      }
+      // the name in the free stretch between the left lifts and the turnstiles' tags
+      const [mx, my] = P(3.25, 11.2),
+        fz = Math.min(g.port ? 20 : 18, fitB('LOBBY', Math.min(ku, kv * 1.1) * 0.86, 0.9));
+      T('LOBBY', mx, my - 2, FB(fz, 900), A('a', 0.9), 'center', 'alphabetic', 0.9);
+      T('昇降機', mx, my + fz + 2, FM(fz * 0.95, 900), A('a', 0.8), 'center');
+    }
+    // the rooms: flat dim polygons, fat outlines, their names
+    g.rooms.forEach((r, i) => {
+      polyPath(r.pts);
+      X.fillStyle = '#000';
+      X.fill();
+      X.fillStyle = A('a', 0.16);
+      X.fill();
+      pen(ac, 5);
+      X.lineJoin = 'miter';
+      X.stroke();
+      roomLabel(i, g, false);
+    });
+    // the connectors
+    X.fillStyle = ac;
+    for (const c of g.conn) X.fillRect(...c);
+    hubBox(g, ac);
+  }
+  // the hub: the level's code boxed where the corridors cross (the MAGI board's MAGI)
+  function hubBox(g, c) {
+    const [x, y] = g.hub,
+      s = g.port ? 46 : 40,
+      f = FB(s, 900),
+      bw = Math.max(mwK(`B${lvl}`, f) * 0.9 + 28, 96),
+      bh = s * 0.72 + 50,
+      y0 = y - bh / 2;
+    FR(x - bw / 2, y0, bw, bh, '#000');
+    pen(c, 4);
+    X.strokeRect(x - bw / 2, y0, bw, bh);
+    T(`B${lvl}`, x, y0 + 10 + s * 0.72, f, c, 'center', 'alphabetic', 0.9);
+    T(`ZONE ${zone}`, x, y0 + bh - 9, FC(17, 700), c, 'center');
+  }
+
+  /* the state: the sealed rooms, the corridors once red, every gate's bar, tag, tick and block; drawn again only
+     when something in it changes (at most once an anime frame) */
+  function snap(q) {
+    const s = [],
+      gs = [];
+    for (let i = 0; i < NG; i++) {
+      const st = gateAt(i, q),
+        d = denyAt(i, q);
+      gs.push({ st, d: d ? [d[0], d[1], q - d[1] < 1 / 12] : null });
+      s.push(st[0], d ? d[0] + (q - d[1] < 1 / 12 ? 'c' : '') : '-');
+    }
+    const red = corrRed(q),
+      // the forced door's tag blinks two-cel from the forcing to the end (3 changes a second)
+      fb = q >= T_FORCE && !(fals && q >= T_END) ? flip(q - T_FORCE, 3) : null,
+      fault = fals && q >= T_END;
+    return { gs, red, fb, fault, key: s.join('') + (red ? 'R' : '') + fb + fault };
+  }
+  function paintState(g, S) {
+    // sealed rooms: solid red, their names black (the MELCHIOR plate)
+    g.rooms.forEach((r, i) => {
+      if (S.gs[i].st !== 'lock') return;
+      polyPath(r.pts);
+      X.fillStyle = A('r');
+      X.fill();
+      pen(A('r'), 5);
+      X.stroke();
+      roomLabel(i, g, true);
+    });
+    if (S.red) {
+      X.fillStyle = A('r');
+      for (const c of g.conn) X.fillRect(...c);
+      hubBox(g, A('r'));
+    }
+    const tz = g.port ? 18 : 17,
+      th = tz * 1.45,
+      ts = g.port ? 28 : 26;
+    GATES.forEach((gt, i) => {
+      const { a, barH, len, inw, al } = g.gates[i],
+        { st, d } = S.gs[i],
+        lock = st === 'lock',
+        forced = i === tgt && S.fb !== null,
+        bt = lock ? 18 : 12,
+        bc = st === 'open' ? A('g') : st === 'sec' ? A('a') : A('r'),
+        [bx, by, bw, bh] = barH ? [a[0] - len / 2, a[1] - bt / 2, len, bt] : [a[0] - bt / 2, a[1] - len / 2, bt, len];
+      // the bar: solid, or (forced, off cel) only its outline: the door standing open
+      if (forced && !S.fb && !lock) {
+        pen(A('r'), 3);
+        X.strokeRect(bx + 1.5, by + 1.5, bw - 3, bh - 3);
+      } else FR(bx, by, bw, bh, bc);
+      // a locked bar is edged in black, to stand off its red room
+      if (lock) {
+        pen('#000', 3);
+        X.strokeRect(bx + 1.5, by + 1.5, bw - 3, bh - 3);
+      }
+      // the tag, inside, beside the bar
+      const word = forced ? `${gt.id} FORCED` : i === tgt && S.fault ? `${gt.id} FAULT` : gt.id,
+        tw = lboxW(word, tz),
+        off = bt / 2 + 8,
+        tcx = a[0] + inw[0] * (off + tw / 2),
+        tcy = a[1] + inw[1] * (off + th / 2);
+      if (forced) {
+        // on its cel red with a black edge (it shows on the sealed red room too), off it black
+        FR(tcx - tw / 2, tcy - th / 2, tw, th, S.fb ? A('r') : '#000');
+        pen(S.fb ? '#000' : A('r'), Math.max(1.5, tz * 0.1));
+        X.strokeRect(tcx - tw / 2 + 1, tcy - th / 2 + 1, tw - 2, th - 2);
+        T(word, tcx, tcy + tz * 0.05, FX(word, tz, 700), S.fb ? '#000' : A('r'), 'center', 'middle');
+      } else if (i === tgt && S.fault) lbox(word, tcx, tcy - th / 2, tz, 'a', false, 'center', '#000');
+      else if (lock) {
+        FR(tcx - tw / 2, tcy - th / 2, tw, th, '#000');
+        lbox(word, tcx, tcy - th / 2, tz, 'r', false, 'center', null);
+      } else lbox(word, tcx, tcy - th / 2, tz, st === 'open' ? 'g' : 'a', st === 'open', 'center', '#000');
+      // the reader's answer, on the corridor side beside the stub
+      const side = 7 + 6,
+        ox = a[0] - inw[0] * (8 + ts / 2),
+        oy = a[1] - inw[1] * (8 + ts / 2);
+      if (st === 'open') tick(ox + al[0] * (side + ts / 2), oy + al[1] * (side + ts / 2), ts);
+      if (d) {
+        const s = `×${d[0]}`,
+          f = FB(ts * 0.72, 900),
+          dw = Math.max(ts, mwK(s, f) * 0.9 + 12),
+          cx = ox + al[0] * (side + dw / 2),
+          cy = oy + al[1] * (side + ts / 2);
+        if (d[2]) {
+          pen(A('r'), 3);
+          X.strokeRect(cx - dw / 2 + 1.5, cy - ts / 2 + 1.5, dw - 3, ts - 3);
+        } else {
+          FR(cx - dw / 2, cy - ts / 2, dw, ts, A('r'));
+          T(s, cx, cy + ts * 0.27, f, '#000', 'center', 'alphabetic', 0.9);
+        }
+      }
+    });
+  }
+
+  /* ---------- the readouts ---------- */
+  function slab(x, y, sw, sh, q, st) {
+    const [en, jp, k] = STG[st],
+      since = q - stT[st],
+      prev = st ? stT[st] - stT[Math.min(st - 1, 3)] : 9,
+      on = !st || since >= 2 / 3 || prev < 1 || flip(since, 3),
+      ink = on ? '#000' : A(k);
+    if (on) FR(x, y, sw, sh, A(k));
+    else {
+      pen(A(k), 6);
+      X.strokeRect(x + 3, y + 3, sw - 6, sh - 6);
+    }
+    const ez = Math.min(sh * 0.4, fitB(en, sw - 44) * 0.72),
+      jz = Math.min(sh * 0.3, fitM(jp, sw - 44));
+    big(en, x + 22, y + sh * 0.14 + ez, ez, ink);
+    TI(jp, x + 22, y + sh - sh * 0.13, FM(jz, 900), ink);
+  }
+  // GATES LOCKED, giant; x, y the label's top-left, z the figures' cap height
+  function giant(x, y, z, q) {
+    const nl = lockedN(q),
+      k = q >= T_LOCK ? (fals && q >= T_END + 0.5 ? 'g' : 'r') : 'a',
+      lz = z > 160 ? 24 : 22,
+      f = FB(z / 0.72, 900),
+      s = pad(nl),
+      by = y + lz + 14 + z;
+    T('GATES LOCKED  施錠', x, y + lz, FC(lz, 700), A(k));
+    T(s, x, by, f, A(k), 'left', 'alphabetic', 0.72);
+    const nw = mwK('00', f) * 0.72;
+    T(`/ ${NG}`, x + nw + 18, by, FB((z * 0.34) / 0.72, 900), A(k), 'left', 'alphabetic', 0.8);
+  }
+  function counts(x, y, z, gap, q, stack) {
+    const lz = 20,
+      f = FB(z / 0.72, 900),
+      items = [
+        ['GRANTED  許可', pad(G0 + countAt(GR, q), 4), 'g'],
+        ['DENIED  拒否', pad(D0 + countAt(DN, q), 4), 'r'],
+      ];
+    items.forEach(([l, n, k], i) => {
+      const ix = stack ? x : x + i * gap,
+        iy = stack ? y + i * gap : y;
+      T(l, ix, iy + lz, FC(lz, 700), A(k));
+      T(n, ix, iy + lz + 10 + z, f, A(k), 'left', 'alphabetic', 0.72);
+    });
+  }
+  // the last badge read: its gate, the badge, its clearance and the answer (on the next line where it can't follow
+  // the box)
+  function lastRead(x, y, fs, lt, maxW) {
+    let r = null;
+    for (const e of READS) {
+      if (e.t > lt) break;
+      r = e;
+    }
+    const bw = lbox('LAST READ  読取', x, y, fs, 'a', false, 'left', null);
+    if (!r) return false;
+    const s = `${GATES[r.g].id}   ${r.id}   LV${r.lv}`,
+      f = FC(fs * 1.2, 700),
+      rf = FB(fs * 1.1, 900),
+      sw = mwK(s, f),
+      need = sw + 16 + mwK(r.res, rf) * 0.86,
+      under = bw + 14 + need > maxW,
+      tx = under ? x : x + bw + 14,
+      ty = y + fs * 1.45 * 0.5 + fs * 0.42 + (under ? fs * 1.9 : 0);
+    T(s, tx, ty, f, A('a'));
+    T(r.res, tx + sw + 16, ty, rf, A(r.res === 'GRANTED' ? 'g' : 'r'), 'left', 'alphabetic', 0.86);
+    return under;
+  }
+  // the legend: the marks a gate shows (set smaller where the row would not fit)
+  function legend(x, y, maxW, fs0) {
+    const items = [
+        ['SECURE', 'a', 0],
+        ['OPEN', 'g', 1],
+        ['REFUSED', 'r', 2],
+        ['LOCKED', 'r', 3],
+      ],
+      sw = 30,
+      need = items.reduce((a, [s, , kind]) => a + (kind === 1 || kind === 2 ? 22 : sw) + 30 + mwK(s, FC(fs0, 700)), 0),
+      fs = Math.max(14, need > maxW ? fs0 * ((maxW - 4 * 52) / (need - 4 * 52)) : fs0),
+      f = FC(fs, 700);
+    let px = x;
+    for (const [s, k, kind] of items) {
+      const c = A(k);
+      if (kind === 1) tick(px + 11, y, 22);
+      else if (kind === 2) FR(px, y - 11, 22, 22, c);
+      else FR(px, y - (kind === 3 ? 9 : 6), sw, kind === 3 ? 18 : 12, c);
+      const ix = px + (kind === 1 || kind === 2 ? 22 : sw) + 8;
+      T(s, ix, y + fs * 0.36, f, c);
+      px = ix + mwK(s, f) + 22;
+      if (px > x + maxW) break;
+    }
   }
 
   return flickered({
@@ -306,190 +727,64 @@ EVN('access', { tv: 1.2, eoe: 1.4, rb: 1.0 }, 'tension', () => {
       once('end', lt >= T_END, () => sfx(fals ? 'ok' : 'stamp'));
       if (fals) for (let n = 0; n < NG; n += 4) once('ul' + n, lt >= T_END + 0.5 + n / 12, () => sfx('relay'));
 
-      const { w, h, port } = fitStage(stage(), 1600),
-        G = lay(w, h, port),
-        O = A('a'),
-        st = stageAt(q);
-
-      // the plan: one thin line drawing; the corridors red under the lockdown
-      {
-        const [px, py, k] = G.plan,
-          P = (u, v) => [px + u * k, py + v * k],
-          R = ([x0, y0, x1, y1]) => X.rect(px + x0 * k, py + y0 * k, (x1 - x0) * k, (y1 - y0) * k),
-          sealed = q >= T_LOCK && !(fals && q >= T_END + 0.5 + SWEEP);
-        pen(A('a', 0.85), 1.5);
-        X.beginPath();
-        ROOMS.forEach(r => R(r));
-        R(LOBBY);
-        LIFTS.forEach(R);
-        CORES.forEach(([x0, y0, x1, y1]) => {
-          R([x0, y0, x1, y1]);
-          X.moveTo(...P(x0, y0));
-          X.lineTo(...P(x1, y1));
-          X.moveTo(...P(x1, y0));
-          X.lineTo(...P(x0, y1));
-        });
-        X.stroke();
-        pen(sealed ? A('r') : A('a', 0.85), sealed ? 2.5 : 1.5);
-        X.beginPath();
-        HALLS.forEach(R);
-        X.stroke();
-        // the ring: out from the forced door as the gates lock (red), or unlock (green)
-        const ring = (t0, k2) => {
-          const f = (lt - t0) / SWEEP;
-          if (f < 0 || f > 1.15) return;
-          const [cx, cy] = P(GATES[tgt].u, GATES[tgt].v);
+      const { w, h, port } = stage(),
+        g = geo(w, h, port),
+        st = stageAt(q),
+        S = snap(q),
+        k0 = `${w}x${h}|${E.id}|${fontKey()}`;
+      // the state is drawn over a copy of the base, so one picture goes to the screen each frame
+      const BL = boardLayer(baseO, w, h, k0, () => paintBase(g));
+      putBoard(
+        boardLayer(stateO, w, h, k0 + '|' + S.key, () => {
           X.save();
-          X.beginPath();
-          X.rect(px, py, 10 * k, 12 * k);
-          X.clip();
-          pen(A(k2), 2);
-          X.beginPath();
-          X.arc(cx, cy, f * 13 * k, 0, Math.PI * 2);
-          X.stroke();
+          X.setTransform(1, 0, 0, 1, 0, 0);
+          X.drawImage(BL.c, 0, 0);
           X.restore();
-        };
-        ring(T_LOCK, 'r');
-        if (fals) ring(T_END + 0.5, 'g');
-        // the gates
-        const gs = Math.max(9, k * 0.34);
-        GATES.forEach((g, i) => {
-          const s = gateAt(i, q),
-            [x, y] = P(g.u, g.v);
-          if (s === 'sec') {
-            FR(x - gs / 2, y - gs / 2, gs, gs, '#000');
-            SR(x - gs / 2, y - gs / 2, gs, gs, O, 2);
-          } else if (s === 'open') FR(x - gs / 2, y - gs / 2, gs, gs, A('g'));
-          else if (s === 'lock') FR(x - gs / 2, y - gs / 2, gs, gs, A('r'));
-          else if (flip(lt, 6)) FR(x - gs / 2, y - gs / 2, gs, gs, A('r'));
-          else {
-            FR(x - gs / 2, y - gs / 2, gs, gs, '#000');
-            SR(x - gs / 2, y - gs / 2, gs, gs, A('r'), 2);
-          }
-        });
-        // the refused door, named
-        if (q >= T_DENY) {
-          const g = GATES[tgt],
-            [x, y] = P(g.u, g.v),
-            rn = roomName(g.room),
-            right = g.dir[0] < 0,
-            lx = right ? x + k * 0.9 : x - k * 0.9;
-          pen(A('r'), 1.5);
-          X.beginPath();
-          X.moveTo(x, y);
-          X.lineTo(lx, y - k * 0.9);
-          X.stroke();
-          lbox(
-            `${g.id} ${rn[0]}`,
-            lx,
-            y - k * 0.9 - 30,
-            20,
-            'r',
-            q >= T_FORCE && q < T_LOCK,
-            right ? 'left' : 'right',
-            '#000'
-          );
-        }
-        T(`LEVEL B${lvl} // ZONE ${zone}   平面図`, px, py - 14, FC(18, 700), O);
-        T(`${NG} GATES`, px + 10 * k, py - 14, FC(18, 700), O, 'right');
+          paintState(g, S);
+        })
+      );
+
+      // the sweep: a thin ring stepping out from the forced door gate by gate on twos (green as it unlocks)
+      for (const [t0, k] of [[T_LOCK, 'r'], ...(fals ? [[T_END + 0.5, 'g']] : [])]) {
+        const n = Math.floor((q - t0) * 12 + 1e-6);
+        if (n < 0 || n >= NG) continue;
+        const gi = ord[n],
+          d = Math.hypot(GATES[gi].u - GATES[tgt].u, GATES[gi].v - GATES[tgt].v) + 0.3,
+          [cx, cy] = g.gates[tgt].a,
+          rx = d * (g.wide ? g.kv : g.ku),
+          ry = d * (g.wide ? g.ku : g.kv);
+        X.save();
+        X.beginPath();
+        X.rect(g.L - 14, g.Tp - 14, g.R - g.L + 28, g.B - g.Tp + 28);
+        X.clip();
+        pen(A(k), 3);
+        X.beginPath();
+        X.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        X.stroke();
+        X.restore();
       }
 
-      // the terminal: the prompt, or a card over it
-      {
-        const [tx, ty, tw, th] = G.term,
-          cx = tx + tw / 2,
-          cy = ty + th / 2;
-        // the read under way: the last badge read
-        let r = null;
-        for (const e of READS) if (e.t <= lt) r = e;
-        const card0 = (() => {
-          if (lt >= T_END) {
-            const s = lt - T_END;
-            if (!strobe(s, 12, [1, 1, 1, 1, 1, 1])) return 'blank';
-            return fals
-              ? ['RELEASED', '誤検知 解除   FALSE TRIGGER', 'g']
-              : ['SECURED', '区画封鎖   LEVEL SECURED', 'r'];
-          }
-          if (lt >= T_FORCE && lt < T_LOCK)
-            return flip(lt - T_FORCE, 6) ? ['FORCED', `${GATES[tgt].id}  強制開放   DOOR FORCED`, 'r'] : 'black';
-          if (r && r.res === 'DENIED') {
-            const u = lt - r.t - 0.22;
-            if (u >= 0 && u < 0.5 && strobe(u, 24, [1, 1, 1, 1, 1, 1, 99]))
-              return ['DENIED', '認証失敗   ACCESS DENIED', 'r'];
-          }
-          return null;
-        })();
-        if (card0 === 'black') {
-          SR(tx, ty, tw, th, A('r'), 3);
-          big('FORCED', cx, cy + 60, Math.min(th * 0.3, 150), A('r'), 'center', 0.62);
-        } else if (card0 === 'blank') {
-          // the end card's off cels: the terminal black
-        } else if (card0) card([tx, ty, tw, th], card0[0], card0[1], card0[2]);
-        else {
-          const pf = FB(port ? 52 : 64, 700),
-            id = r ? r.id : '',
-            u = r ? lt - r.t : 9,
-            n = r ? Math.min(id.length, Math.floor(u * 24) * 2) : 0,
-            full = 'BADGE ' + (r ? id : '0000-0000'),
-            fw = MW(full, pf),
-            x0 = cx - fw / 2,
-            s = 'BADGE ' + id.slice(0, n),
-            sw = MW(s, pf),
-            locked = q >= T_LOCK && !(fals && q >= T_END + 0.5);
-          T(s, x0, cy + 20, pf, O);
-          if (flip(lt, 3) || n < id.length) FR(x0 + sw + 10, cy - 30, port ? 20 : 24, port ? 54 : 64, O);
-          if (r) {
-            const g = GATES[r.g];
-            T(`GATE ${g.id}   //   CLEARANCE ${g.req}   //   ${clock(r.t)}`, x0, cy - 64, FC(22, 700), O);
-            if (n >= id.length) {
-              const ok = r.res === 'GRANTED',
-                nDen = DN.filter(e => e.t <= lt && e.note === 'INVALID CREDENTIAL').length,
-                msg = ok
-                  ? `ACCESS GRANTED   ${r.dir ? 'TURNSTILE ' + r.dir : 'DOOR RELEASED'}`
-                  : `ACCESS DENIED   ${r.note}${r.note === 'INVALID CREDENTIAL' ? '   ×' + nDen : ''}`;
-              T(msg, x0, cy + 74, FB(port ? 24 : 28, 900), A(ok ? 'g' : 'r'), 'left', 'alphabetic', 0.85);
-            }
-          }
-          if (locked) T('TERMINAL LOCKED   端末封鎖', x0, cy + 120, FC(22, 700), A('r'));
-        }
-      }
-
-      // the title, the alert level, the stage
-      cap('ACCESS CONTROL', `入退室管理   LEVEL B${lvl} // ZONE ${zone} // ${clock(lt)}`, G.title[0], G.title[1], 30);
-      {
-        const n = alertAt(q),
-          [ax, ay] = G.alert,
-          k = lvK(n),
-          bw = lbox(`ALERT ${n}  ${LVN[n - 1][0]}`, ax, ay, 30, k, n >= 4 && (n === 5 || flip(lt, 4)), 'right', '#000');
-        T(`警戒度  ${LVN[n - 1][1]}`, ax - bw, ay + 70, FM(24), A(k), 'left');
-      }
-      {
-        const [jp, en, k] = [STG[st][1], STG[st][0], STG[st][2]],
-          since = q - stT[st],
-          fill = st > 0 && (since > 1.2 ? st >= 3 : flip(since, 5)),
-          [sx, sy] = G.stage,
-          bw = lbox(en, sx, sy, port ? 30 : 34, k, fill, 'left', '#000');
-        T(jp, sx + bw + 16, sy + (port ? 22 : 25), FM(port ? 26 : 30), A(k), 'left', 'middle');
-      }
-      // the head count, and the reads
-      {
-        const frozen = q >= T_LOCK && !(fals && q >= T_END + 0.5),
-          [x, y] = G.pers,
-          k = frozen ? 'r' : 'a';
-        T('PERSONNEL ON LEVEL  在室人数', x, y - 92, FC(20, 700), A(k));
-        T(pad(persAt(q), 3), x, y, FB(80 / 0.72, 900), A(frozen ? 'r' : 'b'));
-        const [cx, cy] = G.cnt;
-        T(
-          `GRANTED  許可   ${pad(G0 + countAt(GR, q), 4)}`,
-          cx,
-          cy - 40,
-          FB(26, 900),
-          A('g'),
-          'left',
-          'alphabetic',
-          0.85
-        );
-        T(`DENIED  拒否   ${pad(D0 + countAt(DN, q), 4)}`, cx, cy, FB(26, 900), A('r'), 'left', 'alphabetic', 0.85);
+      // the readouts: a column at the side, or bands above and below the plan
+      const title = `入退室管理   LEVEL B${lvl} // ZONE ${zone} // ${clock(lt)}`;
+      if (!port) {
+        const x = g.cx,
+          cw = g.cw;
+        cap('ACCESS CONTROL', title, x, 36, 28);
+        giant(x, 150, Math.min(200, cw / 2.2), q);
+        slab(x, 430, cw, 128, q, st);
+        const under = lastRead(x, 590, 18, lt, cw);
+        counts(x, under ? 684 : 650, Math.min(70, (cw / 2 - 30) / 2.6), cw / 2, q, false);
+        legend(x, h - 56, cw, 18);
+      } else {
+        const m = g.m,
+          y0 = g.B + 34,
+          gz = Math.max(118, Math.min(184, g.bot * 0.44));
+        cap('ACCESS CONTROL', title, m, 36, 32);
+        slab(m, 140, w - 2 * m, 128, q, st);
+        giant(m, y0, gz, q);
+        counts(w / 2 + 60, y0, Math.min(64, gz * 0.4), gz * 0.4 + 52, q, true);
+        lastRead(m, y0 + gz + 60, 19, lt, w - 2 * m);
+        if (g.bot >= 360) legend(m, h - 46, w - 2 * m, 19);
       }
       X.restore();
     },

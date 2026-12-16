@@ -1,72 +1,53 @@
 import { X } from '../core/canvas.js';
-import { chance, clamp, flip, mkOnce, pad, pick, quant, ri, rr, shuffle, sm } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FC, FM, T, TI } from '../core/type.js';
-import { FR, flickered, lbox, mbox } from '../core/draw.js';
+import { TAU, chance, clamp, flip, mkOnce, n1, pad, pick, quant, ri, rr, shuffle, sm } from '../core/util.js';
+import { A, CEL, E } from '../core/era.js';
+import { FB, FM, MW, T, TI, fit, fontKey } from '../core/type.js';
+import { FR, SR, flickered, stripes } from '../core/draw.js';
+import { boardLayer, putBoard } from '../core/layer.js';
 import { big, cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
+/* City retraction, NERV version: the TOKYO-3 TOPOGRAPHICAL MAP (26375: red contour line work round the city, the
+   lake a black void, a green boxed TOKYO-3 / TOPOGRAPHICAL MAP label) with the + grid of 877. A plan of the city
+   centre, not a skyline:
+   - the six lettered sectors are big outlined blocks, each headed by its giant letter and its count stowed, its nine
+     buildings square plates labelled A-01 …; the caldera's contours enter from the frame's corners and Lake Ashi
+     (芦ノ湖) lies hatched at one edge; + crosses mark the streets between the blocks;
+   - sector by sector, block by block in the original's sequence, a building goes from UP (an outlined plate) to
+     RELEASED (hazard stripes, as its locks let go) to SINKING (a depth bar filling the plate from the top on twos,
+     its depth on it) to STOWED (dark, the armour plates closing over it in three drawings and one white cel, then
+     capped with an X); a sector whose buildings are all down turns its letter green;
+   - in about 45 % (?v=jam|clean) one sticks part-way: its plate swaps solid red and outlined at 2.5 a second with a
+     JAMMED tag, then it is FORCED down on ones in red;
+   - the stowed count giant; the step word on a slab (ORDER 収容命令, RETRACTING 地上部収容, JAMMED 降下不能 swapping,
+     FORCED 強制収容, STOWED 収容完了 in green, swapping for 1.2 s, then held); a key to the plates.
+   The End of Evangelion's orange is nearly its red, so there the plates are its amber.
+   Same random draws, timeline and sounds as the original (cityshift.js). Its setup is copied so both versions show
+   the same run. */
 const AF = 1 / 24,
   rnd = t => Math.round(t * 24) * AF, // onto the anime-frame grid
   GC = 9, // block columns: three sectors of three
   GR = 6, // block rows: two sectors of three
   LET = 'ABCDEF';
-
-// diagonal stripes over every rectangle of rs at once (one clip, one fill): the sync columns' slabs
-function stripeSet(rs, c, s, off) {
-  if (!rs.length) return;
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity;
-  X.save();
+// the era's orange: The End of Evangelion's own orange is nearly its red, so its amber stands in
+const OR = () => (E.id === 'eoe' ? 'b' : 'a');
+// the giant face at cap height h; a squeeze for it (Rebuild's face is condensed already)
+const NF = h => FB(h / 0.72, 900),
+  sq = x => (CEL() ? x : Math.min(1, x / 0.62));
+// a closed wobbly loop round (cx, cy), radii rx, ry, its wobble seeded by k
+function loop(cx, cy, rx, ry, k, amp, n = 160) {
   X.beginPath();
-  for (const [x, y, w, h] of rs) {
-    X.rect(x, y, w, h);
-    x0 = Math.min(x0, x);
-    y0 = Math.min(y0, y);
-    x1 = Math.max(x1, x + w);
-    y1 = Math.max(y1, y + h);
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * TAU,
+      r = 1 + amp * (n1(Math.cos(a) * 1.7 + k * 3.1 + 7) * 0.7 + n1(Math.sin(a) * 3.3 - k * 1.3) * 0.3);
+    const x = cx + Math.cos(a) * rx * r,
+      y = cy + Math.sin(a) * ry * r;
+    i ? X.lineTo(x, y) : X.moveTo(x, y);
   }
-  X.clip();
-  const p = s * 2,
-    o = ((off % p) + p) % p,
-    hh = y1 - y0;
-  X.fillStyle = c;
-  X.beginPath();
-  for (let i = -hh - p + o; i < x1 - x0 + hh; i += p) {
-    X.moveTo(x0 + i, y1);
-    X.lineTo(x0 + i + s, y1);
-    X.lineTo(x0 + i + s + hh, y0);
-    X.lineTo(x0 + i + hh, y0);
-    X.closePath();
-  }
-  X.fill();
-  X.restore();
-}
-function rects(rs, c, lw, dash = null) {
-  if (!rs.length) return;
-  pen(c, lw, dash);
-  X.beginPath();
-  for (const [x, y, w, h] of rs) X.rect(x, y, w, h);
-  X.stroke();
-  X.setLineDash([]);
+  X.closePath();
 }
 
-/* City retraction, NERV version: the diagonal-stripe columns (v4-S10, stills 28871 / 32412 / 10839): every building
-   a column of diagonal stripes standing on a ground line, sinking into it.
-   - the six lettered sectors of nine buildings in two rows of three on a wide screen (two across and three down on a
-     tall one, as the original's plans); each sector's chip under its group: WAIT, ACTIVE, JAM, CLEAR;
-   - a raised building is green; on its lock release the stripes swap green and orange on ones, then it sinks on twos
-     in orange stripes, its old height left as a dashed ghost; the armour plates close over its shaft in three
-     drawings, one white cel, then an orange cap: STOWED;
-   - one giant outlined word for the state (ORDER, RETRACTING, JAMMED, FORCED, STOWED) with its Japanese, and the
-     STOWED count;
-   - in about 45 % (?v=jam|clean) one building sticks part-way: solid red swapping with black, a red callout naming
-     it, then FORCED down on ones in red stripes.
-   Same blocks, waves, timing and sounds as the original (cityshift.js), whose setup is copied so both versions show
-   the same run. The block plan's tiles, the elevation's earth and shafts and the sector table go. */
 EVN('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
   // ---- copied from cityshift.js: the same random draws in the same order ----
   const once = mkOnce(),
@@ -144,13 +125,6 @@ EVN('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
     if (lt < b.ts) return { st: 'hatch', f: 1, k: Math.min(3, Math.floor((lt - b.te) * 12) + 1) };
     return { st: lt < b.ts + AF ? 'white' : 'stow', f: 1 };
   }
-  function secState(s, S) {
-    const ss = secB[s].map(b => S.get(b).st).filter(st => st !== 'lot');
-    if (ss.includes('jam') || ss.includes('frc')) return ['JAM', 'r'];
-    if (ss.every(st => st === 'stow' || st === 'white')) return ['CLEAR', 'g'];
-    if (ss.every(st => st === 'up')) return ['WAIT', 'a'];
-    return ['ACTIVE', 'b'];
-  }
   const PL = {
     pre: ['ORDER', '収容命令', 'RETRACTION ORDER RECEIVED'],
     run: ['RETRACTING', '地上部収容', 'SURFACE STRUCTURES RETRACTING'],
@@ -162,45 +136,404 @@ EVN('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
     if (lt >= tAll) return { mode: 'fin', k: 'g', inv: lt - tAll > 1.2 || flip(lt - tAll, 5) };
     if (jb && lt >= jb.tj && lt < jb.tf) return { mode: 'jam', k: 'r', inv: flip(lt - jb.tj, 5) };
     if (jb && lt >= jb.tf && lt < jb.ts) return { mode: 'frc', k: 'r', inv: true };
-    return lt < t0 ? { mode: 'pre', k: 'a', inv: false } : { mode: 'run', k: 'a', inv: flip(lt - t0, 1.5) };
+    return lt < t0 ? { mode: 'pre', k: OR(), inv: false } : { mode: 'run', k: OR(), inv: false };
   }
 
-  /* The layout: the sectors in rows (three to a row on a wide screen, two on a tall one), each row on its own
-     ground line; the title over them, the giant word and the count under them. */
-  function geo(w, h, port) {
-    const M = port ? 40 : 60,
-      rows = port
-        ? [
-            [0, 1],
-            [2, 3],
-            [4, 5],
-          ]
-        : [
-            [0, 1, 2],
-            [3, 4, 5],
-          ],
-      top = port ? 190 : 150,
-      bot = port ? h - 430 : 640,
-      rh = (bot - top) / rows.length,
-      lab = 44, // the chips under a ground line
-      k = Math.min(port ? 1.5 : 0.9, (rh - lab - 20) / 240), // units a metre
-      sg = port ? 40 : 50, // between sectors
-      gw = (w - 2 * M - sg * (rows[0].length - 1)) / rows[0].length,
-      pitch = gw / 9,
-      cw = pitch * 0.74,
-      sec = [];
-    rows.forEach((r, ri_) =>
-      r.forEach((s, c) => {
-        const gx = M + c * (gw + sg);
-        sec[s] = { gx, gy: top + (ri_ + 1) * rh - lab, gw };
-      })
-    );
-    const col = b => {
-      const q = sec[b.s],
-        n = (b.j % 3) * 3 + (b.i % 3);
-      return { x: q.gx + n * pitch + (pitch - cw) / 2, gy: q.gy, H: b.hm * k };
+  // the sector's count down
+  const secN = s => secB[s].filter(b => !b.lot).length;
+
+  // a word's cap height to fit a width, a line's width (cached, so nothing is measured each frame)
+  const fits = new Map(),
+    fitH = (s, mw, mh, sx, ff = NF) => {
+      const k = [s, Math.round(mw), Math.round(mh), sx, ff === NF, CEL(), fontKey()].join('|');
+      if (!fits.has(k)) fits.set(k, fit(s, ff, mw, mh, sx));
+      return fits.get(k);
+    },
+    wOf = (s, f) => {
+      const k = [s, f, fontKey()].join('|');
+      if (!fits.has(k)) fits.set(k, MW(s, f));
+      return fits.get(k);
+    },
+    MF = z => FM(z, 900),
+    // the size at which a line of the heavy face, squeezed by sx, is maxW wide (its digits measured as zeros, so a
+    // count keeps one size), at most fs
+    fitW = (s, maxW, fs, sx) => Math.min(fs, (100 * maxW) / Math.max(1, wOf(s.replace(/\d/g, '0'), FB(100, 900)) * sx)),
+    // the first of the lines that fits maxW no smaller than 14 (at most fs); failing that the last, made to fit
+    fitLine = (cands, maxW, fs, sx) => {
+      let z = 0,
+        c = cands[0];
+      for (c of cands) if ((z = fitW(c, maxW, fs, sx)) >= 14) break;
+      return [c, z];
     };
-    return { M, rows, top, bot, rh, k, cw, sec, col, gys: rows.map((_, i) => top + (i + 1) * rh - lab) };
+
+  /* ---------- layout ----------
+     The six sectors as big blocks, the streets between them, in one of three arrangements:
+     - beside: three across and two down, the readouts in a column beside the map, Lake Ashi at its left edge (a wide
+       screen);
+     - stacked: three across and two down at the full width, the TOKYO-3 label, the title, the step's slab and the
+       count in a band above, the lake and the key at the foot (a squarer screen, where the column would squeeze the
+       blocks; a portrait screen that is not tall, with the slab as a band of its own);
+     - tall: two across and three down (the original's portrait plan), the readouts above, the lake and key at the
+       foot (a phone held upright).
+     Of beside and stacked a wide screen takes the one whose plates come out larger. */
+  // the six blocks in a map rect: their size, header, padding, and the plates' size (from the block's width and
+  // height both: as square as the room allows)
+  function blocks(mx, my, mw, mh, SC, SRn, sg) {
+    const sw = (mw - (SC - 1) * sg) / SC,
+      sh = (mh - (SRn - 1) * sg) / SRn,
+      hh = clamp(sh * 0.2, 56, 86),
+      pd = clamp(sw * 0.05, 10, 18),
+      pg = clamp(sw * 0.04, 8, 14),
+      pwM = (sw - 2 * pd - 2 * pg) / 3,
+      phM = (sh - hh - pd - 2 * pg) / 3,
+      pw = Math.min(pwM, phM * 1.3),
+      ph = Math.min(phM, pw * 1.15);
+    return { mx, my, mw, mh, SC, SRn, sg, sw, sh, hh, pd, pg, pw, ph, size: Math.min(pw, ph) };
+  }
+  const lays = new Map();
+  function geo(w, h, port) {
+    const key = `${Math.round(w)}x${Math.round(h)}|${CEL()}|${fontKey()}`;
+    if (lays.has(key)) return lays.get(key);
+    const tall = port && h / w > 1.6,
+      M = port ? 30 : 26,
+      sg = port ? 34 : 36;
+    let L;
+    // beside (a wide screen)
+    const pwd = clamp(w * 0.25, 340, 440),
+      side = blocks(120, M, w - M - pwd - 36 - 120, h - 2 * M, 3, 2, sg);
+    // stacked, on a wide screen: the band's columns: the label and title, the slab, the count
+    const capF = 22,
+      capW = Math.max(
+        wOf('CITY RETRACTION', FB(capF, 700)) + capF * 1.4,
+        wOf(`都市収容   SEQ 00   T+00:00:00`, FB(capF * 0.72, 700))
+      ),
+      lw = Math.max(Math.min(330, w * 0.28), capW),
+      bandH = 164,
+      footH = 90,
+      stack = blocks(M, M + bandH + 18, w - 2 * M, h - (M + bandH + 18) - footH - 12, 3, 2, sg);
+    if (!port && side.size >= stack.size) {
+      const pan = { x: w - M - pwd, y: M, w: pwd };
+      L = { ...side, mode: 'beside', pan };
+      L.lake = { cx: -40, cy: h * 0.6, rx: 160, ry: 260, lx: 14, ly: h * 0.6 - 30 };
+      L.tk = [pan.x, pan.y, Math.min(330, pan.w * 0.8), 104];
+      L.capX = pan.x;
+      L.capY = pan.y + 104 + 26;
+      L.cnt = { cx: pan.x, cb: L.capY + 254, cw: pan.w, ch: 130, al: 'left' };
+      L.slab = [pan.x, h - M - 210, pan.w, 210];
+      L.keyAt = [pan.x, L.slab[1] - 30 - 2 * 42, 2, pan.w / 2];
+    } else if (!port) {
+      const cw = clamp(w * 0.26, 230, 340);
+      L = { ...stack, mode: 'stacked' };
+      L.lake = { cx: w * 0.22, cy: h + 40, rx: w * 0.26, ry: footH + 26, lx: M, ly: h - footH + 16 };
+      L.tk = [M, M, Math.min(330, lw), 84];
+      L.capX = M;
+      L.capY = M + 84 + 20;
+      L.cnt = { cx: w - M, cb: M + bandH - 4, cw, ch: bandH - 50, al: 'right' };
+      L.slab = [M + lw + 24, M, w - 2 * M - lw - cw - 48, bandH];
+      L.keyAt = [w * 0.5, h - footH + 8, 2, (w * 0.5 - M) / 2];
+    } else {
+      const tp = tall ? clamp(h * 0.21, 360, 440) : clamp(h * 0.26, 290, 330),
+        lb = tall ? clamp(h * 0.11, 150, 230) : 112,
+        th = tall ? 104 : 84;
+      L = { ...blocks(M, tp + 8, w - 2 * M, h - (tp + 8) - lb - 22, tall ? 2 : 3, tall ? 3 : 2, sg) };
+      L.mode = tall ? 'tall' : 'stacked';
+      L.lake = { cx: w * 0.3, cy: h + 50, rx: w * 0.33, ry: lb + 40, lx: M, ly: h - lb + 26 };
+      L.tk = [M, M, Math.min(330, (w - 2 * M) * 0.42), th];
+      L.capX = M;
+      L.capY = M + th + 22;
+      L.cnt = { cx: w - M, cb: L.capY + 50, cw: (w - 2 * M) * 0.5, ch: L.capY + 50 - M - 52, al: 'right' };
+      const sy = L.capY + 74;
+      L.slab = [M, sy, w - 2 * M, L.my - 14 - sy];
+      L.keyAt = [w * 0.6, h - lb + 2, tall ? 1 : 2, (w * 0.4 - M) / (tall ? 1 : 2)];
+    }
+    Object.assign(L, { M, port, tall });
+    const { mx, my, sw, sh, hh, pd, pg, pw, ph } = L,
+      cols = L.mode === 'tall' ? 2 : 3;
+    L.sec = Array.from({ length: 6 }, (_, s) => {
+      const c = s % cols,
+        r = Math.floor(s / cols);
+      return { x: mx + c * (sw + sg), y: my + r * (sh + sg) };
+    });
+    L.plate = new Map();
+    for (const b of bl) {
+      const S = L.sec[b.s],
+        x0 = S.x + (sw - 3 * pw - 2 * pg) / 2,
+        y0 = S.y + hh + (sh - hh - pd - 3 * ph - 2 * pg) / 2;
+      L.plate.set(b, [x0 + (b.i % 3) * (pw + pg), y0 + (b.j % 3) * (ph + pg), pw, ph]);
+    }
+    // the plates' type: each line fitted to the plate's width
+    L.fs = clamp(Math.min(pw, ph) * 0.19, 14, 22);
+    L.fl = fitW('D-00', pw - 12, L.fs, sq(0.86)); // the label
+    L.fj = Math.min(fitW('JAMMED', pw - 10, L.fs, sq(0.8)), fitW('FORCED', pw - 10, L.fs, sq(0.8)));
+    L.fd = fitW('−000', pw - 12, L.fs, sq(0.86)); // the depth
+    L.band = L.fl * 1.35;
+    // the headers: the room right of the giant letter
+    L.lh = hh * 0.66;
+    L.hx = 14 + L.lh * 0.95;
+    L.hw = sw - L.hx - 12;
+    L.fh = clamp(hh * 0.3, 14, 24); // their type, before fitting
+    lays.set(key, L);
+    return L;
+  }
+
+  // a little plate for the key, drawn in the state it names
+  function mini(x, y, s, st) {
+    const O = A(OR());
+    if (st === 'stow') {
+      FR(x, y, s, s, A(OR(), 0.22));
+      pen(A(OR(), 0.6), 2);
+      X.beginPath();
+      X.moveTo(x, y);
+      X.lineTo(x + s, y + s);
+      X.moveTo(x + s, y);
+      X.lineTo(x, y + s);
+      X.stroke();
+    } else if (st === 'rel') stripes(x, y, s, s, O, s * 0.18, 0);
+    else if (st === 'dn') FR(x, y, s, s * 0.55, O);
+    SR(x + 1, y + 1, s - 2, s - 2, st === 'stow' ? A(OR(), 0.6) : O, 2.5);
+  }
+
+  /* ---------- the map's still parts: the caldera's contours, the lake, the + grid, the sector blocks and their
+     letters (green once stowed), the TOKYO-3 label, the key; one picture ---------- */
+  const board = {};
+  function still(w, h, L, done) {
+    return boardLayer(board, w, h, `${w}x${h}|${E.id}|${fontKey()}|${done}`, () => {
+      const O = A(OR()),
+        G = A('g'),
+        { mx, my, mw, mh, sw, sh, sg } = L,
+        cx = mx + mw / 2,
+        cy = my + mh / 2,
+        R0 = Math.hypot(mw, mh) * 0.5;
+      // the caldera: wobbly rings round the city, entering from the corners
+      X.lineJoin = 'round';
+      for (let k = 0; k < 18; k++) {
+        pen(A('r', k % 4 ? 0.6 : 1), k % 4 ? 2 : 3.5);
+        loop(cx, cy, R0 * (0.86 + k * 0.06), R0 * (0.8 + k * 0.06) * (mh / mw) ** 0.3, k, 0.07);
+        X.stroke();
+      }
+      // Lake Ashi: its shore and a hatch of fine diagonals in it
+      const { lake } = L;
+      X.save();
+      loop(lake.cx, lake.cy, lake.rx, lake.ry, 31, 0.12, 120);
+      X.fillStyle = '#000';
+      X.fill();
+      X.clip();
+      pen(A('r', 0.6), 2);
+      X.beginPath();
+      for (let d = -h; d < w + h; d += 14) {
+        X.moveTo(d, 0);
+        X.lineTo(d - h, h);
+      }
+      X.stroke();
+      X.restore();
+      pen(A('r'), 4);
+      loop(lake.cx, lake.cy, lake.rx, lake.ry, 31, 0.12, 120);
+      X.stroke();
+      // the + grid of the streets: a cross at every crossing of the blocks' grid, and half-way along each street
+      pen(A(OR(), 0.75), 3);
+      X.beginPath();
+      const px = sw + sg,
+        py = sh + sg,
+        ox = mx - sg / 2,
+        oy = my - sg / 2,
+        r = Math.min(14, sg * 0.4);
+      for (let i = -Math.ceil(ox / (px / 2)); ox + (i * px) / 2 < w + r; i++)
+        for (let j = -Math.ceil(oy / (py / 2)); oy + (j * py) / 2 < h + r; j++) {
+          const x = ox + (i * px) / 2,
+            y = oy + (j * py) / 2;
+          if (i % 2 && j % 2) continue;
+          X.moveTo(x - r, y);
+          X.lineTo(x + r, y);
+          X.moveTo(x, y - r);
+          X.lineTo(x, y + r);
+        }
+      X.stroke();
+      // the sectors: black blocks with fat outlines, a header ruled off, the giant letter
+      L.sec.forEach((S, s) => {
+        const ok = done & (1 << s),
+          C = ok ? G : O,
+          { lh } = L,
+          // the name, fitted to the room right of the letter (the kanji alone where both will not fit)
+          [nm, z] = fitLine([`SECTOR ${LET[s]}  第${s + 1}区画`, `第${s + 1}区画`], L.hw, L.fh, sq(0.86));
+        FR(S.x, S.y, sw, sh, '#000');
+        SR(S.x + 2, S.y + 2, sw - 4, sh - 4, C, 4);
+        FR(S.x, S.y + L.hh - 2, sw, 3, C);
+        TI(LET[s], S.x + 14, S.y + (L.hh + lh) / 2, NF(lh), C, 'left', 'alphabetic', sq(0.8));
+        T(nm, S.x + L.hx, S.y + L.hh * 0.38, FB(z, 900), C, 'left', 'middle', sq(0.86));
+      });
+      // the lake's name, boxed
+      const lf = L.port ? 20 : 18;
+      FR(lake.lx, lake.ly, lf * 4.6, lf * 3.1, '#000');
+      SR(lake.lx + 1.5, lake.ly + 1.5, lf * 4.6 - 3, lf * 3.1 - 3, A('r'), 2.5);
+      T('芦ノ湖', lake.lx + lf * 0.45, lake.ly + lf * 1.3, MF(lf * 1.05), A('r'), 'left', 'alphabetic');
+      T(
+        'LAKE ASHI',
+        lake.lx + lf * 0.45,
+        lake.ly + lf * 2.6,
+        FB(lf * 0.78, 900),
+        A('r'),
+        'left',
+        'alphabetic',
+        sq(0.86)
+      );
+      // the TOKYO-3 / TOPOGRAPHICAL MAP label (26375), green
+      const [tx, ty, tw, th] = L.tk;
+      FR(tx, ty, tw, th, '#000');
+      SR(tx + 2, ty + 2, tw - 4, th - 4, G, 4);
+      big(
+        'TOKYO-3',
+        tx + 16,
+        ty + th * 0.47,
+        Math.min(th * 0.34, fitH('TOKYO-3', tw - 32, 999, sq(0.8))),
+        G,
+        'left',
+        sq(0.8)
+      );
+      FR(tx + 14, ty + th * 0.57, tw - 28, 3, G);
+      T(
+        'TOPOGRAPHICAL MAP',
+        tx + 16,
+        ty + th * 0.84,
+        FB(fitW('TOPOGRAPHICAL MAP', tw - 32, th * 0.2, sq(0.86)), 900),
+        G,
+        'left',
+        'alphabetic',
+        sq(0.86)
+      );
+      // the key: UP, RELEASED, SINKING, STOWED
+      const items = [
+          ['up', 'UP 地上'],
+          ['rel', 'RELEASED 解放'],
+          ['dn', 'SINKING 降下'],
+          ['stow', 'STOWED 収容'],
+        ],
+        ks = 30,
+        [kx, ky, kc, kw] = L.keyAt,
+        kf = Math.min(...items.map(([, s]) => fitW(s, kw - ks - 18, 18, sq(0.86))));
+      FR(kx - 8, ky - 8, kw * kc + 8, Math.ceil(4 / kc) * (ks + 12) + 4, '#000');
+      items.forEach(([st, s], i) => {
+        const x = kx + (i % kc) * kw,
+          y = ky + Math.floor(i / kc) * (ks + 12);
+        mini(x, y, ks, st);
+        T(s, x + ks + 10, y + ks / 2, FB(kf, 900), O, 'left', 'middle', sq(0.86));
+      });
+    });
+  }
+
+  // one building's plate: its label in a band at the top, its state below; every line fitted to its width
+  function plateDraw(b, S, [x, y, pw, ph], L, lt) {
+    const O = A(OR()),
+      Rd = A('r'),
+      { band } = L,
+      fL = FB(L.fl, 900),
+      fD = FB(L.fd, 900),
+      by = y + band,
+      bh = ph - band,
+      st = S.st,
+      depth = `−${pad(Math.round(S.f * b.hm), 3)}`;
+    if (st === 'white') return FR(x, y, pw, ph, A('w'));
+    if (st === 'lot') {
+      pen(A(OR(), 0.4), 2, [6, 6]);
+      X.strokeRect(x + 1, y + 1, pw - 2, ph - 2);
+      X.setLineDash([]);
+      T(b.id, x + 6, y + band * 0.74, fL, A(OR(), 0.4), 'left', 'alphabetic', sq(0.86));
+      T('LOT', x + pw / 2, by + bh / 2 + L.fl * 0.36, fL, A(OR(), 0.4), 'center', 'alphabetic', sq(0.86));
+      return;
+    }
+    let edge = O,
+      lab = O;
+    if (st === 'stow') {
+      // dark, capped with an X
+      edge = lab = A(OR(), 0.55);
+      FR(x, by, pw, bh, A(OR(), 0.2));
+      pen(edge, 3);
+      X.beginPath();
+      X.moveTo(x, by);
+      X.lineTo(x + pw, by + bh);
+      X.moveTo(x + pw, by);
+      X.lineTo(x, by + bh);
+      X.stroke();
+    } else if (st === 'rel') stripes(x, by, pw, bh, O, bh * 0.16, 0);
+    else if (st === 'dn' || st === 'hatch') {
+      // the depth bar: the plate filling from the top as it goes down, its depth on it
+      FR(x, by, pw, Math.round(bh * S.f), O);
+      if (st === 'hatch') {
+        // the armour plates closing over the shaft, from both sides
+        const p = (pw / 2) * (S.k / 3);
+        FR(x, by, p, bh, A('w'));
+        FR(x + pw - p, by, p, bh, A('w'));
+      } else T(depth, x + pw - 6, by + bh - 7, fD, S.f > 0.82 ? '#000' : O, 'right', 'alphabetic', sq(0.86));
+    } else if (st === 'jam' || st === 'frc') {
+      // jammed: solid red swapping with outlined; forced down: red, filling on ones
+      edge = lab = Rd;
+      const on = st === 'frc' || flip(lt - jb.tj, 5);
+      if (on) FR(x, by, pw, bh, Rd);
+      else FR(x, by, pw, Math.round(bh * S.f), A('r', 0.45));
+      T(
+        st === 'jam' ? 'JAMMED' : 'FORCED',
+        x + pw / 2,
+        by + bh * 0.42,
+        FB(L.fj, 900),
+        on ? '#000' : Rd,
+        'center',
+        'middle',
+        sq(0.8)
+      );
+      T(depth, x + pw - 6, by + bh - 7, fD, on ? '#000' : Rd, 'right', 'alphabetic', sq(0.86));
+    }
+    SR(x + 1.5, y + 1.5, pw - 3, ph - 3, edge, 3);
+    FR(x, y + band - 1, pw, 2, edge);
+    T(b.id, x + 6, y + band * 0.74, fL, lab, 'left', 'alphabetic', sq(0.86));
+  }
+
+  // the step's slab: its Japanese, its word giant, its line
+  function slab(L, lt) {
+    const b = bandState(lt),
+      [word, jp, line] = PL[b.mode],
+      c = A(b.k),
+      solid = b.mode === 'pre' || b.mode === 'run' ? true : b.inv,
+      ink = solid ? '#000' : c,
+      [x, y, sw, shh] = L.slab,
+      p = Math.min(18, shh * 0.11),
+      jh = Math.min(shh * 0.26, 58),
+      eh = Math.min(shh * 0.4, fitH(word, sw - 2 * p, 999, sq(0.66))),
+      // the line beside the Japanese where it fits, else under it where there is room
+      beside = Math.min(
+        18,
+        fitH(line, sw - 2 * p - wOf(jp, MF(jh)) - 20, 999, sq(0.86), z => FB(z, 900))
+      ),
+      under = Math.min(
+        18,
+        fitH(line, sw - 2 * p, 999, sq(0.86), z => FB(z, 900))
+      ),
+      gapU = shh - 2 * p - jh - eh;
+    FR(x, y, sw, shh, solid ? c : '#000');
+    if (!solid) SR(x + 2.5, y + 2.5, sw - 5, shh - 5, c, 5);
+    TI(jp, x + p, y + p + jh * 0.86, MF(jh), ink, 'left', 'alphabetic');
+    if (beside >= 14) T(line, x + sw - p, y + p + jh * 0.45, FB(beside, 900), ink, 'right', 'middle', sq(0.86));
+    else if (under >= 14 && gapU > under * 1.6)
+      T(line, x + p, y + p + jh + gapU / 2, FB(under, 900), ink, 'left', 'middle', sq(0.86));
+    big(word, x + p, y + shh - p, eh, ink, 'left', sq(0.66));
+  }
+
+  // the readouts: the title with the clock, the stowed count
+  function readouts(w, L, lt, nS) {
+    const O = A(OR()),
+      { port } = L,
+      t = clk0 + Math.floor(lt),
+      clk = `T+${pad(Math.floor(t / 3600))}:${pad(Math.floor(t / 60) % 60)}:${pad(t % 60)}`,
+      cnt = `${pad(nS)}/${pad(N)}`,
+      fs = port ? 24 : 22,
+      sub = `都市収容   SEQ ${pad(seq)}   ${clk}`,
+      ty = L.capY,
+      tw = Math.max(wOf('CITY RETRACTION', FB(fs, 700)) + fs, wOf(sub, FB(fs * 0.72, 700)));
+    FR(L.capX - 6, ty - 6, tw + 20, fs * 2.7 + 12, '#000');
+    cap('CITY RETRACTION', sub, L.capX, ty, fs, OR());
+    const { cx, cb, cw, ch, al } = L.cnt,
+      h_ = Math.min(ch, fitH(cnt.replace(/\d/g, '0'), cw, 999, sq(0.74)));
+    FR(al === 'right' ? cx - cw - 10 : cx - 10, cb - h_ - 50, cw + 20, h_ + 62, '#000');
+    T('STOWED  収容数', cx, cb - h_ - 26, FB(fs, 900), O, al, 'middle', sq(0.9));
+    big(cnt, cx + (al === 'right' ? 4 : -4), cb, h_, O, al, sq(0.74));
   }
 
   return flickered({
@@ -220,127 +553,31 @@ EVN('cityshift', { tv: 1.3, eoe: 1.1, rb: 1.2 }, 'tension', () => {
       once('all', lt >= tAll, () => sfx('ok'));
 
       const { w, h, port } = stage(),
-        g = geo(w, h, port),
+        L = geo(w, h, port),
         S = new Map(),
-        O = A('a'),
-        G = A('g'),
-        Rd = A('r'),
-        set = { up: [], rel: [], dn: [], jam: [], frc: [], ghost: [], lot: [], hatch: [], white: [], stow: [] },
-        move = Math.floor(lt * 12) * 5;
-      let nS = 0;
+        secS = [0, 0, 0, 0, 0, 0];
+      let nS = 0,
+        done = 0;
       for (const b of bl) {
-        const s = bs(b, lt),
-          c = g.col(b),
-          cw = g.cw;
+        const s = bs(b, lt);
         S.set(b, s);
-        if (s.st === 'lot') {
-          set.lot.push([c.x, c.gy - 10, cw, 10]);
-          continue;
-        }
-        if (s.st !== 'up') set.ghost.push([c.x + 1, c.gy - c.H + 1, cw - 2, c.H - 2]);
-        const hh = Math.round((c.H * (1 - s.f)) / 2) * 2;
         if (s.st === 'stow' || s.st === 'white') {
           nS++;
-          set[s.st].push([c.x - 3, c.gy - 12, cw + 6, 12]);
-        } else if (s.st === 'hatch') {
-          const p = (cw / 2 + 3) * (s.k / 3);
-          set.hatch.push([c.x - 3, c.gy - 12, p, 12], [c.x + cw + 3 - p, c.gy - 12, p, 12]);
-        } else if (hh > 0) set[s.st].push([c.x, c.gy - hh, cw, hh]);
+          secS[b.s]++;
+        }
       }
-      const sw = Math.max(5, g.cw * 0.16);
-      // the dashed ghosts of the old heights, under everything
-      rects(set.ghost, A('g', 0.45), 1.5, [6, 6]);
-      rects(set.lot, A('a', 0.45), 1.5, [4, 4]);
-      // raised: green stripes; releasing: green and orange swapping on ones; sinking: orange, moving on twos
-      const relC = flip(lt, 24) ? G : O;
-      stripeSet(set.up, G, sw, 0);
-      stripeSet(set.rel, relC, sw, 0);
-      stripeSet(set.dn, O, sw, move);
-      stripeSet(set.frc, Rd, sw, Math.floor(lt * 24) * 6);
-      rects(set.up, G, 2);
-      rects(set.rel, relC, 2);
-      rects(set.dn, O, 2);
-      rects(set.frc, Rd, 2.5);
-      // the jammed building: solid red swapping with black at 2.5 a second
-      for (const [x, y, ww, hh] of set.jam) {
-        if (flip(lt - jb.tj, 5)) FR(x, y, ww, hh, Rd);
-        rects([[x + 1, y + 1, ww - 2, hh - 2]], Rd, 3);
-      }
-      for (const [x, y, ww, hh] of set.hatch) FR(x, y, ww, hh, A('w'));
-      for (const [x, y, ww, hh] of set.white) FR(x, y, ww, hh, A('w'));
-      for (const [x, y, ww, hh] of set.stow) FR(x, y, ww, hh, O);
-      // the ground lines, and each sector's chip under its group
-      pen(O, 5);
-      X.beginPath();
-      for (const gy of g.gys) {
-        X.moveTo(g.M - 24, gy + 1);
-        X.lineTo(w - g.M + 24, gy + 1);
-      }
-      X.stroke();
-      for (let s = 0; s < 6; s++) {
-        const q = g.sec[s],
-          [word, k] = secState(s, S),
-          solid = k === 'g' || ((k === 'b' || k === 'r') && flip(lt, k === 'r' ? 5 : 3));
-        lbox(`SECTOR ${LET[s]}   ${word}`, q.gx + q.gw / 2, q.gy + 14, port ? 19 : 17, k, solid, 'center');
-      }
-      // the jammed building's callout
-      if (jb && lt >= jb.tj && lt < jb.ts) {
-        const c = g.col(jb),
-          s = S.get(jb),
-          ty = c.gy - Math.max(c.H * (1 - s.f), 12),
-          left = c.x > w / 2,
-          bx = left ? c.x - 30 : c.x + g.cw + 30,
-          by = Math.max(g.top - 40, ty - 92);
-        pen(Rd, 2);
-        X.beginPath();
-        X.moveTo(c.x + g.cw / 2, ty - 4);
-        X.lineTo(bx, by + 44);
-        X.stroke();
-        lbox(
-          s.st === 'jam' ? `BLOCK ${jb.id}  JAMMED` : `BLOCK ${jb.id}  FORCED`,
-          bx,
-          by,
-          22,
-          'r',
-          s.st === 'frc' || flip(lt, 2.5),
-          left ? 'right' : 'left'
-        );
-      }
-
-      // the title and the sequence
-      const f = Math.floor(lt),
-        clk =
-          pad(Math.floor((clk0 + f) / 3600)) + ':' + pad(Math.floor((clk0 + f) / 60) % 60) + ':' + pad((clk0 + f) % 60);
-      cap('CITY RETRACTION', '都市収容   ARMOURED BUILDING CONTROL', g.M, 40, 28);
-      cap('TOKYO-3', `STOWAGE SEQUENCE ${pad(seq)}   T+ ${clk}`, w - g.M, 40, 28, 'a', 'right');
-
-      // the giant word in its outlined box (v4-S41's PENETRATING), its Japanese and message beside it
-      const b = bandState(lt),
-        [word, jp, line] = PL[b.mode],
-        kc = A(b.k),
-        bw = port ? w - 2 * g.M : Math.min(560, w * 0.4),
-        bh = port ? 170 : 150,
-        bx = g.M,
-        by = port ? h - 400 : h - 40 - bh;
-      FR(bx, by, bw, bh, b.inv ? kc : '#000');
-      pen(kc, 5);
-      X.strokeRect(bx + 2.5, by + 2.5, bw - 5, bh - 5);
-      big(word, bx + bw / 2, by + bh / 2 + (port ? 50 : 46), port ? 112 : 100, b.inv ? '#000' : kc, 'center', 0.5);
-      const jx = port ? bx : bx + bw + 24,
-        jy = port ? by + bh + 50 : by + 52;
-      TI(jp, jx, jy, FM(port ? 44 : 40), kc, 'left', 'middle');
-      T(line, jx, jy + (port ? 48 : 46), FC(port ? 22 : 19, 700), kc, 'left', 'middle');
-      mbox(
-        [
-          ['STOWED', 0.7],
-          [pad(nS) + ' / ' + pad(N), 1.8],
-        ],
-        w - g.M,
-        port ? h - 220 : by,
-        40,
-        lt >= tAll ? 'g' : 'a',
-        'right'
-      );
+      secB.forEach((ss, s) => ss.every(b => b.lot || lt >= b.ts + AF) && (done |= 1 << s));
+      putBoard(still(w, h, L, done));
+      for (const b of bl) plateDraw(b, S.get(b), L.plate.get(b), L, lt);
+      // each sector's count, in its header
+      L.sec.forEach((Sc, s) => {
+        const ok = done & (1 << s),
+          k = `${pad(secS[s])}/${pad(secN(s))}`,
+          [ln, z] = fitLine(ok ? ['ALL STOWED  収容済', '収容済'] : [`${k} STOWED`, k], L.hw, L.fh, sq(0.86));
+        T(ln, Sc.x + L.hx, Sc.y + L.hh * 0.74, FB(z, 900), A(ok ? 'g' : OR()), 'left', 'middle', sq(0.86));
+      });
+      readouts(w, L, lt, nS);
+      slab(L, lt);
       X.restore();
     },
   });

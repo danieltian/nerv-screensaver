@@ -2,35 +2,38 @@ import { H, W, X } from '../core/canvas.js';
 import { onLayer, putLayer, viewKey } from '../core/layer.js';
 import { TAU, chance, clamp, fbm, mkOnce, pad, pick, ri, rr } from '../core/util.js';
 import { A, E } from '../core/era.js';
-import { FB, FC, FM, FT, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
-import { FR, L, SR, flickered, lbox, mbox, seven, stripes } from '../core/draw.js';
+import { FB, FC, FM, FT, FX, MW, T, TI, TS, fit, fontKey } from '../core/type.js';
+import { FR, SR, flickered, lbox, seven, stripes } from '../core/draw.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EV } from './registry.js';
 
 /* Search radar (索敵レーダー). Not in the reference videos: an original screen in the monitors' vocabulary.
-   A PPI scope: range rings, a solid bearing band with its numbers knocked out in black, fine bearing ticks, ground
-   clutter round the site and a few patches further out. The sweep steps 10° on twos (one turn every 3 s) and leaves a
-   stepped afterglow: six held wedges behind it, each a flat tone, so the fan steps down rather than fading. Every
-   return is painted when the sweep crosses it: one white cel, then its colour at three held levels as it ages, with
-   the last three paints left as history dots. Friendly tracks carry numbers and velocity leaders; a civil track
-   sometimes crosses. One large return comes in from the edge: unknown on its first paint, UNIDENTIFIED (no IFF reply)
-   on its second, then designated 目標 / TARGET with a callout; on its third paint the sweep stops on it, TRACK LOCK:
-   the afterglow dies out in steps, the clutter drops to its memory level, a lock gate snaps in over three drawings,
-   and the intercept data prints with the interceptors vectored to an intercept point and a seven-segment time to
-   intercept. The contact table adds a row at each first paint and updates at every paint.
+   Its main display is a search board after the A.T. field status board (837 / 877): bearing across (centred on
+   north), range down in four bands α … δ, a field of orange + crosses in rows and columns with their codes between
+   them (β+03), green tick rulers over and under it, a ribbon of boxes along the top (索敵 SEARCH RADAR, range, site)
+   and the foot (the bands' ranges). The search is a column band 10° wide stepping across it on twos (one turn every
+   3 s); every return is a small boxed code, set where the band last crossed it (one white cel as it is painted):
+   friendly tracks green, a civil track sometimes (yellow). One large return comes in from the edge: ? on its first
+   paint, UNID (no IFF reply, red) on its second, then designated: a red box with 目標; on its third paint the band
+   stops on it, TRACK LOCK: the band holds red on its bearing with a red band across at its range, the intercept data
+   prints, the interceptors come over the data link to the intercept point (a white IP box) and a seven-segment time
+   to intercept counts down. The contact table adds a row at each first paint and updates at every paint.
    Laid out as a tile wall (2026-12-11 redesign, layout D): four equal monitors on a dim field, each labelled by a tab
-   at its outer corner: 01 the PPI with the title and site data beside it, 02 the contact table, 03 the intercept data
-   and countdown, 04 the mode lamps over an elevation view (range against height, each return replotted when the
-   sweep paints it). The state lives in a stamp where the four tiles meet; at each step of the escalation (NEW
-   CONTACT → UNIDENTIFIED → 目標 TARGET → TRACK LOCK) it cuts in as a giant plate across the wall for 1.5 s, the new
-   word replacing the last. Portrait and tablet stack the four tiles with the stamp between the second and third.
-   The static parts (field, tile frames, scope rings, ticks, axes, labels) are drawn once per size into a layer;
+   at its outer corner: 01 the search board, 02 the contact table, 03 the intercept data and countdown, 04 the mode
+   lamps over an elevation board (range across in the same four bands, height up in bands of 3 km, crosses and codes
+   as on the search board, a height-finder band stepping up and down on twos and holding red on the target once
+   locked; each return set again when the search paints it). The state lives in a stamp where the four tiles meet;
+   at each step of the escalation (NEW CONTACT → UNIDENTIFIED → 目標 TARGET → TRACK LOCK) it cuts in as a giant
+   plate across the wall for 1.5 s, the new word replacing the last. Portrait and tablet stack the four tiles with
+   the stamp between the second and third. (2026-12-15: the board and the elevation board replace a PPI scope and
+   an elevation plot, at the owner's word: "It looks too much like a modern day radar scope with the same
+   symbology".)
+   The static parts (field, tile frames, crosses, codes, rulers, ribbons) are drawn once per size into a layer;
    everything else moves on twos and is drawn into a second layer 12 times a second. */
 const SPS = 12, // sweep steps a second: the sweep moves on twos
   NW = 36, // wedges a turn (10° each): one turn every 3 s
   DW = TAU / NW,
   Q_SW = 3, // the sweep starts (in twos: 0.25 s)
-  GLOW = [0.5, 0.32, 0.21, 0.14, 0.09, 0.05], // the afterglow: one flat tone per wedge behind the sweep
   PLATE = 18, // twos the giant plate holds at each state change
   ALT = 12000; // the elevation view's height scale, m
 
@@ -46,7 +49,6 @@ const fB = (s, maxW, maxS, w = 900, sx = 1) =>
       fit(s, z => FB(z, w), maxW, maxS, sx),
       w
     ),
-  fM = (s, maxW, maxS) => FM(fit(s, z => FM(z), maxW, maxS)),
   fC = (s, maxW, maxS) =>
     FC(
       fit(s, z => FC(z, 700), maxW, maxS),
@@ -66,10 +68,10 @@ function space() {
   return { dw, dh, quad: a >= 0.9 };
 }
 const TILES = [
-  ['01', '平面位置表示', 'PPI // PLAN POSITION'],
+  ['01', '索敵盤', 'SEARCH BOARD // BRG × RNG'],
   ['02', '探知目標', 'CONTACTS // TRACK FILE'],
   ['03', '迎撃諸元', 'INTERCEPT DATA'],
-  ['04', '仰角表示', 'RHI // ELEVATION'],
+  ['04', '仰角表示', 'ELEVATION // RNG × ALT'],
 ];
 /* the wall: four tiles, each with its tab corner (c: t/b, l/r), its content rect (x, y, w, h) inside the frame and
    the tab strip, and hz, the corner of the content the state stamp covers ([w, h] from the corner it names) */
@@ -159,14 +161,6 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
       kt: ri(90, 240),
       alt: ri(2, 30) * 50,
     };
-  // its blob: cells within a lumpy outline
-  const blob = [];
-  for (let i = -5; i <= 5; i++)
-    for (let j = -5; j <= 5; j++) {
-      const d = Math.hypot(i, j) / 5.4 + fbm(i * 0.5 + sd, j * 0.5) * 0.45;
-      if (d < 0.95) blob.push([i, j]);
-    }
-
   // friendly and civil tracks, kept apart from each other and the target
   const tracks = [],
     nf = ri(3, 5),
@@ -259,14 +253,6 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
     }
     return [c.x + c.vx * t, c.y + c.vy * t];
   }
-  const heading = (c, t) => {
-    if (c.vec && t > tVec) {
-      const x1 = c.x + c.vx * tVec,
-        y1 = c.y + c.vy * tVec;
-      return brg(IP[0] - x1, IP[1] - y1);
-    }
-    return c.hd;
-  };
   // the steps at which the sweep painted a track, most recent first (up to n, not after step k)
   function paints(c, k, n) {
     const out = [];
@@ -289,7 +275,9 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
   }
   const order = all.filter(c => c.k1 >= 0).sort((a, b) => a.k1 - b.k1);
 
-  // ground clutter round the site and a few patches further out (hills, weather): cells on a square raster
+  // ground clutter round the site and a few patches further out (hills, weather): cells on a square raster. Not
+  // drawn here; kept for its draws, which the NERV version (radar.nerv.js) shares, knocking the patches out of its
+  // lattice
   const cs = 0.018,
     clutter = [];
   for (let gy = -0.34; gy <= 0.34; gy += cs)
@@ -337,9 +325,7 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
     const g = layout(space()),
       [t1, t2, t3, t4] = g.tiles;
     for (const t of g.tiles) frame(t);
-    const sc = ppiGeo(t1);
-    scopeStatic(sc);
-    ppiInfo(t1, sc);
+    boardStatic(t1);
     tableStatic(t2);
     icStatic(t3);
     rhiStatic(t4);
@@ -394,159 +380,112 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
       );
   }
 
-  /* ---------- 01: the scope ---------- */
-  // the scope sits at the tile's left with the title and site data beside it when the tile is wide enough; in a
-  // squarer tile it is centred and the data goes in its corners
-  function ppiGeo(t) {
-    const D0 = Math.min(t.h, t.w * 0.6),
-      wide = t.w - D0 - 24 >= Math.max(200, 0.5 * D0),
-      D = wide ? D0 : Math.min(t.h, t.w),
-      R = D / 2,
-      bw = R * 0.075;
+  /* ---------- 01: the search board (the A.T. field status board, 837 / 877) ----------
+     Bearing across, centred on north (±180° at the edges); range down in four bands, α by the site to δ at the edge
+     of cover. A cross every 30° in each band with its code (β+03: band β, three sectors east of north), a green tick
+     ruler over and under the field, a ribbon of boxes along the top (the title, range, site) and the foot (the
+     bands' ranges). */
+  function bGeo(t) {
+    const rib = clamp(t.h * 0.085, 20, 32),
+      hzW = t.hz && t.hz.c[0] === 'b' ? t.hz.w + 12 : 0,
+      ry0 = t.y + rib + 8,
+      fy0 = ry0 + 24,
+      // a short tile (the tablet's stack) drops the foot ribbon
+      foot = t.h >= 300,
+      by = t.y + t.h - rib,
+      fy1 = foot ? by - 30 : t.y + t.h - 22;
     return {
-      cx: wide ? t.x + R : t.x + t.w / 2,
-      cy: t.y + t.h / 2,
-      R,
-      Ri: R - bw,
-      bw,
-      D,
-      wide,
-      ix: t.x + D + 24,
-      iw: t.w - D - 24,
+      x: t.x,
+      y: t.y,
+      w: t.w,
+      rib,
+      ry0,
+      fy0,
+      fy1,
+      by,
+      foot,
+      hzW,
+      cx: t.x + t.w / 2,
+      rh: (fy1 - fy0) / 4,
+      fs: clamp(t.h * 0.042, 11, 17),
     };
   }
-  const SP = (sc, b, r) => [sc.cx + r * Math.sin(b), sc.cy - r * Math.cos(b)];
-  function scopeStatic(sc) {
-    const { cx, cy, R, Ri, bw } = sc;
-    X.fillStyle = A('a', 0.07);
-    X.beginPath();
-    X.arc(cx, cy, Ri, 0, TAU);
-    X.fill();
-    // the bearing band: solid, its notches and numbers knocked out in black
-    X.fillStyle = A('a');
-    X.beginPath();
-    X.arc(cx, cy, R, 0, TAU);
-    X.arc(cx, cy, Ri, 0, TAU, true);
-    X.fill();
-    X.strokeStyle = '#000';
-    X.lineWidth = Math.max(1.2, bw * 0.1);
-    X.beginPath();
-    for (let i = 0; i < 72; i++) {
-      if (i % 6 === 0) continue;
-      const b = (i / 72) * TAU,
-        l = i % 2 ? bw * 0.22 : bw * 0.4,
-        [x1, y1] = SP(sc, b, Ri),
-        [x2, y2] = SP(sc, b, Ri + l);
-      X.moveTo(x1, y1);
-      X.lineTo(x2, y2);
-    }
-    X.stroke();
-    const nf = FB(bw * 0.7, 900);
-    for (let i = 0; i < 12; i++) {
-      const b = (i / 12) * TAU,
-        [x, y] = SP(sc, b, (R + Ri) / 2);
-      X.save();
-      X.translate(x, y);
-      X.rotate(b);
-      T(pad(i * 30, 3), 0, bw * 0.04, nf, '#000', 'center', 'middle', 0.85);
-      X.restore();
-    }
-    // fine bearing ticks inside the band
-    X.strokeStyle = A('a', 0.85);
-    X.lineWidth = 1.2;
-    X.beginPath();
-    for (let i = 0; i < 180; i++) {
-      const b = (i / 180) * TAU,
-        l = i % 15 === 0 ? Ri * 0.06 : i % 5 === 0 ? Ri * 0.035 : Ri * 0.016,
-        [x1, y1] = SP(sc, b, Ri),
-        [x2, y2] = SP(sc, b, Ri - l);
-      X.moveTo(x1, y1);
-      X.lineTo(x2, y2);
-    }
-    X.stroke();
-    // range rings and spokes
-    X.strokeStyle = A('a', 0.5);
-    X.lineWidth = 1.2;
-    for (let i = 1; i < 4; i++) {
-      X.beginPath();
-      X.arc(cx, cy, (Ri * i) / 4, 0, TAU);
-      X.stroke();
-    }
-    X.strokeStyle = A('a', 0.22);
-    X.lineWidth = 1;
-    X.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const b = (i / 12) * TAU,
-        [x1, y1] = SP(sc, b, Ri * 0.97),
-        [x2, y2] = SP(sc, b + Math.PI, Ri * 0.97);
-      X.moveTo(x1, y1);
-      X.lineTo(x2, y2);
-    }
-    X.stroke();
-    // ring ranges, along the 045° spoke
-    const rf = FB(Math.max(10, Ri * 0.045), 800);
-    for (let i = 1; i <= 4; i++) {
-      const [x, y] = SP(sc, Math.PI / 4, (Ri * i) / 4 - Ri * 0.03);
-      T(String((rkm * i) / 4), x + Ri * 0.012, y, rf, A('a', 0.85), 'left', 'middle');
-    }
-    // the site
-    const ss = Ri * 0.03;
-    X.strokeStyle = A('w');
+  // a bearing (radians) and a range (0–1) on the board
+  const BX = (bg, b) => bg.cx + (((((((b * 180) / Math.PI + 180) % 360) + 360) % 360) - 180) / 360) * bg.w,
+    BY = (bg, r) => bg.fy0 + clamp(r, 0, 1) * (bg.fy1 - bg.fy0),
+    BP = (bg, x, y) => [BX(bg, brg(x, y)), BY(bg, Math.hypot(x, y))];
+  // a green tick ruler: a line with a tick every n units of the scale (long every `big`), the ticks up or down
+  function tickRuler(x0, x1, y, n, big, up, val) {
+    X.strokeStyle = A('g');
     X.lineWidth = 2;
-    X.strokeRect(cx - ss, cy - ss, ss * 2, ss * 2);
-    FR(cx - ss * 0.35, cy - ss * 0.35, ss * 0.7, ss * 0.7, A('w'));
-  }
-  // the title and the site data, beside the scope or in its corners
-  function ppiInfo(t, sc) {
-    const sub = `AIR SEARCH // SITE ${site} // ${rkm} km // 索敵レーダー`,
-      stn = '第' + site.replace(/^0/, '') + '観測所';
-    if (!sc.wide) {
-      const f = Math.max(11, sc.R * 0.06),
-        x0 = t.x,
-        x1 = t.x + t.w,
-        y0 = t.y,
-        y1 = t.y + t.h;
-      lbox('索敵 SEARCH RADAR', x0, y0, f, 'a', true);
-      T('RANGE', x1, y0 + f * 0.5, FB(f * 0.6, 800), A('a', 0.85), 'right', 'middle');
-      T(rkm + ' km', x1, y0 + f * 1.6, FB(f * 1.2, 900), A('a'), 'right', 'middle', 0.85);
-      T('SITE ' + site, x0, y1 - f * 1.2, FB(f * 0.8, 900), A('a'), 'left', 'middle', 0.85);
-      TS(stn, x0, y1 - f * 0.25, FM(f * 0.6), A('a', 0.8), 0.3, 'left', 'middle');
-      return;
+    X.beginPath();
+    X.moveTo(x0, y);
+    X.lineTo(x1, y);
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n,
+        l = i % big ? 5 : 11;
+      X.moveTo(x, y);
+      X.lineTo(x, y + (up ? -l : l));
     }
-    const { ix } = sc,
-      hzB = t.hz && t.hz.c[0] === 'b' ? t.hz.h : 0,
-      ah = t.h - hzB,
-      // a long, low strip (stacked tiles) takes the range and site in a second column
-      two = sc.iw > ah * 2.2,
-      iw = two ? sc.iw * 0.56 : sc.iw,
-      bh = Math.min(iw * 0.24, ah * (two ? 0.42 : 0.26)),
-      bw = bh * 1.15,
-      j = '索敵';
-    // the title block: 索敵 knocked out of a solid square, SEARCH RADAR beside it, the sub-line under a rule
-    FR(ix, t.y, bw, bh, A('a'));
-    TS(j, ix + bw / 2, t.y + bh * 0.54, fM(j, bw * 0.84, bh * 0.66), '#000', 1.5, 'center', 'middle');
-    const ex = ix + bw + 12,
-      ew = iw - bw - 12;
-    T('SEARCH', ex, t.y + bh * 0.3, fB('SEARCH', ew, bh * 0.4, 900, 0.82), A('a'), 'left', 'middle', 0.82);
-    T('RADAR', ex, t.y + bh * 0.76, fB('SEARCH', ew, bh * 0.4, 900, 0.82), A('a'), 'left', 'middle', 0.82);
-    FR(ix, t.y + bh + 8, iw, 2, A('a', 0.7));
-    T(
-      sub,
-      ix,
-      t.y + bh + 8 + Math.max(16, bh * 0.3),
-      fC(sub, iw, Math.max(12, bh * 0.22)),
-      A('a', 0.9),
-      'left',
-      'middle'
-    );
-    // range and site
-    const rx = two ? ix + sc.iw * 0.62 : ix,
-      ry = two ? t.y : t.y + bh + 14 + Math.max(16, bh * 0.3) + Math.max(12, bh * 0.22),
-      rs = two ? Math.min(ah / 2.7, sc.iw * 0.12) : Math.min((t.y + ah - ry) * 0.36, iw * 0.2);
-    T('RANGE', rx, ry + rs * 0.3, FB(rs * 0.3, 800), A('a', 0.85), 'left', 'middle');
-    T(rkm + ' km', rx, ry + rs * 0.95, FB(rs * 0.72, 900), A('a'), 'left', 'middle', 0.85);
-    T('SITE ' + site, rx, ry + rs * 1.85, FB(rs * 0.5, 900), A('a'), 'left', 'middle', 0.85);
-    TS(stn, rx, ry + rs * 2.45, FM(rs * 0.36), A('a', 0.8), 0.3, 'left', 'middle');
+    X.stroke();
+    if (val)
+      for (let i = 0; i <= n; i += big) {
+        const s = val(i);
+        if (s != null)
+          T(s, x0 + ((x1 - x0) * i) / n + 3, y + (up ? -7 : 7), FB(11, 800), A('g'), 'left', up ? 'bottom' : 'top');
+      }
+  }
+  // crosses at the given centres, their arms a long, in orange; their codes at the upper right
+  function crosses(list, a, fs) {
+    X.strokeStyle = A('a');
+    X.lineWidth = Math.max(3, a * 0.2);
+    X.beginPath();
+    for (const [x, y] of list) {
+      X.moveTo(x - a, y);
+      X.lineTo(x + a, y);
+      X.moveTo(x, y - a);
+      X.lineTo(x, y + a);
+    }
+    X.stroke();
+    const f = FB(fs, 800);
+    for (const [x, y, s] of list) T(s, x + a * 0.22, y - a * 0.3, f, A('a'), 'left', 'bottom');
+  }
+  const GK = ['α', 'β', 'γ', 'δ'],
+    code = (g, i) => GK[g] + (i < 0 ? '−' : i > 0 ? '+' : '±') + pad(Math.abs(i));
+  function boardStatic(t) {
+    const bg = bGeo(t),
+      { x, w, rib, ry0, fy0, fy1, by, rh, fs } = bg,
+      bf = rib / 1.45;
+    // the top ribbon: 索敵 SEARCH RADAR solid, then the range, the site, the mode
+    let rx = x;
+    for (const [s, fill] of [
+      ['索敵', true],
+      ['SEARCH RADAR', true],
+      [`RANGE ${rkm} km`, false],
+      [`SITE ${site}`, false],
+      [`第${site.replace(/^0/, '')}観測所`, false],
+      ['AIR SEARCH', false],
+    ]) {
+      if (rx + MW(s, FX(s, bf, 700)) + bf > x + w) break;
+      rx += lbox(s, rx, t.y, bf, 'a', fill, 'left', '#000') + (fill ? 2 : 8);
+    }
+    // the rulers: bearing, a tick every 10°, long every 30°, figures every 30°
+    tickRuler(x, x + w, ry0 + 20, 36, 3, true, i => pad((i * 10 + 180) % 360, 3));
+    tickRuler(x, x + w, fy1 + 8, 36, 3, false, null);
+    // the crosses: every 30° from 150° west to 150° east, at the middle of each range band
+    const list = [],
+      cw = w / 12;
+    for (let g = 0; g < 4; g++)
+      for (let i = -5; i <= 5; i++) list.push([bg.cx + i * cw, fy0 + (g + 0.5) * rh, code(g, i)]);
+    crosses(list, Math.min(cw, rh) * 0.36, fs * 0.82);
+    // the foot ribbon: the bands' ranges (short of the state stamp's corner)
+    rx = x;
+    if (bg.foot)
+      for (let g = 0; g < 4; g++) {
+        const s = `${GK[g]} ${(rkm * g) / 4}–${(rkm * (g + 1)) / 4} km`;
+        if (rx + MW(s, FB(bf * 0.8, 800)) + bf * 2 > x + w - bg.hzW) break;
+        rx += lbox(s, rx, by, bf * 0.8, A('a', 0.75), false, 'left', '#000') + 8;
+      }
   }
 
   /* ---------- 02: the contact table ---------- */
@@ -587,15 +526,17 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
     );
   }
 
-  /* ---------- 04: the mode lamps and the elevation view ---------- */
+  /* ---------- 04: the mode lamps and the elevation board ----------
+     Range across in the search board's four bands (α … δ), height up in four bands of 3 km: a cross in each with
+     its code (γ+02: range band γ, 3–6 km), green tick rulers along the foot and the left. */
   function rhiGeo(t) {
     const lh = clamp(t.h * 0.13, 22, 40),
       hzT = t.hz && t.hz.c[0] === 't' && t.hz.c[1] === 'l' ? t.hz.w : 0,
       la = [t.x + hzT, t.y, t.w - hzT, lh],
-      ax = 40,
-      py = t.y + lh + 16,
-      pl = { x: t.x + ax, y: py, w: t.w - ax - 8, h: t.y + t.h - py - 20 };
-    return { la, pl };
+      ax = 44,
+      py = t.y + lh + 18,
+      pl = { x: t.x + ax, y: py, w: t.w - ax - 8, h: t.y + t.h - py - 26 };
+    return { la, pl, fs: clamp(t.h * 0.042, 11, 17) };
   }
   const lampBox = ([x, y, w, h], i) => {
     const n = LAMPS.length,
@@ -603,60 +544,42 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
       lw = (w - g * (n - 1)) / n;
     return [x + i * (lw + g), y, lw, h];
   };
-  // range (km) and height (m) to the elevation view
-  const RP = (pl, rk, alt) => [pl.x + (rk / rkm) * pl.w, pl.y + pl.h - (alt / ALT) * pl.h];
+  // range (km) and height (m) to the elevation board
+  const RP = (pl, rk, alt) => [pl.x + (rk / rkm) * pl.w, pl.y + pl.h - (clamp(alt, 0, ALT) / ALT) * pl.h];
   function rhiStatic(t) {
-    const { la, pl } = rhiGeo(t);
+    const { la, pl, fs } = rhiGeo(t);
     LAMPS.forEach((s, i) => {
       const [x, y, w, h] = lampBox(la, i);
       SR(x + 1, y + 1, w - 2, h - 2, A('a', 0.55), 2);
       T(s, x + w / 2, y + h * 0.54, fB(s, w * 0.8, h * 0.5, 900, 0.85), A('a', 0.55), 'center', 'middle', 0.85);
     });
-    // grid: a line every quarter of the range, every 3 km of height
-    X.strokeStyle = A('a', 0.2);
-    X.lineWidth = 1;
-    X.setLineDash([4, 5]);
+    // the crosses: the middle of each range band and each 3 km of height
+    const list = [];
+    for (let g = 0; g < 4; g++)
+      for (let a = 0; a < 4; a++) {
+        const [x, y] = RP(pl, (rkm * (g + 0.5)) / 4, (a + 0.5) * 3000);
+        list.push([x, y, GK[g] + '+' + pad(a + 1)]);
+      }
+    crosses(list, Math.min(pl.w / 4, pl.h / 4) * 0.28, fs * 0.82);
+    // the rulers: range along the foot (a tick every 1/16 of it, figures every quarter), height up the left
+    tickRuler(pl.x, pl.x + pl.w, pl.y + pl.h + 4, 16, 4, false, i => String((rkm * i) / 16));
+    X.strokeStyle = A('g');
+    X.lineWidth = 2;
     X.beginPath();
-    for (let i = 1; i <= 4; i++) {
-      const [x] = RP(pl, (rkm * i) / 4, 0);
-      X.moveTo(x, pl.y);
-      X.lineTo(x, pl.y + pl.h);
-    }
-    for (let a = 3000; a <= ALT; a += 3000) {
+    X.moveTo(pl.x - 4, pl.y);
+    X.lineTo(pl.x - 4, pl.y + pl.h);
+    for (let a = 0; a <= ALT; a += 1500) {
       const [, y] = RP(pl, 0, a);
-      X.moveTo(pl.x, y);
-      X.lineTo(pl.x + pl.w, y);
+      X.moveTo(pl.x - 4, y);
+      X.lineTo(pl.x - (a % 3000 ? 9 : 15), y);
     }
     X.stroke();
-    X.setLineDash([]);
-    // elevation lines from the site: 2°, 5°, 10°, 20°, each labelled where it leaves the view
-    X.strokeStyle = A('a', 0.35);
-    const ef = FB(Math.max(10, pl.h * 0.06), 800);
-    for (const e of [2, 5, 10, 20]) {
-      const tn = Math.tan((e * Math.PI) / 180),
-        rk = Math.min(rkm, ALT / 1000 / tn),
-        [x, y] = RP(pl, rk, rk * tn * 1000),
-        [x0, y0] = RP(pl, 0, 0);
-      L(x0, y0, x, y);
-      T(e + '°', x + (rk < rkm ? 0 : -3), y - 3, ef, A('a', 0.7), rk < rkm ? 'center' : 'right', 'bottom');
-    }
-    // axes and their figures
-    X.strokeStyle = A('a', 0.85);
-    X.lineWidth = 1.5;
-    L(pl.x, pl.y, pl.x, pl.y + pl.h);
-    L(pl.x, pl.y + pl.h, pl.x + pl.w, pl.y + pl.h);
-    const af = FB(Math.max(10, pl.h * 0.065), 800);
+    const af = FB(11, 800);
     for (let a = 0; a <= ALT; a += 3000) {
       const [, y] = RP(pl, 0, a);
-      L(pl.x - 6, y, pl.x, y);
-      T(String(a / 1000), pl.x - 9, y, af, A('a', 0.85), 'right', 'middle');
+      T(String(a / 1000), pl.x - 18, y, af, A('g'), 'right', 'middle');
     }
-    for (let i = 0; i <= 4; i++) {
-      const [x] = RP(pl, (rkm * i) / 4, 0);
-      L(x, pl.y + pl.h, x, pl.y + pl.h + 6);
-      T(String((rkm * i) / 4), x, pl.y + pl.h + 8, af, A('a', 0.85), i === 4 ? 'right' : 'center', 'top');
-    }
-    T('ALT km', pl.x + 6, pl.y + 2, af, A('a', 0.7), 'left', 'top');
+    T('ALT km', pl.x + 4, pl.y - 4, af, A('g'), 'left', 'bottom');
   }
 
   /* ---------- per anime frame ---------- */
@@ -667,7 +590,7 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
       k = q - Q_SW,
       locked = q >= qLock,
       kS = locked ? kL : k; // the sweep's step: it stops on the lock
-    scopeDyn(ppiGeo(t1), q, k, kS, locked);
+    boardDyn(t1, q, k, kS, locked);
     tableDyn(t2, q, k, kS);
     icDyn(t3, q);
     rhiDyn(t4, q, k, kS, locked);
@@ -676,227 +599,66 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
   }
   // a track's colour, by kind and the moment
   const colK = (c, q) => (c.kind === 'f' ? 'g' : c.kind === 'c' ? 'b' : q >= qUnid ? 'r' : 'b');
-  // the held brightness of a return painted `age` steps ago
-  const lvl = age => (age < 6 ? 1 : age < 18 ? 0.72 : age < NW ? 0.5 : 0.3);
 
-  function scopeDyn(sc, q, k, kS, locked) {
-    const { cx, cy, Ri } = sc,
-      U = (x, y) => [cx + x * Ri, cy + y * Ri];
+  // a small boxed code centred on a point, a white cel when just painted; ring: a black margin round it, to stand
+  // clear of the lock's red bands
+  function codeBox(s, x, y, fs, k, fill, ring = false) {
+    if (ring) {
+      const w = MW(s, FX(s, fs, 700)) + fs * 0.9;
+      FR(x - w / 2 - 4, y - fs * 0.72 - 4, w + 8, fs * 1.45 + 8, '#000');
+    }
+    lbox(s, x, y - fs * 0.72, fs, k, fill, 'center', '#000');
+  }
+  function boardDyn(t, q, k, kS, locked) {
+    const bg = bGeo(t),
+      { fy0, fy1, fs } = bg,
+      tq = q / SPS,
+      cf = fs * 0.95;
     X.save();
     X.beginPath();
-    X.arc(cx, cy, Ri - 1, 0, TAU);
+    X.rect(bg.x, fy0 - 4, bg.w, fy1 - fy0 + 8);
     X.clip();
-    // the afterglow: six held wedges behind the sweep, each one flat tone; after the lock they die out in steps
-    if (kS >= 0)
-      for (let i = 0; i < GLOW.length; i++) {
-        const kk = kS - i,
-          age = k - kk;
-        if (kk < 0 || age >= GLOW.length) continue;
-        const a0 = th0 + (kk % NW) * DW - Math.PI / 2;
-        X.fillStyle = A('g', GLOW[age]);
-        X.beginPath();
-        X.moveTo(cx, cy);
-        X.arc(cx, cy, Ri, a0, a0 + DW);
-        X.closePath();
-        X.fill();
-      }
-    // the clutter, at its held level by how long ago the sweep crossed it
+    // the scan: the 10° sector being searched, a column band stepping across on twos; locked, it holds on the
+    // target in red, with a band across at its range
     if (kS >= 0) {
-      const groups = new Map();
-      for (const c of clutter) {
-        const kp = kS - ((((kS - c.j) % NW) + NW) % NW);
-        if (kp < 0) continue;
-        const age = k - kp,
-          key = age === 0 ? 'w' : lvl(age) * (c.hi ? 1 : 0.55);
-        let p = groups.get(key);
-        if (!p) groups.set(key, (p = []));
-        p.push(c);
+      const x0 = BX(bg, th0 + (kS % NW) * DW),
+        bw = bg.w / NW,
+        kc = locked ? 'r' : 'g';
+      for (const x of x0 + bw > bg.x + bg.w ? [x0, x0 - bg.w] : [x0]) {
+        FR(x, fy0, bw, fy1 - fy0, A(kc, 0.28));
+        FR(x, fy0, 2, fy1 - fy0, A(kc));
+        FR(x + bw - 2, fy0, 2, fy1 - fy0, A(kc));
       }
-      const qc = cs * Ri;
-      for (const [key, cells] of groups) {
-        X.fillStyle = key === 'w' ? A('w', 0.9) : A('b', key * 0.7);
-        X.beginPath();
-        for (const c of cells) {
-          const [x, y] = U(c.x, c.y);
-          X.rect(x - qc / 2, y - qc / 2, qc * 0.86, qc * 0.86);
-        }
-        X.fill();
+      if (locked) {
+        const [, y] = BP(bg, ...pos(tgt, tq)),
+          hh = bg.rh * 0.32;
+        FR(bg.x, y - hh / 2, bg.w, hh, A('r', 0.28));
+        FR(bg.x, y - hh / 2, bg.w, 2, A('r'));
+        FR(bg.x, y + hh / 2 - 2, bg.w, 2, A('r'));
       }
     }
-    // the sweep line, or the lock beam
-    if (kS >= 0 && !locked) {
-      const b = th0 + ((kS % NW) + 1) * DW,
-        [x, y] = SP(sc, b, Ri);
-      X.strokeStyle = A('g');
-      X.lineWidth = Math.max(2, Ri * 0.01);
-      L(cx, cy, x, y);
-    }
-    const tq = q / SPS;
-    let tP = null;
-    if (locked) {
-      tP = pos(tgt, tq);
-      const b = brg(tP[0], tP[1]),
-        a0 = b - Math.PI / 2;
-      X.fillStyle = A('r', 0.22);
-      X.beginPath();
-      X.moveTo(cx, cy);
-      X.arc(cx, cy, Ri, a0 - 0.025, a0 + 0.025);
-      X.closePath();
-      X.fill();
-      X.strokeStyle = A('r');
-      X.lineWidth = 2;
-      const [x, y] = SP(sc, b, Ri);
-      L(cx, cy, x, y);
-    }
-    // the tracks; their symbols scale with the scope, their figures stay readable
-    const sz = Math.max(6, Ri * 0.04),
-      lf = FT(Math.max(10, sz * 1.05)),
-      cf = FC(Math.max(9, sz * 0.9), 600);
-    for (const c of tracks) {
-      const ps = paints(c, kS, 4);
-      if (!ps.length && !(locked && c.kind === 'f')) continue;
-      const kc = colK(c, q);
-      // history dots: the earlier paints
-      X.fillStyle = A(kc, 0.45);
-      for (let i = 1; i < ps.length; i++) {
-        const [x, y] = U(...pos(c, stepT(ps[i])));
-        X.fillRect(x - sz * 0.18, y - sz * 0.18, sz * 0.36, sz * 0.36);
-      }
-      // friendly tracks come over the data link once the radar is locked: updated on twos
-      const dl = locked && c.kind === 'f',
-        tt = dl ? tq : stepT(ps[0]),
-        age = dl ? 0 : k - ps[0],
+    // the intercept point
+    if (q >= qInt) codeBox('IP', ...BP(bg, ...IP), cf, 'w', true);
+    // the contacts: a boxed code at each one's last paint (a white cel as it is painted); friendly tracks come over
+    // the data link once the radar is locked
+    for (const c of all) {
+      const ps = paints(c, kS, 1),
+        dl = locked && (c.kind === 'f' || c === tgt);
+      if (!ps.length && !dl) continue;
+      const tt = dl ? tq : stepT(ps[0]),
         [ux, uy] = pos(c, tt);
       if (Math.hypot(ux, uy) > 0.97) continue;
-      const [x, y] = U(ux, uy),
-        col = age === 0 && !dl ? A('w') : A(kc, lvl(age)),
-        hd = heading(c, tt),
-        ll = sz * (1.2 + c.kt / 160);
-      X.strokeStyle = col;
-      X.fillStyle = col;
-      X.lineWidth = Math.max(1.5, sz * 0.14);
-      X.beginPath();
-      if (c.kind === 'f') {
-        // friendly: a dome
-        X.arc(x, y + sz * 0.3, sz * 0.8, Math.PI, 0);
-        X.closePath();
-      } else X.rect(x - sz * 0.6, y - sz * 0.6, sz * 1.2, sz * 1.2);
-      X.stroke();
-      X.fillRect(x - sz * 0.2, y - sz * 0.2, sz * 0.4, sz * 0.4);
-      // velocity leader
-      L(x, y, x + Math.sin(hd) * ll, y - Math.cos(hd) * ll);
-      // the track number
-      T(c.tn, x + sz * 1.1, y - sz * 0.9, lf, col, 'left', 'middle');
-      if (age < 18) T(c.cls, x + sz * 1.1, y + sz * 0.6, cf, col, 'left', 'middle');
-      // the interceptors' lines to the intercept point
-      if (c.vec && q >= qVec) {
-        const [ix, iy] = U(...IP);
-        X.setLineDash([sz * 0.5, sz * 0.5]);
-        X.lineWidth = 1.5;
-        X.strokeStyle = A('g', 0.8);
-        L(x, y, ix, iy);
-        X.setLineDash([]);
-      }
-    }
-    // the target
-    const ps = paints(tgt, kS, 4);
-    if (ps.length || locked) {
-      const kc = colK(tgt, q);
-      X.fillStyle = A(kc, 0.45);
-      for (let i = 1; i < ps.length; i++) {
-        const [x, y] = U(...pos(tgt, stepT(ps[i])));
-        X.fillRect(x - sz * 0.25, y - sz * 0.25, sz * 0.5, sz * 0.5);
-      }
-      const tt = locked ? tq : stepT(ps[0]),
-        age = locked ? 0 : k - ps[0],
-        [ux, uy] = locked ? tP : pos(tgt, tt),
-        [x, y] = U(ux, uy),
-        qc = Ri * 0.0125,
-        white = !locked && age === 0;
-      X.fillStyle = white ? A('w') : A(kc, locked ? 1 : lvl(age));
-      X.beginPath();
-      for (const [i, j] of blob) X.rect(x + i * qc - qc / 2, y + j * qc - qc / 2, qc * 0.9, qc * 0.9);
-      X.fill();
-      const rD = Math.max(qc * 7.5, 9);
-      // designated: a diamond round it, the leader and the callout
-      if (q >= qDes) {
-        // it comes in swapping on and off on twos for a quarter second
-        const din = q - qDes < 3 && (q - qDes) % 2 === 1;
-        if (!din) {
-          X.strokeStyle = A('r');
-          X.lineWidth = Math.max(2, Ri * 0.007);
-          X.beginPath();
-          X.moveTo(x, y - rD);
-          X.lineTo(x + rD, y);
-          X.lineTo(x, y + rD);
-          X.lineTo(x - rD, y);
-          X.closePath();
-          X.stroke();
-          // the callout sits toward the middle of the scope, to the side away from the centre line
-          const side = ux > 0 ? -1 : 1,
-            bx = x + side * Ri * 0.22,
-            by = y + (uy > 0 ? -1 : 1) * Ri * 0.18,
-            fs = Math.max(10, Ri * 0.055),
-            al = side < 0 ? 'right' : 'left';
-          X.lineWidth = 2;
-          L(x + side * rD * 0.7, y + (uy > 0 ? -1 : 1) * rD * 0.7, bx, by);
-          mbox(
-            [
-              ['目標', 1.35],
-              ['TARGET', 0.8],
-              ['TN ' + tgt.tn, 0.55],
-            ],
-            bx,
-            uy > 0 ? by - fs * 3.75 : by,
-            fs,
-            'r',
-            al,
-            locked
-          );
-        }
-      } else if (q >= qUnid && ps.length) {
-        T('NO RESP', x + rD, y + rD, FB(Math.max(10, Ri * 0.035), 900), A('r'), 'left', 'top', 0.85);
-      } else if (ps.length) {
-        T('?', x + rD * 0.9, y - rD * 0.6, FB(Math.max(12, Ri * 0.06), 900), A(kc, lvl(age)), 'left', 'middle');
-      }
-      // lock gate: square brackets snapping in over three drawings on twos
-      if (locked) {
-        const st = Math.min(2, q - qLock),
-          gr = rD * [2.4, 1.8, 1.4][st],
-          gl = gr * 0.45;
-        X.strokeStyle = A('w');
-        X.lineWidth = Math.max(2, Ri * 0.008);
-        X.beginPath();
-        for (const [sx, sy] of [
-          [-1, -1],
-          [1, -1],
-          [1, 1],
-          [-1, 1],
-        ]) {
-          X.moveTo(x + sx * gr, y + sy * (gr - gl));
-          X.lineTo(x + sx * gr, y + sy * gr);
-          X.lineTo(x + sx * (gr - gl), y + sy * gr);
-        }
-        X.stroke();
-        if (st === 2)
-          lbox('LOCK', x - gr, y + gr + 4, Math.max(10, Ri * 0.045), 'w', hold(q - qLock) || q - qLock > 14, 'left');
-      }
-      // the intercept point and the target's projected track to it
-      if (q >= qInt) {
-        const [ix, iy] = U(...IP),
-          s2 = Math.max(5, Ri * 0.026);
-        X.setLineDash([s2 * 0.6, s2 * 0.5]);
-        X.strokeStyle = A('r', 0.85);
-        X.lineWidth = 1.5;
-        L(x, y, ix, iy);
-        X.setLineDash([]);
-        X.strokeStyle = A('w');
-        X.lineWidth = 2.5;
-        L(ix - s2, iy - s2, ix + s2, iy + s2);
-        L(ix - s2, iy + s2, ix + s2, iy - s2);
-        SR(ix - s2 * 1.6, iy - s2 * 1.6, s2 * 3.2, s2 * 3.2, A('w'), 1.5);
-        T('IP', ix + s2 * 2, iy, FB(Math.max(10, Ri * 0.04), 900), A('w'), 'left', 'middle');
-      }
+      const [x0, y] = BP(bg, ux, uy),
+        x = clamp(x0, bg.x + cf * 2.6, bg.x + bg.w - cf * 2.6),
+        white = !dl && k === ps[0],
+        kc = colK(c, q);
+      if (c !== tgt) codeBox(c.tn, x, y, cf, white ? 'w' : kc, white);
+      else if (white) codeBox(q >= qDes ? '目標 ' + c.tn : c.tn, x, y, cf * 1.15, 'w', true);
+      else if (q >= qDes) {
+        // designated: a red box with 目標, coming in swapping on twos for a quarter second
+        if (!(q - qDes < 3 && (q - qDes) % 2 === 1))
+          codeBox(locked ? '目標 LOCK ' + c.tn : '目標 ' + c.tn, x, y, cf * 1.15, 'r', true, locked);
+      } else codeBox((q >= qUnid ? 'UNID ' : '? ') + c.tn, x, y, cf * 1.15, kc, false);
     }
     X.restore();
   }
@@ -1002,7 +764,7 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
   }
 
   function rhiDyn(t, q, k, kS, locked) {
-    const { la, pl } = rhiGeo(t);
+    const { la, pl, fs } = rhiGeo(t);
     // the mode lamps
     const on = [
       q < qLock ? 'a' : null,
@@ -1029,79 +791,37 @@ EV('radar', { tv: 1.3, eoe: 1.2, rb: 1.1 }, 'battle', () => {
     });
     X.save();
     X.beginPath();
-    X.rect(pl.x, pl.y - 2, pl.w + 4, pl.h + 2);
+    X.rect(pl.x, pl.y - 4, pl.w + 4, pl.h + 6);
     X.clip();
-    const [ox, oy] = RP(pl, 0, 0),
-      tq = q / SPS,
-      beam = (b, c, lw) => {
-        const tn = Math.tan((b * Math.PI) / 180),
-          rk = Math.min(rkm, ALT / 1000 / tn),
-          [x, y] = RP(pl, rk, rk * tn * 1000);
-        X.strokeStyle = c;
-        X.lineWidth = lw;
-        L(ox, oy, x, y);
-      };
-    // the height-finding beam: it nods 0.5–20° in 16 steps on twos, two held traces behind it; locked, it holds on
-    // the target's elevation
-    if (locked) {
-      const [ux, uy] = pos(tgt, tq);
-      beam(Math.max(0.3, (Math.atan(tgt.alt / 1000 / (Math.hypot(ux, uy) * rkm)) * 180) / Math.PI), A('r'), 2);
-    } else if (k >= 0) {
-      const el = j => {
-        const p = (((k - j) % 32) + 32) % 32;
-        return 0.5 + (19.5 * (p < 16 ? p : 32 - p)) / 16;
-      };
-      beam(el(2), A('g', 0.25), 1.5);
-      beam(el(1), A('g', 0.5), 1.5);
-      beam(el(0), A('g'), 2);
+    const tq = q / SPS,
+      cf = fs * 0.95;
+    // the height finder: a band 1.5 km deep stepping up and down the board on twos; locked, it holds on the
+    // target's height in red
+    if (locked || k >= 0) {
+      const p = ((k % 16) + 16) % 16,
+        lv = locked ? clamp(Math.floor(tgt.alt / 1500), 0, 7) : p < 8 ? p : 15 - p,
+        [, y1] = RP(pl, 0, lv * 1500),
+        [, y0] = RP(pl, 0, (lv + 1) * 1500),
+        kc = locked ? 'r' : 'g';
+      FR(pl.x, y0, pl.w, y1 - y0, A(kc, 0.28));
+      FR(pl.x, y0, pl.w, 2, A(kc));
+      FR(pl.x, y1 - 2, pl.w, 2, A(kc));
     }
-    // the returns at their range and height, replotted when the sweep paints them
-    const sz = Math.max(5, pl.h * 0.035),
-      lf = FT(Math.max(10, sz * 1.6));
+    // the intercept range, on the foot
+    if (q >= qInt) {
+      const [ix] = RP(pl, Math.hypot(...IP) * rkm, 0);
+      codeBox('IP', ix, pl.y + pl.h - cf * 0.9, cf, 'w', true);
+    }
+    // the returns at their range and height, a boxed code each, set again when the search paints them
     for (const c of all) {
-      const ps = paints(c, kS, 3),
+      const ps = paints(c, kS, 1),
         dl = locked && (c.kind === 'f' || c === tgt);
       if (!ps.length && !dl) continue;
-      const kc = colK(c, q),
-        age = dl ? 0 : k - ps[0],
-        col = age === 0 && !dl ? A('w') : A(kc, lvl(age)),
-        rOf = tt => Math.hypot(...pos(c, tt)) * rkm;
-      X.fillStyle = A(kc, 0.45);
-      for (let i = 1; i < ps.length; i++) {
-        const [x, y] = RP(pl, rOf(stepT(ps[i])), c.alt);
-        X.fillRect(x - sz * 0.25, y - sz * 0.25, sz * 0.5, sz * 0.5);
-      }
-      const [x, y] = RP(pl, rOf(dl ? tq : stepT(ps[0])), c.alt);
-      X.fillStyle = col;
-      X.strokeStyle = col;
-      X.lineWidth = 1.5;
-      if (c === tgt) {
-        X.fillRect(x - sz * 1.2, y - sz * 0.7, sz * 2.4, sz * 1.4);
-        if (q >= qDes) SR(x - sz * 2, y - sz * 1.4, sz * 4, sz * 2.8, A('r'), 2);
-      } else if (c.kind === 'f') {
-        X.beginPath();
-        X.arc(x, y + sz * 0.3, sz * 0.8, Math.PI, 0);
-        X.closePath();
-        X.stroke();
-      } else X.strokeRect(x - sz * 0.6, y - sz * 0.6, sz * 1.2, sz * 1.2);
-      T(c.tn, x + sz * 1.4, y - sz * 0.9, lf, col, 'left', 'middle');
-    }
-    // after the intercept data: the intercept range, and the target's run in to it
-    if (q >= qInt) {
-      const [ix] = RP(pl, Math.hypot(...IP) * rkm, 0),
-        [x, y] = RP(pl, Math.hypot(...pos(tgt, tq)) * rkm, tgt.alt);
-      X.setLineDash([5, 4]);
-      X.strokeStyle = A('r', 0.85);
-      X.lineWidth = 1.5;
-      L(x, y, ix, y);
-      X.setLineDash([]);
-      X.fillStyle = A('w');
-      X.beginPath();
-      X.moveTo(ix, pl.y + pl.h);
-      X.lineTo(ix - 7, pl.y + pl.h - 12);
-      X.lineTo(ix + 7, pl.y + pl.h - 12);
-      X.fill();
-      T('IP', ix, pl.y + pl.h - 15, FB(Math.max(10, pl.h * 0.07), 900), A('w'), 'center', 'bottom');
+      const [x, y] = RP(pl, Math.hypot(...pos(c, dl ? tq : stepT(ps[0]))) * rkm, c.alt),
+        white = !dl && k === ps[0],
+        kc = colK(c, q);
+      if (c === tgt && !white && q >= qDes) codeBox('目標 ' + c.tn, x, y, cf, 'r', true, locked);
+      else codeBox(c.tn, x, y, cf, white ? 'w' : kc, white);
     }
     X.restore();
   }

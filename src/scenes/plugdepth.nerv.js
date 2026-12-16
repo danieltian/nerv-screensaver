@@ -1,27 +1,28 @@
 import { X } from '../core/canvas.js';
-import { chance, clamp, flip, hash, lerp, mkOnce, pad, pick, quant, ri, rr } from '../core/util.js';
+import { chance, clamp, flip, hash, lerp, mkOnce, pad, pick, quant, ri, rr, strobe } from '../core/util.js';
 import { A } from '../core/era.js';
-import { FB, FC, FM, FT, T, TI } from '../core/type.js';
-import { FR, flickered, lbox } from '../core/draw.js';
-import { big, pen, stage } from '../core/nerv.js';
+import { FB, FM, MW, T, TI } from '../core/type.js';
+import { FR, SR, flickered, lbox, stripes } from '../core/draw.js';
+import { cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
 const AF = 1 / 24;
 
-/* Entry plug gauges, NERV version: the sparse bars on an axis (EoE LIFE, still 57855; CIRCULATION PUMP, 70494): the
-   four LCL instruments as four fat bars of stacked slabs on one axis, each scaled to its own working value, so a
-   settled bar stands on the ±0 line; the SAFETY LINE (+25 %) in red over them. ENTRY PLUG across the top in giant
-   condensed letters.
-   - the insertion depth is one tall ruler (0–16 m) at the side with a marker stepping down it on twos, easing into
-     the seat (its dashed mark), then LOCK in green;
-   - LCL FILL rises, then PRESSURE climbs to its mark; in about 45 % (?v=warn|calm) it overshoots past the safety
-     line (one white cel, its slabs red, the state box swapping red and outline at 2.5 a second) and vents back; O2
-     and TEMPERATURE follow the fill;
-   - the eight nerve-link lamps light one every 3 anime frames; the state box steps STANDBY → INSERTION → PLUG LOCK →
-     LCL FILLING → PRESSURIZE (→ OVER PRESSURE → VENTING) → NERVE LINK → STABLE.
-   Same values, timeline, variant and sounds as the original (plugdepth.js), whose setup is copied so both versions
-   show the same run. The plug's cross-section and the colour field go. */
+/* Entry plug gauges, NERV version: the plug itself, slid along the LIFE axis (EoE, still 57855: a ticked axis with
+   its boxed label and a ±0 line across it), with the battery still's boxed bilingual readouts (7374).
+   - the hero is the plug: a giant flat capsule lying across the screen, sliding on twos into the spine, a
+     hazard-striped socket at the side (the right edge; the foot on a tall screen), with the insertion depth
+     painted big on it; under it the insertion scale, a ticked axis counting the metres to ±0 at the slot's back
+     wall, a marker under the nose; at PLUG LOCK the slot's jaws close on it in two steps;
+   - the LCL rises inside it as one flat colour fill in held steps, the depth figure and the plug's ring joints
+     turning black under it; in about 45 % (?v=warn|calm) the pressure overshoots: one white cel, then the fill
+     swaps red and orange at 2.5 a second until it vents;
+   - at the nerve link a black band lands across the plug with 神経接続 / NERVE LINK and its eight lamps lighting
+     one every 3 anime frames, the plug's outline flipping two-cel; it ends STABLE, the outline held green;
+   - pressure, O2 saturation and temperature as three boxed bilingual readouts in the corners (the pressure box
+     solid red while it is over), the title and the state boxed at the top left.
+   Same random draws, timeline and sounds as the original (plugdepth.js). */
 EVN('plugdepth', { tv: 1.4, eoe: 1.2, rb: 1 }, 'tension', () => {
   // ---- copied from plugdepth.js: the same random draws in the same order ----
   const once = mkOnce(),
@@ -80,27 +81,6 @@ EVN('plugdepth', { tv: 1.4, eoe: 1.2, rb: 1 }, 'tension', () => {
     return { i, en: PH[i][1], jp: PH[i][2], tBeg: i ? PH[i - 1][0] : 0 };
   };
   // ---- end of the copied setup ----
-  const pct = v => pad(Math.min(99.9, v).toFixed(1), 4),
-    kpa = v => pad(Math.round(v), 3),
-    deg = v => pad(v.toFixed(1), 4),
-    G = [
-      { en: 'LCL FILL', jp: '注水', tgt: 100, u: '%', fmt: pct, val: fill },
-      { en: 'PRESSURE', jp: '圧力', tgt: pT, u: 'kPa', fmt: kpa, val: pres },
-      { en: 'O2 SAT.', jp: '酸素飽和度', tgt: o2T, u: '%', fmt: pct, val: o2 },
-      { en: 'TEMP.', jp: '温度', tgt: tT, u: 'DEG.C', fmt: deg, val: temp },
-    ];
-  // a row's state (as the original's)
-  function rowState(i, lt) {
-    if (i === 0) return lt < tF0 ? ['WAIT', 'a'] : lt < tF1 ? ['FILL', 'a'] : ['OK', 'g'];
-    if (i === 1) {
-      if (lt < tP0) return ['WAIT', 'a'];
-      if (lt < tP1) return ['RISE', 'a'];
-      if (warn && lt < tW1) return ['OVER', 'r'];
-      if (warn && lt < tV1) return ['VENT', 'a'];
-      return ['OK', 'g'];
-    }
-    return lt < tF0 ? ['WAIT', 'a'] : lt < tN0 ? ['RISE', 'a'] : ['OK', 'g'];
-  }
   const PK = {
     STANDBY: 'a',
     INSERTION: 'a',
@@ -112,20 +92,65 @@ EVN('plugdepth', { tv: 1.4, eoe: 1.2, rb: 1 }, 'tension', () => {
     'NERVE LINK': 'a',
     STABLE: 'g',
   };
+  void DMAX;
 
-  const TOP = 1.5, // the axis runs to +50 % over each instrument's working value
-    LIM = 1.25, // the safety line
-    NS = 30; // slabs to a bar (5 % each)
+  /* ---------- layout ----------
+     The spine is a hazard-striped band down the right edge (along the foot on a tall screen) with a slot cut into
+     it; the plug's nose seats against the slot's back wall (back). The seated plug runs from 60 units in from the
+     far edge (300 down on a tall screen) to the back wall (len); it slides in over 0.48 of that (0.42 on a tall
+     screen), k units a metre. */
   function geo(w, h, port) {
     if (!port) {
-      const cw = clamp(w * 0.5, 520, 820),
-        x0 = 210,
-        x1 = x0 + cw,
-        rx = Math.round(x1 + (w - x1) * 0.24);
-      return { port, M: 60, x0, x1, ax: 150, top: 200, base: 660, rx, ry0: 200, ry1: 660 };
+      const SW = Math.round(clamp(w * 0.13, 130, 250)),
+        face = w - SW,
+        back = face + Math.round(SW * 0.74),
+        len = back - 60,
+        k = (len * 0.48) / tgt;
+      return { port, M: 56, SW, face, back, len, k, th: 270, c: 440, ax: 646, rw: 270 };
     }
-    const base = Math.round(Math.max(h - 620, 700));
-    return { port, M: 50, x0: 160, x1: 650, ax: 110, top: 380, base, rx: 744, ry0: 380, ry1: base };
+    const SH = Math.round(clamp(h * 0.14, 180, 260)),
+      face = h - SH,
+      back = face + Math.round(SH * 0.74),
+      len = back - 300,
+      k = (len * 0.42) / tgt;
+    return { port, M: 44, SW: SH, face, back, len, k, th: 300, c: 400, ax: 196, rw: 300 };
+  }
+  // the capsule's outline: a slab with rounded ends from tail to nose (along x, or down y on a tall screen)
+  function shape(g, tail, nose) {
+    const r = g.th / 2,
+      c = g.c;
+    X.beginPath();
+    if (!g.port) {
+      X.moveTo(tail + r, c - r);
+      X.lineTo(nose - r, c - r);
+      X.arc(nose - r, c, r, -Math.PI / 2, Math.PI / 2);
+      X.lineTo(tail + r, c + r);
+      X.arc(tail + r, c, r, Math.PI / 2, Math.PI * 1.5);
+    } else {
+      X.moveTo(c + r, tail + r);
+      X.lineTo(c + r, nose - r);
+      X.arc(c, nose - r, r, 0, Math.PI);
+      X.lineTo(c - r, tail + r);
+      X.arc(c, tail + r, r, Math.PI, Math.PI * 2);
+    }
+    X.closePath();
+  }
+  // a boxed bilingual readout (7374's 内部 INTERNAL boxes): the Japanese and the English over a rule, the value big
+  // under it; solid in its colour when it alarms
+  function readout(x, y, al, bw, z, jp, en, val, unit, k, solid) {
+    const c = A(k),
+      ink = solid ? '#000' : c,
+      bh = 128 * z,
+      bx = al === 'right' ? x - bw : x;
+    FR(bx, y, bw, bh, solid ? c : '#000');
+    if (!solid) SR(bx + 2.5, y + 2.5, bw - 5, bh - 5, c, 5);
+    TI(jp, bx + 18, y + 34 * z, FM(30 * z, 900), ink, 'left', 'middle');
+    TI(en, bx + bw - 18, y + 36 * z, FB(19 * z, 900), ink, 'right', 'middle', 0.9);
+    FR(bx + 12, y + 60 * z, bw - 24, 4, ink);
+    const uf = FB(20 * z, 900),
+      uw = MW(unit, uf);
+    T(unit, bx + bw - 18, y + bh - 18 * z, uf, ink, 'right');
+    T(val, bx + bw - 30 - uw, y + bh - 16 * z, FB((52 * z) / 0.72, 900), ink, 'right', 'alphabetic', 0.7);
   }
 
   return flickered({
@@ -151,173 +176,250 @@ EVN('plugdepth', { tv: 1.4, eoe: 1.2, rb: 1 }, 'tension', () => {
       const { w, h, port } = stage(),
         g = geo(w, h, port),
         O = A('a'),
-        Rd = A('r'),
+        M = g.M,
         ph = phase(lt),
         pk = PK[ph.en],
-        M = g.M;
-      // the title, the unit, the clock
-      big('ENTRY PLUG', M, port ? 210 : 122, port ? 112 : 92, O, 'left', 0.62);
-      const jx = port ? M : M + 600,
-        jy = port ? 262 : 66;
-      TI('エントリープラグ 挿入', jx, jy, FM(port ? 34 : 30), O, 'left', 'middle');
-      if (port || w >= 1400)
-        T('INSERTION // LCL CONTROL', jx, jy + (port ? 42 : 40), FC(port ? 22 : 20, 700), O, 'left', 'middle');
-      lbox('EVA-' + unit, w - M, 40, 30, 'a', false, 'right');
+        locked = lt >= tL,
+        over = warn && lt >= tP1 && lt < tW1,
+        stable = lt >= tS,
+        r = g.th / 2,
+        // the plug's nose and tail along its axis
+        nose = g.back - (tgt - d) * g.k,
+        tail = nose - g.len,
+        at = f => tail + g.len * f; // a point along the plug, 0 at the tail
+
+      /* --- the insertion scale: a ticked axis counting the metres to ±0 at the back wall, its box at the far end */
       {
-        const f = Math.floor(lt * 24),
-          clk = pad(Math.floor(f / 1440) % 60) + ':' + pad(Math.floor(f / 24) % 60) + ':' + pad(f % 24);
-        T('T+ ' + clk, port ? w - M : M, h - 50, FT(24), O, port ? 'right' : 'left', 'middle');
+        const lo = -16,
+          hi = Math.floor((g.face - g.back) / g.k),
+          P = m => g.back + m * g.k,
+          a0 = P(lo);
+        pen(O, 6);
+        X.beginPath();
+        if (!port) {
+          X.moveTo(a0, g.ax);
+          X.lineTo(g.face, g.ax);
+          for (let m = lo; m <= hi; m++) {
+            X.moveTo(P(m), g.ax);
+            X.lineTo(P(m), g.ax + (m % 2 ? 18 : 34));
+          }
+        } else {
+          X.moveTo(g.ax, a0);
+          X.lineTo(g.ax, g.face);
+          for (let m = lo; m <= hi; m++) {
+            X.moveTo(g.ax, P(m));
+            X.lineTo(g.ax - (m % 2 ? 18 : 34), P(m));
+          }
+        }
+        X.stroke();
+        const nf = FB(port ? 30 : 22, 900);
+        for (let m = lo; m <= hi; m += 2)
+          if (P(m) > g.face - 26) break;
+          else if (!port) T(String(m), P(m), g.ax + 62, nf, O, 'center', 'middle');
+          else T(String(m), g.ax - 48, P(m), nf, O, 'right', 'middle');
+        if (!port) {
+          lbox('TO SEAT', a0 - 24, g.ax - 19, 24, 'a', false, 'right', '#000');
+          T('着座まで', a0 - 24, g.ax + 46, FM(22, 900), O, 'right', 'middle');
+        } else {
+          lbox('TO SEAT', M, a0 - 110, 30, 'a', false, 'left', '#000');
+          T('着座まで', M, a0 - 40, FM(28, 900), O, 'left', 'middle');
+        }
       }
 
-      // the axis: ±0 at each instrument's working value, the safety line over it
-      const { x0, x1, ax, top, base } = g,
-        yv = f => base - ((base - top) * f) / TOP;
-      pen(O, 2);
-      X.beginPath();
-      X.moveTo(ax, top - 20);
-      X.lineTo(ax, base + 10);
-      for (let i = 0; i <= NS; i++) {
-        const y = yv((i * TOP) / NS),
-          l = i % 5 ? 7 : 14;
-        X.moveTo(ax - l, y);
-        X.lineTo(ax, y);
-      }
-      X.stroke();
-      for (let i = 0; i <= NS; i += 5) {
-        const v = Math.round((i / NS) * TOP * 100 - 100);
-        T(v ? (v > 0 ? '+' : '') + v : '±0', ax - 20, yv((i * TOP) / NS), FB(16, 800), O, 'right', 'middle');
-      }
-      FR(ax, base, x1 - ax + 20, 3, O);
-      // the bars
-      const n = G.length,
-        pitch = (x1 - x0) / (n - 0.46),
-        bw = pitch * 0.54,
-        sp = (base - top) / NS;
-      G.forEach((gg, i) => {
-        const bx = x0 + i * pitch,
-          v = gg.val(q),
-          f = v / gg.tgt,
-          lit = Math.min(NS, Math.floor(f / (TOP / NS) + 1e-6)),
-          [st, sk] = rowState(i, lt),
-          white = i === 1 && warn && lt >= tP1 && lt < tP1 + AF,
-          over = st === 'OVER';
-        // the unlit slabs as outlines, the lit ones solid: red over the safety line
-        pen(A('a', 0.22), 1);
-        X.beginPath();
-        for (let k = lit; k < NS; k++) X.rect(bx + 0.5, base - (k + 1) * sp + 3.5, bw - 1, sp - 6);
-        X.stroke();
-        const lim = Math.round((LIM / TOP) * NS);
-        for (const red of [false, true]) {
-          X.fillStyle = white ? A('w') : red ? Rd : A(sk === 'g' ? 'g' : 'a');
-          if (over && !red && !flip(lt, 6)) X.fillStyle = Rd;
+      /* --- the spine: a hazard-striped band with the slot cut into it; the jaws close in two steps at the lock --- */
+      const gap = !locked ? 34 : lt < tL + 1 / 12 ? 20 : 8;
+      {
+        const Y = A('b');
+        if (!port) {
+          FR(g.face, 0, g.SW, h, '#000');
+          stripes(g.face, 0, g.SW, h, Y, 30, 0);
+          FR(g.face, g.c - r - gap, g.back - g.face, g.th + 2 * gap, '#000');
+          pen(Y, 8);
           X.beginPath();
-          for (let k = 0; k < lit; k++) if (k >= lim === red) X.rect(bx, base - (k + 1) * sp + 3, bw, sp - 6);
-          X.fill();
+          X.moveTo(g.face, g.c - r - gap - 4);
+          X.lineTo(g.back + 4, g.c - r - gap - 4);
+          X.lineTo(g.back + 4, g.c + r + gap + 4);
+          X.lineTo(g.face, g.c + r + gap + 4);
+          X.stroke();
+        } else {
+          FR(0, g.face, w, g.SW, '#000');
+          stripes(0, g.face, w, g.SW, Y, 30, 0);
+          FR(g.c - r - gap, g.face, g.th + 2 * gap, g.back - g.face, '#000');
+          pen(Y, 8);
+          X.beginPath();
+          X.moveTo(g.c - r - gap - 4, g.face);
+          X.lineTo(g.c - r - gap - 4, g.back + 4);
+          X.lineTo(g.c + r + gap + 4, g.back + 4);
+          X.lineTo(g.c + r + gap + 4, g.face);
+          X.stroke();
         }
-        // its label, state and value under the axis
-        const cx = bx + bw / 2,
-          ly = base + 14;
-        lbox(gg.en, cx, ly, port ? 18 : 19, sk === 'r' ? 'r' : 'a', false, 'center');
-        T(gg.jp, cx, ly + 50, FM(port ? 18 : 19), O, 'center', 'middle');
-        T(
-          gg.fmt(v),
-          cx,
-          ly + (port ? 116 : 108),
-          FB(port ? 52 : 50, 900),
-          sk === 'r' && flip(lt, 6) ? Rd : A(sk === 'g' ? 'g' : 'w'),
-          'center',
-          'alphabetic',
-          0.72
-        );
-        T(gg.u, cx, ly + (port ? 140 : 128), FB(15, 800), O, 'center', 'middle');
-      });
-      // the ±0 line and the safety line across the bars, with their boxes
-      const yT = yv(1),
-        yL = yv(LIM);
-      FR(ax, yT - 1.5, x1 - ax + 20, 3, A('g'));
-      FR(ax, yL - 1.5, x1 - ax + 20, 3, Rd);
-      lbox('±0 WORKING', x1 + 20, yT - 30, 16, 'g', false, 'right');
-      lbox('SAFETY LINE', x1 + 20, yL - 30, 16, 'r', ph.en === 'OVER PRESSURE' && flip(lt, 2.5), 'right');
-
-      // the insertion depth: one tall ruler, the seat dashed, the marker stepping down it
-      {
-        const { rx, ry0, ry1 } = g,
-          ym = m => ry0 + ((ry1 - ry0) * m) / DMAX,
-          locked = lt >= tL,
-          mc = locked ? A('g') : O;
-        lbox('INSERTION DEPTH', rx - 40, ry0 - (port ? 92 : 104), port ? 18 : 20, 'a', false, 'left');
-        T('挿入深度', rx - 40, ry0 - (port ? 36 : 44), FM(port ? 20 : 22), O, 'left', 'middle');
-        pen(O, 3);
+        // ±0 boxed at the back wall, over the stripes: the axis's end
+        if (!port) lbox('±0', g.back + 4, g.ax - 20, 28, locked ? 'g' : 'b', locked, 'center', '#000');
+        else lbox('±0', g.ax, g.back - 24, 34, locked ? 'g' : 'b', locked, 'center', '#000');
+        // the marker under the nose, stepping along the axis
+        X.fillStyle = A(locked ? 'g' : 'b');
         X.beginPath();
-        X.moveTo(rx, ry0);
-        X.lineTo(rx, ry1);
-        X.stroke();
-        pen(O, 1.5);
-        X.beginPath();
-        for (let i = 0; i <= DMAX * 2; i++) {
-          const y = ym(i / 2),
-            l = i % 4 ? 8 : 16;
-          X.moveTo(rx - l, y);
-          X.lineTo(rx, y);
+        if (!port) {
+          const y = g.ax - 8;
+          X.moveTo(nose, y);
+          X.lineTo(nose - 20, y - 34);
+          X.lineTo(nose + 20, y - 34);
+        } else {
+          const x = g.ax + 8;
+          X.moveTo(x, nose);
+          X.lineTo(x + 34, nose - 20);
+          X.lineTo(x + 34, nose + 20);
         }
-        X.stroke();
-        for (let m = 0; m <= DMAX; m += 2) T(pad(m), rx - 22, ym(m), FB(16, 800), O, 'right', 'middle');
-        // the seat
-        pen(A('g', 0.8), 2, [6, 5]);
-        X.beginPath();
-        X.moveTo(rx - 26, ym(tgt));
-        X.lineTo(rx + (port ? 110 : 160), ym(tgt));
-        X.stroke();
-        X.setLineDash([]);
-        // the marker: a filled triangle on the ruler, a bar to it, the depth beside it
-        const y = ym(d);
-        X.fillStyle = mc;
-        X.beginPath();
-        X.moveTo(rx + 4, y);
-        X.lineTo(rx + 26, y - 13);
-        X.lineTo(rx + 26, y + 13);
         X.closePath();
         X.fill();
-        FR(rx - 30, y - 1.5, 30, 3, mc);
-        const ny = clamp(y, ry0 + 30, ry1 - 30);
-        T(
-          d.toFixed(2).padStart(5, '0'),
-          rx + 34,
-          ny + 8,
-          FB(port ? 44 : 56, 900),
-          locked ? A('g') : A('w'),
-          'left',
-          'alphabetic',
-          0.72
-        );
-        T('m', rx + (port ? 134 : 170), ny + 8, FB(18, 800), O, 'left', 'alphabetic');
-        if (locked) lbox('LOCK', rx + 34, ny + 18, 18, 'g', true, 'left');
-        else if (lt >= t0 && lt < tI && flip(lt, 3)) T('INSERTING', rx + 34, ny + 34, FB(16, 900), O, 'left', 'middle');
       }
 
-      // the state box with its Japanese, and the eight nerve-link lamps
+      /* --- the plug: the LCL in it, the depth figure and the ring joints in two inks, the outline --- */
+      const lev = clamp(fill(q) / 100, 0, 1),
+        white = warn && lt >= tP1 && lt < tP1 + AF,
+        lc = white ? A('w') : over && !flip(lt - tP1, 5) ? A('r') : O,
+        wy = !port ? g.c + r - lev * g.th : nose - lev * g.len; // the waterline
+      X.save();
+      shape(g, tail, nose);
+      X.clip();
+      FR(-10, -10, w + 20, h + 20, '#000');
+      if (lev > 0) FR(-10, wy, w + 20, h + 20, lc);
+      // what is painted on the plug, in orange over the black and black under the LCL
+      const paint = ink => {
+        pen(ink, 10);
+        X.beginPath();
+        for (const f of [0.18, 0.42, 0.9]) {
+          const p = at(f);
+          if (!port) {
+            X.moveTo(p, g.c - r);
+            X.lineTo(p, g.c + r);
+          } else {
+            X.moveTo(g.c - r, p);
+            X.lineTo(g.c + r, p);
+          }
+        }
+        X.stroke();
+        const s = d.toFixed(2).padStart(5, '0'),
+          fz = port ? 96 : 150,
+          f = FB(fz / 0.72, 900),
+          ax = !port ? at(0.66) : g.c,
+          ay = !port ? g.c + fz / 2 : at(0.66) + fz / 2;
+        // a picture once the plug is seated and the figure holds
+        (lt >= tI ? TI : T)(s, ax, ay, f, ink, 'center', 'alphabetic', 0.62);
+        const sw = MW(s, f) * 0.62;
+        if (!port) T('m', ax + sw / 2 + 10, ay, FB(40, 900), ink, 'left');
+        T(port ? 'DEPTH  深度  m' : 'DEPTH  深度', ax - sw / 2, ay - fz - 18, FB(port ? 22 : 24, 900), ink, 'left');
+      };
+      X.save();
+      X.beginPath();
+      X.rect(-10, -10, w + 20, wy + 10);
+      X.clip();
+      paint(O);
+      X.restore();
+      if (lev > 0) {
+        X.save();
+        X.beginPath();
+        X.rect(-10, wy, w + 20, h + 20);
+        X.clip();
+        paint('#000');
+        X.restore();
+      }
+      X.restore();
+      // the outline: flipping two-cel while the nerves link, green once stable
+      const linking = lt >= tN0 && lt < tS;
+      shape(g, tail, nose);
+      pen(stable ? A('g') : linking && flip(lt, 8) ? A('w') : O, 10);
+      X.stroke();
+      // the fill's level riding the waterline while it rises
+      if (lev > 0 && lev < 1) {
+        const s = `LCL ${pad(Math.round(lev * 100), 3)} %`;
+        if (!port) lbox(s, Math.max(tail + r + 20, 40), wy - 46, 20, 'a', false, 'left', '#000');
+        else lbox(s, g.c - r + 24, wy - 54, 28, 'a', false, 'left', '#000');
+      }
+
+      /* --- the nerve link: a black band lands across the plug, eight lamps lighting in it --- */
+      if (lt >= tN0 && strobe(lt - tN0, 24, [2, 2, 2])) {
+        const k = stable ? 'g' : 'a',
+          c = A(k),
+          bh = port ? 250 : 168,
+          by = !port ? g.c - bh / 2 : at(0.5) - bh / 2,
+          jf = FM(port ? 96 : 92, 900),
+          jw = MW('神経接続', jf),
+          bs = port ? 40 : 30,
+          bp = bs + 10,
+          ew = Math.max(8 * bp - 10, MW('NERVE LINK', FB(44 / 0.72, 900)) * 0.7),
+          gw = jw + 40 + ew,
+          x0 = !port ? Math.min(w / 2, g.face - 30 - gw / 2) - gw / 2 : w / 2 - jw / 2;
+        FR(0, by, w, bh, '#000');
+        FR(0, by, w, 6, c);
+        FR(0, by + bh - 6, w, 6, c);
+        if (!port) {
+          TI('神経接続', x0, by + bh / 2 + 4, jf, c, 'left', 'middle');
+          const ex = x0 + jw + 40;
+          TI('NERVE LINK', ex, by + bh / 2 - 6, FB(44 / 0.72, 900), c, 'left', 'alphabetic', 0.7);
+          for (let i = 0; i < NL; i++)
+            if (i < nl) FR(ex + i * bp, by + bh / 2 + 16, bs, 30, c);
+            else SR(ex + i * bp + 1.5, by + bh / 2 + 17.5, bs - 3, 27, c, 3);
+          T(`${pad(nl)}/${pad(NL)}`, ex + 8 * bp + 10, by + bh / 2 + 44, FB(34, 900), c, 'left', 'alphabetic', 0.8);
+        } else {
+          TI('神経接続', w / 2, by + 74, jf, c, 'center', 'middle');
+          const ex = w / 2 - (8 * bp - 10) / 2 - 60;
+          TI('NERVE LINK', w / 2, by + 170, FB(40 / 0.72, 900), c, 'center', 'alphabetic', 0.7);
+          for (let i = 0; i < NL; i++)
+            if (i < nl) FR(ex + i * bp, by + 190, bs, 34, c);
+            else SR(ex + i * bp + 1.5, by + 191.5, bs - 3, 31, c, 3);
+          T(`${pad(nl)}/${pad(NL)}`, ex + 8 * bp + 14, by + 222, FB(34, 900), c, 'left', 'alphabetic', 0.8);
+        }
+      }
+
+      /* --- the title and the state at the top left; the three readouts in the corners --- */
+      cap(
+        'ENTRY PLUG',
+        port ? `エントリープラグ EVA-${unit}` : `エントリープラグ   EVA-${unit}`,
+        M,
+        40,
+        port ? 32 : 28,
+        'a'
+      );
       {
-        const sx = port ? M : g.rx - 40,
-          sy = port ? base + 200 : g.ry1 + 28,
+        const sy = port ? 166 : 146,
           inv = ph.en === 'OVER PRESSURE' ? !flip(lt - ph.tBeg, 5) : ph.en === 'STABLE' || ph.en === 'PLUG LOCK',
           blank = ph.i > 0 && lt - ph.tBeg < 2 * AF;
-        if (!blank) lbox(ph.en, sx, sy, port ? 36 : 30, pk, inv, 'left');
-        T(ph.jp, sx, sy + (port ? 88 : 72), FM(port ? 28 : 24), A(pk), 'left', 'middle');
-        const lx = port ? M : sx,
-          ly = port ? base + 330 : sy + 116,
-          room = (port ? w - 2 * M : w - M - lx) - 0,
-          p = Math.min(port ? 96 : 44, room / 8),
-          s = p - 8;
-        T('NERVE LINK', lx, ly - 2, FB(port ? 20 : 16, 900), O, 'left', 'bottom');
-        X.fillStyle = A('g');
-        X.beginPath();
-        for (let i = 0; i < nl; i++) X.rect(lx + i * p, ly + 4, s, port ? s * 0.6 : s * 0.7);
-        X.fill();
-        pen(A('a', 0.6), 1.5);
-        X.beginPath();
-        for (let i = nl; i < NL; i++) X.rect(lx + i * p + 0.75, ly + 4.75, s - 1.5, (port ? s * 0.6 : s * 0.7) - 1.5);
-        X.stroke();
+        if (!blank) lbox(ph.en, M, sy, port ? 34 : 32, pk, inv, 'left', '#000');
+        T(ph.jp, M, sy + (port ? 86 : 82), FM(port ? 32 : 28, 900), A(pk), 'left', 'middle');
       }
+      const rows = [
+          ['圧力', 'PRESSURE', pad(Math.round(pres(q)), 3), 'kPa', over ? 'r' : 'a'],
+          ['酸素', 'O2 SAT.', pad(Math.min(99.9, o2(q)).toFixed(1), 4), '%', 'a'],
+          ['温度', 'TEMP.', pad(temp(q).toFixed(1), 4), 'DEG.C', 'a'],
+        ],
+        rw = g.rw,
+        spots = !port
+          ? [
+              [g.face - 40, 40, 'right'],
+              [M, h - 40 - 128, 'left'],
+              [g.face - 40, h - 40 - 128, 'right'],
+            ]
+          : [
+              [w - 30, 40, 'right'],
+              [w - 30, 210, 'right'],
+              [w - 30, 380, 'right'],
+            ];
+      rows.forEach(([jp, en, v, u, k], i) =>
+        readout(
+          spots[i][0],
+          spots[i][1],
+          spots[i][2],
+          rw,
+          port ? 1.2 : 1,
+          jp,
+          en,
+          v,
+          u,
+          k,
+          i === 0 && over && flip(lt - tP1, 5)
+        )
+      );
       X.restore();
     },
   });

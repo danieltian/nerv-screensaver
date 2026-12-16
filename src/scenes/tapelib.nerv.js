@@ -1,8 +1,9 @@
 import { X } from '../core/canvas.js';
-import { TAU, chance, clamp, flip, hash, mkOnce, pad, quant, ri, rr, shuffle, sm } from '../core/util.js';
+import { boardLayer, putBoard } from '../core/layer.js';
+import { chance, clamp, flip, mkOnce, pad, quant, ri, rr, shuffle, sm } from '../core/util.js';
 import { A } from '../core/era.js';
-import { FB, FC, FT, MW, T, fit } from '../core/type.js';
-import { FR, SR, flickered, mbox } from '../core/draw.js';
+import { FB, FC, FM, MW, T, fit, fontKey } from '../core/type.js';
+import { FR, flickered, lbox } from '../core/draw.js';
 import { big, cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
@@ -24,38 +25,35 @@ const DST = {
   WRITE: ['書込', 'WRITE'],
   REWIND: ['巻戻', 'REWIND'],
   EJECT: ['排出', 'EJECT'],
-  FAULT: ['異常', 'LOAD FAULT'],
+  FAULT: ['異常', 'FAULT'],
 };
-const SPIN = { LOAD: 0.25, SEEK: 1.4, READ: 0.6, WRITE: 0.5, REWIND: -1.4 };
 
-/* a short portrait or narrow landscape screen: the layout drawn at its least size (900 × H0, or 1200 × 900) and
-   scaled down to fit, centred on the black */
-function fitStage({ w, h, port }, H0) {
-  const s = port ? Math.min(1, h / H0) : Math.min(1, w / 1200);
-  if (s < 1) {
-    if (port) {
-      X.translate((w - w * s) / 2, 0);
-      h = H0;
-    } else {
-      X.translate(0, (h - h * s) / 2);
-      w = 1200;
-    }
-    X.scale(s, s);
-  }
-  return { w, h, port };
-}
+// fit() and MW() remembered per string, font, width and font state: measured once, not on every frame
+const MEMO = new Map();
+const mem = (k, f) => {
+  k += '|' + fontKey();
+  let v = MEMO.get(k);
+  if (v === undefined) MEMO.set(k, (v = f()));
+  return v;
+};
+const fitB = (s, mw, sx = 0.62) => mem(`b|${s}|${Math.round(mw)}|${sx}`, () => fit(s, z => FB(z, 900), mw, 999, sx));
+const fitM = (s, mw) => mem(`m|${s}|${Math.round(mw)}`, () => fit(s, z => FM(z, 900), mw, 999));
+const mwK = (s, f) => mem(`w|${s}|${f}`, () => MW(s, f));
 
-/* Tape library, NERV version: the MULTINOMINAL ANALYSIS sheets (7729 / 8077). The catalogue is three orange data
-   sheets side by side, one per rack, each under its rack's name in red: a big black header (CARTRIDGE CATALOGUE)
-   with a green tab (the rack's count), two column heads, and sixteen rows of tiny black text (slot, volume, where
-   it is, its code). The volume being fetched is a black bar flashing across its sheet; a cartridge out of its slot
-   shows where it went (→ DRV 2, → ACC); the restore set is marked down the margin.
-   - the accessor's lane is one thin line down the right of the sheets, the picker a white block riding it on twos
-     (carrying its cartridge's number); the four drives hang off the lane at their mouths as boxes (state, volume,
-     two reels turning on twos, the block count), the CAP under them;
-   - the status boxed under the title (STANDBY, RESTORING, LOAD FAULT red, SPARE COPY, RESTORE COMPLETE green,
-     swapping solid and outline at 2.5 Hz at a change); the count of volumes read big at the foot.
-   Same library, schedule, variants (?v=fault|complete) and sounds as the original (tapelib.js). */
+/* Tape library, NERV version: the START columns (93823) as tall slabs. The library is the screen: a wall of 48
+   cartridges edge to edge, three racks of sixteen tall flat orange slabs like book spines, each with its volume's
+   number big and vertical in black.
+   - the accessor is a fat white bar on a fat rail under the wall, moving on twos; the requested cartridge lights
+     white, the bar's arm reaches up to it in three drawings and the slab leaves the wall (an outline is left), the
+     bar carries its number to a drive and reaches down into it;
+   - the four drives are big boxed slots under the rail: the state word big (LOAD, SEEK, READ, REWIND, EJECT), the
+     box solid orange while it reads, a stepped bar filling as it reads; the fourth is writing a backup all along.
+     The CAP (the I/O station) is a narrow box after them;
+   - the status boxed at the top right (STANDBY, RESTORING, LOAD FAULT red, SPARE COPY, RESTORE COMPLETE green), the
+     restored count giant at the bottom right (02/03); in the fault variant (?v=fault|complete) a drive's load fails,
+     its box swaps red and black, the bar takes the cartridge to the CAP (red) and fetches the spare copy;
+   - it ends on a green RESTORE COMPLETE band across the wall, swapping at 2.5 a second and then held.
+   Same random draws, timeline and sounds as the original (tapelib.js). */
 EVN('tapelib', { tv: 1.3, eoe: 1.0, rb: 1.0 }, 'plan', () => {
   const once = mkOnce(),
     pin = new URLSearchParams(location.search).get('v'),
@@ -74,6 +72,7 @@ EVN('tapelib', { tv: 1.3, eoe: 1.0, rb: 1.0 }, 'plan', () => {
       return n;
     },
     vol = n => 'VOL-' + pad(n, 4);
+  void clk0;
 
   /* ---------- the library's contents (as the original) ---------- */
   const slots = [];
@@ -226,13 +225,6 @@ EVN('tapelib', { tv: 1.3, eoe: 1.0, rb: 1.0 }, 'plan', () => {
   rows.forEach(q => (q.no = jn += ri(1, 4)));
 
   /* ---------- state at a time (as the original) ---------- */
-  function accAt(t) {
-    if (t < T0) return V0;
-    for (const o of ops)
-      if (t < o.t1) return o.k === 'move' ? o.v0 + (o.v1 - o.v0) * sm(clamp((t - o.t0) / (o.t1 - o.t0), 0, 1)) : o.v;
-    const o = ops[ops.length - 1];
-    return o.k === 'move' ? o.v1 : o.v;
-  }
   const opAt = t => ops.find(o => t >= o.t0 && t < o.t1) || null;
   const carried = t => J.find(j => (t >= j.mGet && t < j.mIn) || (j.mOut != null && t >= j.mOut && t < j.mBack));
   function slotSt(s, t) {
@@ -250,15 +242,6 @@ EVN('tapelib', { tv: 1.3, eoe: 1.0, rb: 1.0 }, 'plan', () => {
     for (const p of dph[d]) if (t >= p.t0 && t < p.t1) return { st: p.st, j: p.j, p };
     return { st: 'IDLE' };
   }
-  function tapePos(ds, t) {
-    const { st, j, p } = ds,
-      f = p ? clamp((t - p.t0) / (p.t1 - p.t0), 0, 1) : 0;
-    if (st === 'SEEK') return j.sp * sm(f);
-    if (st === 'READ') return j.sp + j.len * f;
-    if (st === 'REWIND') return (j.sp + j.len) * (1 - sm(f));
-    if (st === 'WRITE') return ds.pos;
-    return 0;
-  }
   const readF = (j, t) => (t < j.tR0 ? 0 : t >= j.tR1 ? 1 : (t - j.tR0) / (j.tR1 - j.tR0));
   function status(t) {
     if (t >= tEnd) return { j: '復元完了', e: 'RESTORE COMPLETE', k: 'g', t0: tEnd, sub: `${RJ.length} VOLUMES` };
@@ -270,100 +253,130 @@ EVN('tapelib', { tv: 1.3, eoe: 1.0, rb: 1.0 }, 'plan', () => {
       return { j: '復元中', e: 'RESTORING', k: 'a', t0: fj && t >= spare.mIn ? spare.mIn : T0, sub: 'ARC-' + arc };
     return { j: '待機', e: 'STANDBY', k: 'a', t0: 0, sub: 'ARC-' + arc };
   }
-  // each slot's code column: three groups of digits from its label, the same every time
-  const code = s => {
-    let n = 7;
-    for (const ch of s.label || 'EMPTY' + s.c + s.r) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
-    const g = k => pad(Math.floor(hash(n * 0.0013 + k * 7.1) * 1000), 3);
-    return `${g(1)} ${g(2)} ${g(3)}`;
-  };
-  slots.forEach(s => (s.code = code(s)));
-
-  /* ---------- layout ---------- */
+  /* ---------- layout ----------
+     The wall from under the title to just over the rail, edge to edge; the drives and the CAP hang under the rail at
+     the left (across the screen on a tall one), the restored count beside them (under them on a tall one). */
   function lay(w, h, port) {
+    const m = port ? 30 : 44,
+      gap = port ? 12 : 16,
+      capW = port ? 90 : 96;
+    let wy0, rail, dy0, dy1, DW, cnt;
     if (!port) {
-      const sx0 = 50,
-        lane = Math.max(w * 0.655, w - 560),
-        gap = 22,
-        sw = (lane - 28 - sx0 - 2 * gap) / 3;
-      return {
-        sheets: [0, 1, 2].map(i => [sx0 + i * (sw + gap), 120, sw, 712]),
-        body: [236, 806],
-        lane,
-        drv: [lane + 26, w - 50],
-        title: [w - 50, 40],
-        stat: [w - 50, 128],
-        count: [w - 50, 878, 64],
-        fs: 15,
-      };
+      wy0 = 146;
+      rail = h - 186;
+      dy0 = rail + 32;
+      dy1 = h - 36;
+      DW = clamp(w - 2 * m - 440, 560, 1500);
+      cnt = [w - m, h - 36, 112, 'right'];
+    } else {
+      // (a short tall screen, a tablet, gives the wall more of its height: smaller drives and count)
+      const k = clamp((h - 1200) / 750, 0, 1);
+      wy0 = 222;
+      rail = h - 460 - 100 * k;
+      dy0 = rail + 32;
+      dy1 = rail + 212 + 40 * k;
+      DW = w - 2 * m;
+      cnt = [w - m, h - 50, 130 + 60 * k, 'right'];
     }
-    const sx0 = 28,
-      lane = w - 26,
-      gap = 12,
-      sw = (lane - 18 - sx0 - 2 * gap) / 3,
-      top = 300,
-      bh = clamp(h - 880, 560, 1200);
-    return {
-      sheets: [0, 1, 2].map(i => [sx0 + i * (sw + gap), top, sw, bh]),
-      body: [top + 120, top + bh - 22],
-      lane,
-      drv: [28, w - 28],
-      drvY: top + bh + 40,
-      title: [50, 50, 'left'],
-      stat: [50, 150, 'left'],
-      count: [w - 50, h - 60, 84],
-      fs: 13,
-    };
+    const wy1 = rail - 30,
+      g = port ? 16 : 14,
+      rh = (wy1 - wy0 - 2 * g) / 3,
+      p = (w - 2 * m) / NS,
+      sw = p - (port ? 6 : 10),
+      dw = (DW - capW - ND * gap) / ND,
+      dx = d => m + d * (dw + gap),
+      capX = m + DW - capW;
+    return { m, port, wy0, wy1, rail, g, rh, p, sw, dy0, dy1, dw, dx, capW, capX, cnt, w, h };
+  }
+  // where the accessor's bar is along the rail for a lane position v (a slot's row, a drive, the CAP, its home)
+  function xOf(G, v) {
+    for (let r = 0; r < NS; r++) if (Math.abs(v - vS(r)) < 1e-9) return G.m + (r + 0.5) * G.p;
+    for (let d = 0; d < ND; d++) if (Math.abs(v - vD(d)) < 1e-9) return G.dx(d) + G.dw / 2;
+    if (Math.abs(v - VCAP) < 1e-9) return G.capX + G.capW / 2;
+    return G.m + v * (G.w - 2 * G.m);
+  }
+  function accX(G, t) {
+    if (t < T0) return xOf(G, V0);
+    for (const o of ops)
+      if (t < o.t1)
+        return o.k === 'move'
+          ? xOf(G, o.v0) + (xOf(G, o.v1) - xOf(G, o.v0)) * sm(clamp((t - o.t0) / (o.t1 - o.t0), 0, 1))
+          : xOf(G, o.v);
+    const o = ops[ops.length - 1];
+    return xOf(G, o.k === 'move' ? o.v1 : o.v);
+  }
+  // a slot's look: E empty, L in, T requested (white), O out on its job (an outline), B out in drive 4 (the backup),
+  // F rejected to the CAP (a red outline)
+  function vis(s, t) {
+    const [st] = slotSt(s, t);
+    if (st === 'E') return 'E';
+    if (s.kind === 'bk') return 'B';
+    return st;
+  }
+  const lab = s => (s.kind === 'cln' ? 'CLN' : s.label.slice(4));
+
+  // the wall, in its own units from its top left: 48 tall slabs, each volume's number vertical in black
+  function paintWall(G, st) {
+    // the label runs down from the slab's top to its black band, as large as that and the slab's width allow
+    const room = G.rh - G.sw * 0.72 - 14,
+      lf = FB(Math.min(G.sw * 0.6, fitB('8888', room, 0.8) * 0.72) / 0.72, 900);
+    for (let c = 0; c < 3; c++)
+      for (let r = 0; r < NS; r++) {
+        const i = c * NS + r,
+          v = st[i],
+          x = r * G.p + (G.p - G.sw) / 2,
+          y = c * (G.rh + G.g);
+        if (v === 'E') continue;
+        if (v === 'O' || v === 'B' || v === 'F') {
+          pen(A(v === 'F' ? 'r' : v === 'O' ? 'w' : 'a'), 6);
+          X.strokeRect(x + 3, y + 3, G.sw - 6, G.rh - 6);
+          continue;
+        }
+        FR(x, y, G.sw, G.rh, A(v === 'T' ? 'w' : 'a'));
+        X.save();
+        X.translate(x + G.sw / 2, y + G.sw * 0.3);
+        X.rotate(Math.PI / 2);
+        T(lab(slots[i]), 0, 0, lf, '#000', 'left', 'middle', 0.8);
+        X.restore();
+        FR(x, y + G.rh - G.sw * 0.42, G.sw, 6, '#000');
+      }
   }
 
-  // a drive: its box, its state and volume, two reels turning on twos, its block count
-  function drive(d, x, y, w, h, lt) {
-    const ds = drvAt(d, lt),
+  // a drive: a big boxed slot under the rail
+  function drive(G, d, lt) {
+    const x = G.dx(d),
+      y = G.dy0,
+      bw = G.dw,
+      bh = G.dy1 - G.dy0,
+      ds = drvAt(d, lt),
       [jp, en] = DST[ds.st],
       act = ds.st !== 'IDLE',
       flt = ds.st === 'FAULT',
-      fl = flt ? flip(lt, 8) : ds.st === 'LOAD' || ds.st === 'EJECT' ? flip(lt, 6) : false,
-      solid = ds.st === 'READ' || fl,
-      k = flt ? 'r' : 'a',
-      c = act ? A(k) : A('a', 0.45),
-      ink = solid ? '#000' : c;
-    FR(x, y, w, h, solid ? c : '#000');
-    SR(x + 1, y + 1, w - 2, h - 2, c, 2);
-    const fs = Math.min(h * 0.27, 24);
-    T(`DRIVE ${d + 1}`, x + 10, y + h * 0.3, FB(fs, 900), ink, 'left', 'middle', 0.82);
-    T(`${en}  ${jp}`, x + 10, y + h * 0.58, FC(fs * 0.8, 700), ink, 'left', 'middle');
-    let sub = 'NO CARTRIDGE';
-    if (d === 3) sub = `${bkS.label}  BLK ${pad(bk.b0 + Math.floor(lt * 1200), 6)}`;
-    else if (ds.j) {
-      const pos = tapePos(ds, lt);
-      sub = `${ds.j.label}  BLK ${pad(ds.j.b0 + Math.floor(pos * 40000), 6)}`;
-    }
-    T(sub, x + 10, y + h * 0.82, FT(fs * 0.72), ink, 'left', 'middle');
-    // the reels
-    const r = Math.min(h * 0.3, 24),
-      pos = act && ds.st !== 'FAULT' ? tapePos(ds, lt) : 0,
-      spin = SPIN[ds.st] ? quant(lt, 12) * SPIN[ds.st] * TAU : 0;
-    [
-      [x + w - r * 3.4, 1 - pos],
-      [x + w - r * 1.3, pos],
-    ].forEach(([cx, pk], i) => {
-      const cy = y + h / 2,
-        a0 = spin * (i ? 1.08 : 1);
-      pen(ink, 1.5);
-      X.beginPath();
-      X.arc(cx, cy, r, 0, TAU);
-      X.moveTo(cx + r * (0.35 + 0.55 * clamp(pk, 0, 1)), cy);
-      X.arc(cx, cy, r * (0.35 + 0.55 * clamp(pk, 0, 1)), 0, TAU);
-      for (let s = 0; s < 3; s++) {
-        const a = a0 + (s * TAU) / 3;
-        X.moveTo(cx, cy);
-        X.lineTo(cx + Math.cos(a) * r * 0.32, cy + Math.sin(a) * r * 0.32);
+      solid = ds.st === 'READ' || (flt && flip(lt, 5)),
+      c = flt ? A('r') : A('a', act ? 1 : 0.5),
+      ink = solid ? '#000' : c,
+      pd = Math.min(16, bw * 0.08);
+    if (solid) FR(x, y, bw, bh, c);
+    pen(c, 6);
+    X.strokeRect(x + 3, y + 3, bw - 6, bh - 6);
+    const sf = Math.min(22, bh * 0.17);
+    T(`DRIVE ${d + 1}`, x + pd, y + pd + sf * 0.8, FB(sf, 900), ink, 'left', 'alphabetic', 0.85);
+    T(jp, x + bw - pd, y + pd + sf * 0.8, FM(sf * 0.95, 900), ink, 'right');
+    const ez = Math.min(bh * 0.3, fitB(en, bw - 2 * pd, 0.75) * 0.72);
+    T(en, x + pd, y + bh * 0.62, FB(ez / 0.72, 900), ink, 'left', 'alphabetic', 0.75);
+    const j = d === 3 ? null : ds.j;
+    T(d === 3 ? bkS.label : j ? j.label : 'NO CARTRIDGE', x + pd, y + bh - pd - 12, FC(sf * 0.9, 700), ink);
+    if (ds.st === 'READ') {
+      const n = Math.floor(readF(j, lt) * 8 + 1e-6);
+      for (let k = 0; k < 8; k++) {
+        const sx = x + pd + (k * (bw - 2 * pd)) / 8;
+        if (k < n) FR(sx, y + bh - pd - 6, (bw - 2 * pd) / 8 - 4, 8, '#000');
       }
-      X.stroke();
-    });
+    }
   }
 
-  const dur = Math.max(9.5, tEnd + 2.3);
+  const dur = Math.max(9.5, tEnd + 2.3),
+    wall = {};
   return flickered({
     dur,
     draw(lt) {
@@ -386,206 +399,117 @@ EVN('tapelib', { tv: 1.3, eoe: 1.0, rb: 1.0 }, 'plan', () => {
       }
       once('end', lt >= tEnd, () => (sfx('ok'), sfx('stamp')));
 
-      const { w, h, port } = fitStage(stage(), 1700),
+      const { w, h, port } = stage(),
         G = lay(w, h, port),
-        [b0, b1] = G.body,
-        rh = (b1 - b0) / NS,
         tq = quant(lt, 12),
-        O = A('a'),
-        ink = '#000';
+        W2 = w - 2 * G.m;
 
-      // the sheets
-      G.sheets.forEach(([x, y, sw, sh], c) => {
-        const cut = Math.min(54, sw * 0.16);
-        // the sheet: flat orange, its corner cut at the bottom left
-        X.fillStyle = O;
-        X.beginPath();
-        X.moveTo(x, y);
-        X.lineTo(x + sw, y);
-        X.lineTo(x + sw, y + sh);
-        X.lineTo(x + cut, y + sh);
-        X.lineTo(x, y + sh - cut);
-        X.closePath();
-        X.fill();
-        // the rack's name in red above it
-        big('RACK-' + 'ABC'[c], x + 8, y - 14, port ? 34 : 44, A('r'), 'left', 0.7);
-        // the header, the green tab, the column heads
-        const n = slots.filter(s => s.c === c && 'LT'.includes(slotSt(s, lt)[0])).length,
-          tab = `IN ${pad(n)}/${NS}`,
-          tf = FB(port ? 15 : 19, 900),
-          tw = MW(tab, tf) * 0.85 + 16,
-          hs = 'CARTRIDGE CATALOGUE',
-          hf = Math.min(
-            port ? 26 : 34,
-            fit(hs, z => FB(z, 900), sw - tw - 30, 99, 0.78)
-          );
-        T(hs, x + 10, y + 8 + (hf + 4) / 2 + hf * 0.36, FB(hf, 900), ink, 'left', 'alphabetic', 0.78);
-        FR(x + sw - tw - 6, y + 8, tw, hf + 4, A('g'));
-        T(tab, x + sw - 14, y + 10 + (hf + 4) / 2, tf, ink, 'right', 'middle', 0.85);
-        FR(x + 6, y + hf + 18, sw - 12, 2, ink);
-        const ch = b0 - 10;
-        T('SLOT / VOLUME', x + 10, ch, FC(G.fs, 700), ink);
-        T('LOCATION / CODE', x + sw * 0.52, ch, FC(G.fs, 700), ink);
-        FR(x + sw * 0.5 - 1, b0 - 30, 1.5, b1 - b0 + 30, ink);
-        // the rows: tiny black text; the fetched one a flashing black bar
-        const f = FT(Math.min(G.fs, rh * 0.62));
-        for (let r = 0; r < NS; r++) {
-          const s = slots[c * NS + r],
-            [st, a] = slotSt(s, lt),
-            ry = b0 + r * rh,
-            cy = ry + rh / 2,
-            inv = st === 'T' && a;
-          if (inv) FR(x + 4, ry + 1, sw - 8, rh - 2, ink);
-          const tc = inv ? O : st === 'E' ? 'rgba(0,0,0,.4)' : ink;
-          if (s.kind === 'rs' || s.kind === 'cpy') {
-            X.fillStyle = tc;
-            X.beginPath();
-            X.moveTo(x + 4, cy - 5);
-            X.lineTo(x + 10, cy);
-            X.lineTo(x + 4, cy + 5);
-            X.fill();
-          }
-          T(`${pad(r + 1)}  ${st === 'E' ? '-- EMPTY --' : s.label}`, x + 14, cy + 1, f, tc, 'left', 'middle');
-          const loc =
-            st === 'O'
-              ? '→ ' + a
-              : st === 'F'
-                ? '→ CAP  REJECT'
-                : st === 'T'
-                  ? 'FETCH  取出'
-                  : st === 'E'
-                    ? ''
-                    : s.code;
-          T(loc, x + sw * 0.52, cy + 1, f, tc, 'left', 'middle');
-          if (st === 'O' || st === 'F') {
-            pen(ink, 1.5);
-            X.strokeRect(x + 5, ry + 2, sw - 10, rh - 4);
-          }
-          if (st === 'F') FR(x + 14, cy, sw * 0.36, 1.5, ink);
-        }
-      });
+      // the wall (a cached picture: it changes only when a slot does)
+      {
+        const st = slots.map(s => vis(s, tq)),
+          wh = G.wy1 - G.wy0;
+        X.save();
+        X.translate(G.m, G.wy0);
+        const L = boardLayer(wall, W2, wh, st.join('') + '|' + fontKey(), () => paintWall(G, st));
+        X.restore();
+        putBoard(L);
+      }
 
-      // the lane: one thin line, the rack rows ticked down it, the picker riding it
-      const lx = G.lane,
-        yv = v => b0 + v * (b1 - b0);
-      pen(A('a', 0.8), 1.5);
-      X.beginPath();
-      X.moveTo(lx, b0);
-      X.lineTo(lx, b1);
-      for (let r = 0; r < NS; r++) {
-        X.moveTo(lx - 7, yv(vS(r)));
-        X.lineTo(lx, yv(vS(r)));
-      }
-      X.stroke();
-      // the drives (and the CAP) hang off the lane at their mouths; in portrait they sit in a row under the sheets
-      const [dx0, dx1] = G.drv;
-      if (!port) {
-        const dh = (b1 - b0) * DU * 0.8;
-        for (let d = 0; d < ND; d++) {
-          const cy = yv(vD(d));
-          pen(A('a', 0.8), 1.5);
-          X.beginPath();
-          X.moveTo(lx, cy);
-          X.lineTo(dx0, cy);
-          X.stroke();
-          drive(d, dx0, cy - dh / 2, dx1 - dx0, dh, lt);
-        }
-      } else {
-        const gw = (dx1 - dx0 - 12) / 2,
-          dh = 118;
-        for (let d = 0; d < ND; d++)
-          drive(d, dx0 + (d % 2) * (gw + 12), G.drvY + Math.floor(d / 2) * (dh + 12), gw, dh, lt);
-      }
+      // the rail, the drives, the CAP
+      FR(G.m, G.rail - 5, W2, 10, A('a'));
+      for (let d = 0; d < ND; d++) drive(G, d, lt);
       {
-        // the CAP: the I/O station, where a rejected cartridge goes
-        const cy = port ? G.drvY + 2 * 130 + 30 : yv(VCAP),
-          cx = port ? dx0 : dx0,
-          rej = fj && lt >= fj.mBack,
-          on = rej && (lt - fj.mBack > 1.2 || flip(lt, 8)),
-          s = rej ? `CAP  I/O  ${fj.label}  REJECTED` : 'CAP  I/O STATION  EMPTY';
-        if (!port) {
-          pen(A('a', 0.8), 1.5);
-          X.beginPath();
-          X.moveTo(lx, cy);
-          X.lineTo(dx0, cy);
-          X.stroke();
+        const x = G.capX,
+          y = G.dy0,
+          cw = G.capW,
+          ch = G.dy1 - G.dy0,
+          rej = fj && tq >= fj.mBack,
+          on = rej && (lt - fj.mBack > 1.2 || flip(lt - fj.mBack, 5)),
+          c = A(rej ? 'r' : 'a', rej ? 1 : 0.5),
+          ink = on ? '#000' : c;
+        if (on) FR(x, y, cw, ch, c);
+        pen(c, 6);
+        X.strokeRect(x + 3, y + 3, cw - 6, ch - 6);
+        T('CAP', x + cw / 2, y + 34, FB(22, 900), ink, 'center', 'alphabetic', 0.85);
+        T('I/O', x + cw / 2, y + 60, FC(18, 700), ink, 'center');
+        if (rej) {
+          const s = fj.label.slice(4),
+            z = Math.min(ch * 0.3, fitB(s, cw - 18, 0.8) * 0.72);
+          T(s, x + cw / 2, y + ch - 16, FB(z / 0.72, 900), ink, 'center', 'alphabetic', 0.8);
         }
-        const cf = FC(18, 700),
-          cw = MW(s, cf) + 20;
-        FR(cx, cy - 15, cw, 30, on ? A('r') : '#000');
-        SR(cx + 1, cy - 14, cw - 2, 28, A(rej ? 'r' : 'a', rej ? 1 : 0.6), 1.5);
-        T(s, cx + 10, cy + 1, cf, on ? '#000' : A(rej ? 'r' : 'a', rej ? 1 : 0.6), 'left', 'middle');
       }
-      // the picker: a white block on the lane, the cartridge it carries beside it
+
+      // the accessor: its arm reaching up into the wall or down into a drive in three drawings, the bar on the rail
       {
-        const v = accAt(tq),
-          y = yv(v),
+        const x = accX(G, tq),
           o = opAt(tq),
           cj = carried(tq),
-          bw = 22,
-          bh = Math.max(14, rh * 0.9);
-        FR(lx - bw / 2, y - bh / 2, bw, bh, A('w'));
+          bw = Math.max(G.p * 1.8, 120),
+          bh = port ? 56 : 50,
+          y0 = G.rail - bh / 2;
         if (o && (o.k === 'get' || o.k === 'put')) {
-          const f = Math.floor((tq - o.t0) * 12 + 1e-6),
-            ext = [0.5, 1, 0.5][f] ?? 0,
-            len = 18 * ext;
-          FR(o.side > 0 ? lx + bw / 2 : lx - bw / 2 - len, y - 2, len, 4, A('w'));
+          const f = clamp(Math.floor((tq - o.t0) * 12 + 1e-6), 0, 2),
+            ext = [0.5, 1, 0.5][f];
+          if (o.side < 0) {
+            const ty = G.wy0 + o.tg.s.c * (G.rh + G.g) + G.rh * 0.5,
+              L = (y0 - ty) * ext;
+            FR(x - 9, y0 - L, 18, L, A('w'));
+          } else {
+            const L = (G.dy0 + 20 - (y0 + bh)) * ext;
+            FR(x - 9, y0 + bh, 18, L, A('w'));
+          }
         }
+        const red = cj && cj.fault && tq >= cj.tFault;
+        FR(x - bw / 2, y0, bw, bh, A(red ? 'r' : 'w'));
         if (cj) {
-          const s = cj.label,
-            f = FB(16, 900),
-            tw = MW(s, f) * 0.85 + 12,
-            bx = port ? lx - bw / 2 - tw - 4 : lx - bw / 2 - tw - 4;
-          FR(bx, y - 11, tw, 22, A(cj.fault && tq >= cj.tFault ? 'r' : 'w'));
-          T(s, bx + 6, y + 1, f, '#000', 'left', 'middle', 0.85);
+          const s = cj.label.slice(4),
+            z = Math.min(bh * 0.7, fitB(s, bw - 20, 0.8) * 0.72);
+          T(s, x, y0 + bh / 2 + z / 2, FB(z / 0.72, 900), '#000', 'center', 'alphabetic', 0.8);
+        } else {
+          pen('#000', 6);
+          X.beginPath();
+          X.moveTo(x, y0 + 8);
+          X.lineTo(x, y0 + bh - 8);
+          X.stroke();
         }
       }
 
-      // the title, the status, the count
-      const tal = G.title[2] || 'right';
-      cap(
-        'TAPE LIBRARY',
-        `磁気テープ保管庫   VAULT ${vault} // MAGI ARCHIVE ARC-${arc}`,
-        G.title[0],
-        G.title[1],
-        30,
-        'a',
-        tal
-      );
+      // the end: a green RESTORE COMPLETE band across the wall's middle rack
+      if (lt >= tEnd) {
+        const on = lt - tEnd > 1.2 || flip(lt - tEnd, 5),
+          F = on ? A('g') : '#000',
+          ink = on ? '#000' : A('g'),
+          by = G.wy0 + G.rh + G.g - 12,
+          bh = G.rh + 24;
+        FR(0, by - 12, w, bh + 24, '#000');
+        FR(0, by, w, bh, F);
+        if (!port) {
+          const z = Math.min(bh * 0.62, fitB('RESTORE COMPLETE', W2 * 0.94) * 0.72);
+          big('RESTORE COMPLETE', w / 2, by + bh / 2 + z / 2, z, ink, 'center');
+        } else {
+          const z = Math.min(bh * 0.36, fitB('COMPLETE', W2 * 0.94) * 0.72);
+          big('RESTORE', w / 2, by + bh / 2 - z * 0.18, z, ink, 'center');
+          big('COMPLETE', w / 2, by + bh / 2 + z * 1.18, z, ink, 'center');
+        }
+      }
+
+      // the title, the status, the restored count
+      const ts = port ? 38 : 30;
+      cap('TAPE LIBRARY', `磁気テープ保管庫   VAULT ${vault} // ARC-${arc}`, G.m, 40, ts, 'a');
       {
         const s = status(lt),
           since = lt - s.t0,
-          inv = s.k === 'r' ? flip(since, 5) : s.e === 'STANDBY' ? false : since > 0.84 || flip(since, 5);
-        const [sw2] = mbox(
-          [
-            [s.e, 1],
-            [`${s.j}  ${s.sub}`, 0.72],
-          ],
-          G.stat[0],
-          G.stat[1],
-          port ? 32 : 30,
-          s.k,
-          G.stat[2] || 'right',
-          inv
-        );
-        const sec = clk0 + Math.floor(lt);
-        T(
-          `${pad(Math.floor(sec / 3600) % 24)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
-          port ? G.stat[0] + sw2 + 16 : G.stat[0] - sw2 - 16,
-          G.stat[1] + 30,
-          FT(20),
-          A('a'),
-          port ? 'left' : 'right'
-        );
+          inv = s.k === 'r' ? flip(since, 5) : s.e === 'STANDBY' ? false : since > 0.84 || flip(since, 5),
+          fs = port ? 44 : 36;
+        lbox(s.e, w - G.m, 40, fs, s.k, inv, 'right', '#000');
+        T(`${s.j}   ${s.sub}`, w - G.m, 40 + fs * 1.45 + fs * 0.75, FC(fs * 0.6, 700), A(s.k), 'right');
       }
       {
         const nRest = RJ.filter((j, i) => lt >= eff(i).tR1).length,
-          mb = Math.round(RJ.reduce((a, j, i) => a + eff(i).mb * readF(eff(i), lt), 0)),
-          [cx, cy, cz] = G.count,
-          done = lt >= tEnd,
-          lab = `READ  読取   ${pad(mb, 4)} MB`;
-        big(`${pad(nRest)} / ${pad(RJ.length)}`, cx, cy, cz, A(done ? 'g' : 'b'), 'right', 0.7);
-        T(lab, cx, cy - cz - 16, FC(19, 700), A(done ? 'g' : 'a'), 'right');
+          [cx, cy, cz, al] = G.cnt,
+          k = lt >= tEnd ? 'g' : 'a';
+        big(`${pad(nRest)}/${pad(RJ.length)}`, cx, cy, cz, A(k), al, 0.7);
+        T('VOLUMES RESTORED  復元', cx, cy - cz - (port ? 26 : 18), FC(port ? 26 : 20, 700), A(k), al);
       }
       X.restore();
     },

@@ -1,15 +1,15 @@
 import { X } from '../core/canvas.js';
-import { chance, clamp, flip, hash, mkOnce, pad, ri, rr, strobe } from '../core/util.js';
-import { A } from '../core/era.js';
-import { FB, FC, FM, MW, T, TI, fit } from '../core/type.js';
-import { FR, SR, flickered, hexP, lbox } from '../core/draw.js';
-import { big, cap, pen, stage } from '../core/nerv.js';
+import { chance, clamp, flip, hash, lerp, mkOnce, pad, quant, ri, rr, strobe } from '../core/util.js';
+import { A, E } from '../core/era.js';
+import { FB, FC, FM, T, TI, fit, fontKey } from '../core/type.js';
+import { FR, SR, flickered, lbox } from '../core/draw.js';
+import { boardLayer, putBoard } from '../core/layer.js';
+import { cap, pen, stage } from '../core/nerv.js';
 import { chatS, sfx } from '../audio/sfx.js';
 import { EVN } from './registry.js';
 
 const AF = 1 / 24,
-  snap = t => Math.round(t * 24) * AF,
-  FX = s => FC(s, 700); // a label (the narrow face; its Japanese falls back to Gothic)
+  snap = t => Math.round(t * 24) * AF;
 
 const RE = 6371, // km
   ALT = 800, // the satellites' altitude, km
@@ -43,21 +43,27 @@ const SPIRAL = (() => {
   return o;
 })();
 
-/* Satellite uplink, NERV version: the hexagon node network (16558 NETWORK STATUS ANALYSIS, 20027): the uplink drawn
-   as a network, not a sky plot.
-   - a flat honeycomb of thin green links fills the field, every junction a small orange node with its number; the
-     ground station is a big hexagon at its foot, the two relay satellites big hexagons near its top, each with a
-     boxed label (name, elevation, red once it sinks under 10°);
-   - the route from the ground station to the satellite being acquired: dashed yellow while the dish slews, the
-     corner brackets closing on the node in steps once it is on target, then lit green hop by hop as the lock chain
-     comes in; the field inverts (flat orange, the links black) on two-cel flips when the lock completes;
-   - beside it the dish's AZ and EL as two big readouts (yellow while slewing), the lock chain as four boxed rows
-     (CARRIER, BIT SYNC, FRAME SYNC, UPLINK) filling green, and the status box.
-   At the handover a 衛星切替 plate cuts in, the first route goes dark and the dish slews to the second satellite;
-   in the reacquire variant (?v=reacq|clean) it is not where its ephemeris put it: 信号喪失, the bracket turns red
-   and walks the nodes round the predicted one (the original's search spiral, step for step) until the carrier
-   turns up, then 再捕捉. It ends inverted green under 回線確立 / LINK ESTABLISHED.
-   Same random draws, timeline, dish simulation and sounds as the original (satlink.js). */
+/* Satellite uplink, NERV version: an azimuth / elevation sky chart on the + grid of 877 (orange + crosses in rows
+   between two ticked rules), with the LIFE bars and SAFETY LINE of 57855 / 60728. The chart fills the frame:
+   - azimuth 0–360 across (centred on the sky the passes use), ruled along the top and under the horizon with ticks
+     every 5° and the bearings every 30°, N E S W boxed; elevation up, a signed scale down the left (±0 … +90); a
+     + every 30° and 15°; along the foot the horizon mask, the Hakone ridge, as four stacked contour lines with a
+     boxed callout on its peak;
+   - the two passes as bold arcs, horizon to horizon, each satellite a small square on its arc with its name boxed:
+     the pass the dish works solid, the other dashed and dim;
+   - the dish's aim a big boxed + stepping across the chart in servo steps (on twos) from stow onto the first
+     satellite; LOCK a green tag on it once locked, the reticle green;
+   - in the reacquire variant (?v=reacq|clean) the new satellite is not where its ephemeris put it: a dashed PRED
+     box, 信号喪失 / SIGNAL LOST, the reticle red walking a thin square spiral round the predicted spot (magnified),
+     until the carrier turns up and the satellite is drawn where it was found;
+   - at the side (under the chart on a tall screen) the signal as a bank of four segmented bars, the lock chain
+     (CARR, BIT, FRAME, LINK), rising lamp by lamp to the link's level against the SAFETY LINE (the 3 dB margin):
+     green above it, red as the setting satellite sinks below it, draining at the handover, rising again for the
+     new one;
+   - the dish's AZ and EL giant in the foot, under the horizon; the phase on a slab beside them (inverted on the
+     original's strobes at the handover, the loss and the reacquisition), ending on a green 回線確立 /
+     LINK ESTABLISHED.
+   Same random draws, timeline and sounds as the original (satlink.js). */
 EVN('satlink', { tv: 1.1, eoe: 1.0, rb: 1.3 }, 'plan', () => {
   // ---- the original's setup, draw for draw ----
   const once = mkOnce(),
@@ -167,225 +173,323 @@ EVN('satlink', { tv: 1.1, eoe: 1.0, rb: 1.3 }, 'plan', () => {
       : [[tLB, 'SYNCHRONIZING', '同期中', 'b']]),
     [1e9, 'LINK ESTABLISHED', '回線確立', 'g'],
   ];
-
-  // ---- the network: a flat honeycomb in the field [x, y, w, h], built once a layout ----
-  let net = null;
-  function build(x, y, w, h, key) {
-    if (net && net.key === key) return net;
-    const r = Math.min(w, h) / 6.6,
-      dx = r * 1.5,
-      dy = r * Math.sqrt(3),
-      V = [],
-      vid = new Map(),
-      E = new Set(),
-      adj = [];
-    const node = (px, py) => {
-      const k = Math.round(px) + ',' + Math.round(py);
-      if (!vid.has(k)) {
-        if (px < x - 1 || px > x + w + 1 || py < y - 1 || py > y + h + 1) return -1;
-        vid.set(k, V.length);
-        V.push([px, py]);
-        adj.push([]);
-      }
-      return vid.get(k);
-    };
-    const nc = Math.ceil(w / dx) + 2,
-      nr = Math.ceil(h / dy) + 2,
-      ox = x + (w - (nc - 2) * dx) / 2,
-      oy = y + (h - (nr - 2) * dy) / 2;
-    for (let c = -1; c < nc; c++)
-      for (let rw = -1; rw < nr; rw++) {
-        const cx = ox + c * dx,
-          cy = oy + rw * dy + (c & 1 ? dy / 2 : 0),
-          ids = [];
-        for (let k = 0; k < 6; k++)
-          ids.push(node(cx + r * Math.cos((k * Math.PI) / 3), cy + r * Math.sin((k * Math.PI) / 3)));
-        for (let k = 0; k < 6; k++) {
-          const a = ids[k],
-            b = ids[(k + 1) % 6];
-          if (a < 0 || b < 0) continue;
-          const ek = a < b ? a + ',' + b : b + ',' + a;
-          if (E.has(ek)) continue;
-          E.add(ek);
-          adj[a].push(b);
-          adj[b].push(a);
-        }
-      }
-    // drop junctions left without links at the field's edge
-    const near = (px, py, skip = []) => {
-      let best = -1,
-        bd = 1e9;
-      V.forEach(([vx, vy], i) => {
-        if (adj[i].length < 2 || skip.includes(i)) return;
-        const d = Math.hypot(vx - px, vy - py);
-        if (d < bd) {
-          bd = d;
-          best = i;
-        }
-      });
-      return best;
-    };
-    const j = (hash(sd * 1.7) - 0.5) * 0.12,
-      gnd = near(x + w * 0.5, y + h * 0.94),
-      sA = near(x + w * (0.2 + j), y + h * 0.1),
-      sB = near(x + w * (0.8 - j), y + h * 0.1, [sA]);
-    // breadth-first order from a node, with the parents for a route back
-    const bfs = s => {
-      const o = [s],
-        par = new Map([[s, -1]]);
-      for (let i = 0; i < o.length; i++)
-        for (const n of adj[o[i]])
-          if (!par.has(n)) {
-            par.set(n, o[i]);
-            o.push(n);
-          }
-      return { o, par };
-    };
-    const fromG = bfs(gnd),
-      route = to => {
-        const p = [];
-        for (let n = to; n >= 0; n = fromG.par.get(n)) p.push(n);
-        return p.reverse();
-      },
-      // the reacquire search: the predicted node's neighbours ring by ring, as the dish walks its spiral
-      walk = bfs(sB)
-        .o.filter(n => n !== gnd && n !== sA)
-        .slice(0, NS + 1),
-      sBx = reacq ? walk[Math.min(NS, walk.length - 1)] : sB;
-    net = {
-      key,
-      r,
-      V,
-      E: [...E].map(s => s.split(',').map(Number)),
-      no: V.map((_, i) => pad(Math.floor(hash(i * 7.3 + sd) * 9000) + 100, 4)),
-      gnd,
-      sA,
-      sB,
-      sBx,
-      walk,
-      rA: route(sA),
-      rB: route(sBx),
-      rBp: route(sB),
-    };
-    return net;
+  // the terrain mask (the original's, from its seed): elevation every 15° of azimuth, a ridge near 105°
+  const mk = Array.from({ length: 24 }, (_, i) => 2 + 6 * hash(i * 3.7 + sd) + (Math.abs(i - 7) < 2 ? 4 : 0)),
+    mask = az => {
+      const f = ((((az % 360) + 360) % 360) / 15) % 24,
+        i = Math.floor(f);
+      return lerp(mk[i], mk[(i + 1) % 24], f - i);
+    },
+    ridge = mk.indexOf(Math.max(...mk)) * 15;
+  // the link's level (0–1) at an elevation, and where the 3 dB safety line stands
+  const lvOf = el => clamp((margin(Math.max(0.5, el)) + 2) / 17, 0.05, 1),
+    THR = 5 / 17,
+    NSEG = 20;
+  // the bank's four bars (the lock chain: carrier, bit sync, frame sync, uplink), 0–1 in held steps on twos: each
+  // rises to the link's level as its lamp lights; after the handover the old link drains, then the new one's light
+  function bars(lt) {
+    const t = quant(lt, 12),
+      st = v => Math.floor(clamp(v, 0, 1) * NSEG) / NSEG,
+      j = i => (hash(Math.floor(lt * 6) * 1.37 + i * 7.7 + sd) - 0.5) * 0.06;
+    return [0, 1, 2, 3].map(i => {
+      if (t < tHO) return lamp(i, t) ? st(lvOf(satA(t).el) * (1 - 0.03 * i) + j(i)) : 0;
+      if (lamp(i, t)) return st(lvOf(target(t).el) * (1 - 0.03 * i) + j(i));
+      return st(lvOf(satA(tHO).el) * Math.max(0, 1 - Math.floor((t - tHO) * 12) * 0.2));
+    });
   }
+  // the chart's window: 360° of azimuth centred on the sky the two passes use
+  const AC = (() => {
+    const p = [satA(0), satA(tHO), satB(tHO), satB(dur)];
+    return (
+      (Math.atan2(...[0, 1].map(k => p.reduce((s, q) => s + (k ? Math.cos : Math.sin)(q.az * D2R), 0))) / D2R + 360) %
+      360
+    );
+  })();
 
-  // ---- layout ----
+  /* ---------- layout: the chart over the foot (AZ, EL, the slab); the title and the signal bank at the right
+     (on a tall screen the bank and the readouts under the chart) ---------- */
+  let gk = '',
+    G = null;
   function geo(w, h, port) {
-    if (!port)
-      return {
-        port,
-        net: [40, 128, w - 470, h - 168],
-        rx: w - 390,
-        rw: 340,
-        az: 66,
-        el: 198,
-        lock: 346,
-        st: h - 160,
-      };
-    const nh = Math.min(1100, h - 830);
-    return {
+    const key = `${w}|${h}`;
+    if (key === gk) return G;
+    gk = key;
+    let C, B, F;
+    if (!port) {
+      // the AZ and EL side by side, then the slab; stacked, the slab beside them, on a squarish screen
+      const narrow = w < 1150,
+        bw = clamp(w * 0.2, 210, 380),
+        x1 = w - 30 - bw - 40;
+      C = { x0: 30, x1, top: 96, hz: 600 }; // the chart: el 90 at top, the horizon at hz
+      B = { x0: w - 30 - bw, x1: w - 30, y0: 150, y1: h - 56, ty: 30, narrow }; // the bank; the title above it
+      if (!narrow) {
+        const rs = clamp((x1 - 30) * 0.085, 70, 112);
+        F = { az: [30, h - 50], el: [30 + rs * 3.65, h - 50], rs };
+        F.sl = [30 + rs * 6.75, 660, x1 - 30 - rs * 6.75, h - 40 - 660];
+      } else {
+        const rs = 66;
+        F = { az: [30, 700 + rs], el: [30, 750 + 2 * rs], rs };
+        F.sl = [30 + rs * 3.7, 660, x1 - 30 - rs * 3.7, h - 40 - 660];
+      }
+    } else {
+      const short = h < 1500,
+        ch = clamp(h * (short ? 0.36 : 0.4), 400, 800),
+        top = short ? 172 : 190;
+      C = { x0: 24, x1: w - 24, top, hz: top + ch };
+      const by0 = C.hz + 110,
+        sh = short ? 120 : 180,
+        by1 = h - sh - (short ? 60 : 90),
+        // AZ and EL beside the bank (AZ at its head, EL at its foot), each a label over its figures
+        rs = Math.min(short ? 84 : 112, (by1 + 30 - by0 - 90) / 2);
+      B = { x0: 24, x1: w * 0.5, y0: by0 + 40, y1: by1, ty: short ? 34 : 46 };
+      F = { az: [w * 0.5 + 40, by0 + 40 + rs], el: [w * 0.5 + 40, Math.max(by0 + 90 + 2 * rs, by1 + 20)], rs };
+      F.sl = [24, h - sh - (short ? 24 : 50), w - 48, sh];
+    }
+    C.w = C.x1 - C.x0;
+    C.h = C.hz - C.top;
+    return (G = {
       port,
-      net: [30, 150, w - 60, nh],
-      rx: 50,
-      rw: w - 100,
-      az: 190 + nh,
-      el: 190 + nh,
-      lock: 340 + nh,
-      st: 600 + nh,
-    };
+      w,
+      h,
+      C,
+      B,
+      F,
+      KS: port ? 30 : 34, // units a search step (the spiral, magnified round the predicted spot)
+      ax: az => C.x0 + (((((az - AC + 180) % 360) + 360) % 360) / 360) * C.w,
+      ey: el => C.hz - (el / 90) * C.h,
+    });
   }
 
-  // the network, in one ink (inverted: black on a flat field)
-  function drawNet(n, inv) {
-    const ink = (k, a = 1) => (inv ? '#000' : A(k, a));
-    pen(ink('g', 0.55), inv ? 2 : 1.5);
-    X.beginPath();
-    for (const [a, b] of n.E) {
-      X.moveTo(n.V[a][0], n.V[a][1]);
-      X.lineTo(n.V[b][0], n.V[b][1]);
-    }
-    X.stroke();
-    const er = n.r * 0.13;
-    pen(ink('a', 0.85), 1.5);
-    X.beginPath();
-    n.V.forEach(([x, y]) => {
-      X.moveTo(x + er, y);
-      X.ellipse(x, y, er, er * 0.55, 0, 0, Math.PI * 2);
-    });
-    X.stroke();
-    const f = FC(Math.max(11, n.r * 0.17), 700);
-    n.V.forEach(([x, y], i) => {
-      if (i === n.gnd || i === n.sA || i === n.sB || i === n.sBx) return;
-      T(n.no[i], x, y - er * 0.9, f, ink('a', 0.8), 'center', 'bottom');
-    });
-  }
-  // a route: its first m links, in colour c, w thick (dashed if dash)
-  function drawRoute(n, rt, m, c, lw, dash) {
-    if (m <= 0) return;
-    pen(c, lw, dash);
-    X.beginPath();
-    X.moveTo(n.V[rt[0]][0], n.V[rt[0]][1]);
-    for (let i = 1; i <= Math.min(m, rt.length - 1); i++) X.lineTo(n.V[rt[i]][0], n.V[rt[i]][1]);
-    X.stroke();
-    X.setLineDash([]);
-  }
-  // a big hexagon node with its boxed label, below it or (side) to its right
-  function bigNode(n, i, k, solid, lab, sub, subK, inv, side = false) {
-    const [x, y] = n.V[i],
-      R = n.r * 0.3,
-      c = inv ? '#000' : A(k);
-    hexP(x, y, R + 6);
-    X.fillStyle = inv ? A(k) : '#000';
-    X.fill();
-    hexP(x, y, R);
-    if (solid) {
-      X.fillStyle = c;
-      X.fill();
-    } else {
-      pen(c, 3);
+  /* ---------- the chart and the bank's frame, one picture ---------- */
+  const board = {};
+  function drawBoard(g) {
+    return boardLayer(board, g.w, g.h, `${g.w}x${g.h}|${E.id}|${fontKey()}`, () => {
+      const { C, B, F, ax, ey, port } = g,
+        O = A('a');
+      // the azimuth rules along the top and under the horizon (877's ticked rule), every 5°, labelled every 30°
+      const rt = C.top - 26,
+        rb = C.hz + 30;
+      pen(O, 2.5);
+      X.beginPath();
+      for (const y of [rt, rb]) {
+        X.moveTo(0, y);
+        X.lineTo(C.x1 + 20, y);
+      }
+      for (let a = 0; a < 360; a += 5) {
+        const x = ax(a),
+          l = a % 30 ? (a % 10 ? 7 : 12) : 20;
+        X.moveTo(x, rt);
+        X.lineTo(x, rt + l);
+        X.moveTo(x, rb);
+        X.lineTo(x, rb - l);
+      }
       X.stroke();
-    }
-    const fs = Math.max(16, n.r * 0.2),
-      lx = side ? x + R + 18 : x,
-      ly = side ? y - fs * 0.72 : y + R + 12,
-      al = side ? 'left' : 'center';
-    lbox(lab, lx, ly, fs, inv ? '#000' : k, false, al, inv ? null : '#000');
-    if (sub) T(sub, lx, ly + fs * 1.45 + fs * 0.95, FX(fs * 0.85), inv ? '#000' : A(subK), al);
+      const CARD = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+      // the bearings every 30° (only the cardinal points on a narrow chart)
+      const step = C.w < 700 ? 90 : 30;
+      for (let a = 0; a < 360; a += 30) {
+        const x = ax(a),
+          s = CARD[a] ? `${CARD[a]} ${pad(a, 3)}` : pad(a, 3);
+        if (a % step && !CARD[a]) continue;
+        if (x < C.x0 + 30 || x > C.x1 - 30) continue;
+        if (CARD[a]) lbox(s, x, rt - 34, 18, 'a', true, 'center');
+        else T(s, x, rt - 10, FB(18 / 0.72, 900), O, 'center', 'alphabetic', 0.8);
+        T(pad(a, 3), x, rb + 26, FB(16 / 0.72, 900), A('a', 0.8), 'center', 'alphabetic', 0.8);
+      }
+      // the grid: + crosses every 30° of azimuth and 15° of elevation (877)
+      pen(A('a', 0.75), 2.5);
+      X.beginPath();
+      for (let a = 0; a < 360; a += 30)
+        for (let e = 15; e < 90; e += 15) {
+          const x = ax(a),
+            y = ey(e);
+          if (x < C.x0 + 20 || x > C.x1 - 10) continue;
+          X.moveTo(x - 15, y);
+          X.lineTo(x + 15, y);
+          X.moveTo(x, y - 15);
+          X.lineTo(x, y + 15);
+        }
+      X.stroke();
+      // the elevation scale down the left, signed, the horizon ±0; ticks again at the right
+      pen(O, 2.5);
+      X.beginPath();
+      X.moveTo(C.x0, ey(90) - 6);
+      X.lineTo(C.x0, C.hz + 6);
+      X.moveTo(C.x1, ey(90) - 6);
+      X.lineTo(C.x1, C.hz + 6);
+      for (let e = 0; e <= 90; e += 5) {
+        const y = ey(e),
+          l = e % 15 ? 8 : 16;
+        X.moveTo(C.x0, y);
+        X.lineTo(C.x0 + l, y);
+        X.moveTo(C.x1, y);
+        X.lineTo(C.x1 - l, y);
+      }
+      X.stroke();
+      for (let e = 15; e <= 90; e += 15)
+        T(`+${e}`, C.x0 + 22, ey(e) + 7, FB(17 / 0.72, 900), O, 'left', 'alphabetic', 0.8);
+      {
+        const bw = lbox('ELEVATION', C.x0 + 70, ey(90) - 13, 16, 'a', false, 'left', '#000');
+        T('仰角', C.x0 + 80 + bw, ey(90) - 13 + 12, FM(16), O, 'left', 'middle');
+      }
+      // the horizon, and the mask over it: the Hakone ridge as stacked contour lines
+      pen(O, 4);
+      X.beginPath();
+      X.moveTo(C.x0, C.hz);
+      X.lineTo(C.x1, C.hz);
+      X.stroke();
+      T('±0', C.x0 + 22, C.hz - 8, FB(17 / 0.72, 900), O, 'left', 'alphabetic', 0.8);
+      const fr = [1, 0.74, 0.5, 0.27];
+      fr.forEach((f, k) => {
+        pen(k ? A('a', 0.7) : A('b'), k ? 2 : 3);
+        X.beginPath();
+        for (let i = 0; i <= 180; i++) {
+          const a = AC - 180 + i * 2,
+            wob = k ? (hash(i * 0.37 + k * 5.1 + sd) - 0.5) * 0.6 : 0,
+            x = C.x0 + (i / 180) * C.w,
+            y = ey(mask(a) * f + wob);
+          if (i) X.lineTo(x, y);
+          else X.moveTo(x, y);
+        }
+        X.stroke();
+      });
+      {
+        const x = ax(ridge),
+          y = ey(mask(ridge)),
+          al = x > C.x1 - 260 ? 'right' : 'left';
+        pen(A('b'), 2);
+        X.beginPath();
+        X.moveTo(x, y - 4);
+        X.lineTo(x, y - 40);
+        X.stroke();
+        lbox(
+          `HAKONE RIDGE // MASK ${Math.round(mask(ridge))}°`,
+          x + (al === 'left' ? -8 : 8),
+          y - 70,
+          16,
+          'b',
+          false,
+          al,
+          '#000'
+        );
+      }
+      // the title (over the bank; at the top on a tall screen)
+      cap(
+        'SATELLITE UPLINK',
+        B.narrow ? `衛星通信   STN 0${stn}` : `衛星通信   GROUND STN 0${stn} // KA 30 GHz`,
+        port ? 24 : B.x0,
+        B.ty,
+        port ? 26 : 24
+      );
+      // the bank's frame: a ticked scale down its left, SIGNAL boxed at its head, the SAFETY LINE across it
+      const sx = B.x0 + 46,
+        ty = B.y1 - THR * (B.y1 - B.y0);
+      pen(O, 2.5);
+      X.beginPath();
+      X.moveTo(sx, B.y0 - 30);
+      X.lineTo(sx, B.y1);
+      for (let i = 0; i <= NSEG; i += 2) {
+        const y = B.y1 - (i / NSEG) * (B.y1 - B.y0);
+        X.moveTo(sx, y);
+        X.lineTo(sx + 12, y);
+      }
+      X.stroke();
+      if (B.narrow) lbox('SIGNAL', B.x0, B.y0 - 44, 22, 'a', false, 'left', '#000');
+      else
+        T(
+          '信号',
+          sx + 26 + lbox('SIGNAL', sx + 18, B.y0 - 44, 22, 'a', false, 'left', '#000'),
+          B.y0 - 28,
+          FM(22),
+          O,
+          'left',
+          'middle'
+        );
+      T('±0', sx - 8, ty - 6, FB(17 / 0.72, 900), O, 'right', 'alphabetic', 0.8);
+      const bw = (B.x1 - sx - 20) / 4;
+      (bw < 56 ? ['CAR', 'BIT', 'FRM', 'LNK'] : ['CARR', 'BIT', 'FRAME', 'LINK']).forEach((s, i) =>
+        T(
+          s,
+          sx + 20 + i * bw + bw * 0.42,
+          B.y1 + 26,
+          FB(Math.min(15, bw * 0.36) / 0.72, 900),
+          O,
+          'center',
+          'alphabetic',
+          0.8
+        )
+      );
+      // the foot's labels
+      T('AZIMUTH  方位角', F.az[0], F.az[1] - F.rs - 20, FC(port ? 22 : 20, 700), O, 'left');
+      T('ELEVATION  仰角', F.el[0], F.el[1] - F.rs - 20, FC(port ? 22 : 20, 700), O, 'left');
+    });
   }
-  // corner brackets round a node, s from the centre
-  function brackets(x, y, s, c) {
-    pen(c, 3);
+
+  // the chart position of an azimuth / elevation
+  const P = (g, p) => [g.ax(p.az), g.ey(p.el)];
+  // a pass's arc, horizon to horizon (broken where it wraps round the chart's edge)
+  function arc(g, azR, d, em, sh = [0, 0]) {
     X.beginPath();
+    let px = null;
+    for (let i = 0; i <= 90; i++) {
+      const p = pass(azR, d, em, i / 90),
+        x = g.ax(p.az) + sh[0],
+        y = g.ey(p.el) + sh[1];
+      if (px === null || Math.abs(x - px) > g.C.w / 2) X.moveTo(x, y);
+      else X.lineTo(x, y);
+      px = x;
+    }
+    X.stroke();
+  }
+  // a satellite: a small solid square with its name boxed beside it
+  function satMark(g, x, y, name, k, pred) {
+    if (pred) {
+      pen(A(k), 3, [8, 6]);
+      X.strokeRect(x - 16, y - 16, 32, 32);
+      X.setLineDash([]);
+    } else {
+      FR(x - 9, y - 9, 18, 18, '#000');
+      FR(x - 7, y - 7, 14, 14, A(k));
+    }
+    const rt = x < g.C.x1 - 160;
+    lbox(pred ? `${name} PRED` : name, rt ? x + 24 : x - 24, y - 44, 20, k, false, rt ? 'left' : 'right', '#000');
+  }
+  // the dish's reticle: a big + through a square box; a green LOCK tag on it once locked
+  function reticle(x, y, k, locked) {
+    const c = A(k),
+      b = 38,
+      a = 62,
+      gp = 12;
+    pen('#000', 10);
+    X.beginPath();
+    X.moveTo(x - a, y);
+    X.lineTo(x + a, y);
+    X.moveTo(x, y - a);
+    X.lineTo(x, y + a);
+    X.stroke();
+    pen(c, 4);
+    X.beginPath();
+    X.moveTo(x - a, y);
+    X.lineTo(x - gp, y);
+    X.moveTo(x + gp, y);
+    X.lineTo(x + a, y);
+    X.moveTo(x, y - a);
+    X.lineTo(x, y - gp);
+    X.moveTo(x, y + gp);
+    X.lineTo(x, y + a);
+    // the box, open where the arms cross it
     for (const [sx, sy] of [
       [-1, -1],
       [1, -1],
       [1, 1],
       [-1, 1],
     ]) {
-      X.moveTo(x + sx * s, y + sy * (s - 12));
-      X.lineTo(x + sx * s, y + sy * s);
-      X.lineTo(x + sx * (s - 12), y + sy * s);
+      X.moveTo(x + sx * b, y + sy * 8);
+      X.lineTo(x + sx * b, y + sy * b);
+      X.lineTo(x + sx * 8, y + sy * b);
     }
     X.stroke();
-  }
-  // a giant bilingual plate over the network
-  function plate(g, jp, en, k) {
-    const [x, y, w, h] = g.net,
-      pw = Math.min(w * 0.8, 760),
-      ph = Math.min(h * 0.5, 300),
-      px = x + (w - pw) / 2,
-      py = y + (h - ph) / 2;
-    FR(px, py, pw, ph, '#000');
-    SR(px + 2, py + 2, pw - 4, ph - 4, A(k), 4);
-    SR(px + 14, py + 14, pw - 28, ph - 28, A(k), 2);
-    const js = Math.min(
-        ph * 0.42,
-        fit(jp, z => FM(z), pw * 0.8, 999)
-      ),
-      es = Math.min(ph * 0.13, fit(en, z => FB(z, 900), pw * 0.8, 999, 0.8) * 0.72);
-    TI(jp, px + pw / 2, py + ph * 0.42, FM(js, 900), A(k), 'center', 'middle');
-    big(en, px + pw / 2, py + ph * 0.8, es, A(k), 'center', 0.8);
+    if (locked) lbox('LOCK', x + b + 8, y + b - 4, 22, 'g', true, 'left');
   }
 
   return flickered({
@@ -393,7 +497,8 @@ EVN('satlink', { tv: 1.1, eoe: 1.0, rb: 1.3 }, 'plan', () => {
     draw(lt) {
       const k12 = Math.floor(lt * SR12 + 1e-6),
         d = dish(lt),
-        slew = Math.hypot(wrap(d.gaz - d.az), d.gel - d.el) > 1;
+        err = Math.hypot(wrap(d.gaz - d.az), d.gel - d.el),
+        slew = err > 1;
       once('in', true, () => (sfx('stat'), sfx('hydraulic')));
       if (slew) once('sv' + Math.floor(k12 / 5), true, () => chatS('servo'));
       for (let i = 0; i < 4; i++) {
@@ -411,137 +516,136 @@ EVN('satlink', { tv: 1.1, eoe: 1.0, rb: 1.3 }, 'plan', () => {
 
       const { w, h, port } = stage(),
         g = geo(w, h, port),
-        [nx, ny, nw, nh] = g.net,
-        n = build(nx, ny, nw, nh, `${nx}|${ny}|${nw}|${nh}`),
-        ua = lt - tLA,
-        ub = lt - tLB,
-        inv = (ua >= 0 && ua < 1 && flip(ua, 5)) || (ub >= 0 && (ub > 0.8 || flip(ub, 5))),
-        fk = lt >= tLB - 2 * AF ? 'g' : 'a',
-        second = lt >= tHO,
+        { C, B, F, KS } = g,
+        qt = quant(lt, 12),
+        ho = lt >= tHO,
         srch = searching(lt),
         found = !reacq || lt >= tF,
-        ta = second ? tF : tA,
         lk = linked(lt),
-        lit = [0, 1, 2, 3].filter(i => lamp(i, lt)).length;
-      // the field: inverted on the lock's flips and at the end
-      if (inv) FR(nx - 12, ny - 12, nw + 24, nh + 24, A(fk));
-      drawNet(n, inv);
-      // the routes: the first one while it is in use; the second (predicted, then found)
-      const rt = !second ? n.rA : found ? n.rB : n.rBp,
-        ink = k => (inv ? '#000' : A(k));
-      if (lt < ta || srch) {
-        if (flip(lt, 6) || !slew) drawRoute(n, rt, 99, srch ? ink('r') : ink('b'), 3, [10, 8]);
-      } else {
-        drawRoute(n, rt, 99, ink('w'), 2);
-        const m = lk ? rt.length : Math.ceil(((rt.length - 1) * lit) / 4);
-        drawRoute(n, rt, m, ink('g'), 9);
-      }
-      // the search: every node walked so far marked, the current one boxed
+        mag = ([dx, dy]) => [(dx / SSTEP) * KS, (-dy / SSTEP) * KS];
+      putBoard(drawBoard(g));
+
+      /* --- the passes: bold arcs, the one the dish works solid, the other dashed and dim --- */
+      X.save();
+      X.beginPath();
+      X.rect(C.x0, C.top - 10, C.w, C.h + 10);
+      X.clip();
+      X.lineCap = 'round';
+      pen(A('w', ho ? 0.45 : 1), ho ? 4 : 7, ho ? [14, 12] : null);
+      arc(g, azRA, dA, eA);
+      const shB = reacq && found ? mag(off) : [0, 0];
+      pen(A('w', ho ? 1 : 0.45), ho ? 7 : 4, ho ? null : [14, 12]);
+      arc(g, azRB, dB, eB, shB);
+      X.setLineDash([]);
+      X.lineCap = 'butt';
+      // the search: the square spiral round the predicted spot, thin, walked in red
+      const pB = P(g, satB(qt)),
+        sp = Math.max(0, Math.min(NS, Math.floor((k12 - Math.round(tB * SR12)) / 2)));
       if (srch) {
-        const s = Math.min(NS, n.walk.length - 1, Math.floor((k12 - Math.round(tB * SR12)) / 2));
-        for (let i = 0; i <= Math.max(0, s); i++) {
-          const [x, y] = n.V[n.walk[i]];
-          FR(x - 7, y - 7, 14, 14, A('r'));
+        pen(A('r', 0.45), 2);
+        X.beginPath();
+        for (let i = 0; i <= NS + 12; i++) {
+          const [ox, oy] = mag(SPIRAL[i].map(v => v * SSTEP));
+          i ? X.lineTo(pB[0] + ox, pB[1] + oy) : X.moveTo(pB[0] + ox, pB[1] + oy);
         }
-        const [x, y] = n.V[n.walk[Math.max(0, s)]];
-        if (flip(lt, 6)) brackets(x, y, 30, A('r'));
+        X.stroke();
+        pen(A('r'), 3);
+        X.beginPath();
+        for (let i = 0; i <= sp; i++) {
+          const [ox, oy] = mag(SPIRAL[i].map(v => v * SSTEP));
+          i ? X.lineTo(pB[0] + ox, pB[1] + oy) : X.moveTo(pB[0] + ox, pB[1] + oy);
+        }
+        X.stroke();
       }
-      // the nodes: the ground station and the satellites
-      const pA = satA(lt),
-        pB = found ? target(lt) : satB(lt),
-        elS = (p, b) => (p.el < 0 ? (b ? 'NOT RISEN' : 'SET') : `EL ${p.el.toFixed(1)}°`),
-        elK = p => (p.el < 10 ? 'r' : 'a');
-      bigNode(n, n.gnd, 'a', true, `GROUND STN 0${stn}`, 'NERV 地上局', 'a', inv, true);
-      bigNode(n, n.sA, second || pA.el < 0 ? 'a' : lk ? 'g' : 'w', !second && lk, nA, elS(pA), elK(pA), inv);
-      const bk = srch ? 'r' : second && lk ? 'g' : 'c';
-      if (reacq && second && lt >= tB && !found) bigNode(n, n.sB, 'r', false, nB, 'NO CARRIER', 'r', inv);
-      else bigNode(n, found ? n.sBx : n.sB, bk, second && lk, nB, elS(pB, true), elK(pB), inv);
-      // the bracket on the target node: wide while slewing, closing in steps once it is on target
-      if (!srch) {
-        const tn = rt[rt.length - 1],
-          [x, y] = n.V[tn],
-          st = slew || lt < ta ? 0 : Math.min(3, Math.floor((lt - ta) / (2 * AF)) + 1),
-          bo = [64, 52, 44, 38][st] * (n.r / 110);
-        if (st > 0 || flip(lt, 6)) brackets(x, y, Math.max(26, bo), inv ? '#000' : A(slew ? 'b' : lk ? 'g' : 'w'));
+      // the satellites where they are now (above the horizon)
+      const sA = satA(qt),
+        sB = satB(qt);
+      if (sA.el > 0) satMark(g, ...P(g, sA), nA, ho ? 'a' : 'w', false);
+      if (sB.el > 0) {
+        if (reacq && lt >= tB && !found) satMark(g, ...pB, nB, 'r', true);
+        else {
+          const [ox, oy] = reacq && found ? mag(off) : [0, 0];
+          satMark(g, pB[0] + ox, pB[1] + oy, nB, ho ? 'w' : 'a', false);
+        }
       }
-      // the title and the readouts
-      cap('SATELLITE UPLINK', `衛星通信   GROUND STN 0${stn} // KA 30 GHz`, 50, 38, 28);
-      const rx = g.rx,
-        dk = slew ? 'b' : srch ? 'r' : 'w',
-        az = (((d.az % 360) + 360) % 360).toFixed(2),
-        el = d.el.toFixed(2);
-      const hw = port ? g.rw / 2 - 10 : g.rw,
-        ry = port ? [g.az, g.az] : [g.az, g.el],
-        rxs = port ? [rx, rx + hw + 20] : [rx, rx],
-        nf = FB((port ? 80 : 70) / 0.72, 900);
-      [
-        ['AZIMUTH  方位角', az],
-        ['ELEVATION  仰角', el],
-      ].forEach(([lab, v], i) => {
-        T(lab, rxs[i], ry[i], FX(port ? 22 : 19), A('a'));
-        T(v + '°', rxs[i] + hw, ry[i] + (port ? 100 : 86), nf, A(dk), 'right', 'alphabetic', 0.62);
-      });
-      // the lock chain: four boxed rows (a 2 × 2 block in portrait)
-      LAMPS.forEach(([en, jp], i) => {
-        const bw = port ? g.rw / 2 - 10 : g.rw,
-          bh = port ? 92 : 76,
-          x = rx + (port ? (i % 2) * (bw + 20) : 0),
-          y = g.lock + (port ? Math.floor(i / 2) * (bh + 18) : i * (bh + 12)),
-          on = lamp(i, lt),
-          miss = i === 0 && srch,
-          kk = miss ? 'r' : on ? 'g' : 'a';
-        if (on || (miss && flip(lt, 3))) FR(x, y, bw, bh, A(kk));
-        else SR(x + 1, y + 1, bw - 2, bh - 2, A(kk, miss ? 1 : 0.8), 2);
-        const c = on || (miss && flip(lt, 3)) ? '#000' : A(kk);
-        T(`${en}  ${jp}`, x + 12, y + bh * 0.3, FX(port ? 20 : 16), c, 'left', 'middle');
-        TI(
-          miss ? 'NO CARRIER' : on ? 'LOCKED' : 'STANDBY',
-          x + 12,
-          y + bh * 0.7,
-          FB((port ? 30 : 22) / 0.72, 900),
-          on || miss ? c : A('a', 0.55),
-          'left',
-          'middle',
-          0.7
-        );
-      });
-      // the status: the phase, swapping solid / outline on alerts and the verdict
-      const pi = PH.findIndex(p => lt < p[0]),
-        [, en, jp, k] = PH[pi],
-        tBeg = pi ? PH[pi - 1][0] : 0,
-        fin = pi === PH.length - 1,
-        alert = k === 'r' && !fin,
-        sv = alert ? flip(lt - tBeg, 5) : fin ? lt - tBeg > 1.2 || flip(lt - tBeg, 5) : false;
-      T(`STATUS  状況   ${pad(pi + 1)}/${pad(PH.length)}`, rx, g.st - 12, FX(port ? 20 : 17), A('a'));
-      if (!(pi > 0 && lt - tBeg < 2 * AF)) {
-        const bh = port ? 116 : 96,
-          c = sv ? '#000' : A(k),
-          js = Math.min(
-            bh * 0.4,
-            fit(jp, z => FM(z, 900), g.rw - 32, 999)
+      // the dish's reticle: where the dish points (on the spiral while it searches; off the predicted spot by the
+      // magnified offset once the new satellite is found where it really is)
+      {
+        let x, y;
+        if (srch) {
+          const [ox, oy] = mag(SPIRAL[sp].map(v => v * SSTEP));
+          [x, y] = [pB[0] + ox, pB[1] + oy];
+        } else if (reacq && found) {
+          const [ox, oy] = mag(off),
+            [tx, ty] = P(g, satBx(lt)),
+            [dx, dy] = P(g, d);
+          [x, y] = [pB[0] + ox + dx - tx, pB[1] + oy + dy - ty];
+        } else [x, y] = P(g, d);
+        reticle(x, y, srch ? 'r' : lk ? 'g' : 'w', lk);
+      }
+      X.restore();
+
+      /* --- the bank: four bars of segments against the SAFETY LINE, green above it, red below --- */
+      {
+        const v = bars(lt),
+          sx = B.x0 + 46,
+          bw = (B.x1 - sx - 20) / 4,
+          sh = (B.y1 - B.y0) / NSEG,
+          on = v.filter(q => q > 0),
+          k = on.length && on.reduce((a, b) => a + b, 0) / on.length >= THR ? 'g' : 'r';
+        X.fillStyle = A(k);
+        X.beginPath();
+        v.forEach((q, i) => {
+          const n = Math.round(q * NSEG),
+            x = sx + 20 + i * bw;
+          for (let s = 0; s < n; s++) X.rect(x, B.y1 - (s + 1) * sh + 2, bw * 0.84, sh - 5);
+        });
+        X.fill();
+        // the SAFETY LINE over the bars (57855)
+        const ty = B.y1 - THR * (B.y1 - B.y0);
+        FR(B.x0, ty - 2, B.x1 - B.x0, 4, A('b'));
+        lbox('SAFETY LINE', sx + 10, ty - 14, 17, 'b', false, 'left', '#000');
+        const nm = ho ? nB : nA;
+        lbox(nm, B.x1, B.y0 - 44, 22, reacq && lt >= tB && !found ? 'r' : 'a', false, 'right', '#000');
+      }
+
+      /* --- the foot: the dish's AZ and EL giant, the phase on a slab --- */
+      {
+        const az = (((d.az % 360) + 360) % 360).toFixed(2),
+          el = d.el.toFixed(2),
+          dk = srch ? 'r' : 'w';
+        for (const [v, [x, y]] of [
+          [az + '°', F.az],
+          [el + '°', F.el],
+        ])
+          T(v, x, y, FB(F.rs / 0.72, 900), A(dk), 'left', 'alphabetic', 0.62);
+        const pi = PH.findIndex(p => lt < p[0]),
+          [, en, jp, k] = PH[pi],
+          tBeg = pi ? PH[pi - 1][0] : 0,
+          fin = pi === PH.length - 1,
+          inv =
+            strobe(lt - tHO, 5, [1, 1, 1, 1, 5], false) ||
+            (reacq && strobe(lt - tB, 5, [1, 1, 1, 1, 4], false)) ||
+            (reacq && strobe(lt - tF, 5, [1, 1, 3], false)),
+          solid = fin ? lt - tBeg > 0.4 || flip(lt - tBeg, 5) : k === 'r' ? flip(lt - tBeg, 5) : !inv,
+          [x, y, sw, sh] = F.sl,
+          c = A(k),
+          ink = solid ? '#000' : c,
+          jf = Math.min(
+            sh * 0.36,
+            fit(jp, z => FM(z), sw - 40, 999)
           ),
-          es = Math.min(bh * 0.2, fit(en, z => FB(z, 900), g.rw - 32, 999, 0.7) * 0.72);
-        FR(rx, g.st, g.rw, bh, sv ? A(k) : '#000');
-        SR(rx + 1.5, g.st + 1.5, g.rw - 3, bh - 3, A(k), 3);
-        TI(jp, rx + 16, g.st + bh * 0.36, FM(js, 900), c, 'left', 'middle');
-        big(en, rx + 16, g.st + bh * 0.84, es, c, 'left', 0.7);
+          ef = Math.min(
+            sh * 0.2,
+            fit(en, z => FB(z / 0.72, 900), sw - 40, 99, 0.8)
+          );
+        FR(x - 6, y - 6, sw + 12, sh + 12, '#000');
+        if (solid) FR(x, y, sw, sh, c);
+        else SR(x + 2, y + 2, sw - 4, sh - 4, c, 4);
+        TI(jp, x + 20, y + sh * 0.12 + jf * 0.88, FM(jf, 900), ink, 'left', 'alphabetic');
+        T(en, x + 20, y + sh - sh * 0.13, FB(ef / 0.72, 900), ink, 'left', 'alphabetic', 0.8);
       }
-      // the target's link margin, warning as it runs out
-      const mg = margin(target(lt).el);
-      if (lk && mg < 3 && flip(lt, 3))
-        lbox(mg < 0 ? 'MARGIN NEGATIVE' : 'MARGIN LOW', nx + nw, ny + nh - 40, 20, mg < 0 ? 'r' : 'b', true, 'right');
-      // the plates, on the original's strobes
-      if (strobe(lt - tHO, 5, [1, 1, 1, 1, 5], false)) plate(g, '衛星切替', `HANDOVER ${nA} > ${nB}`, 'b');
-      if (reacq && strobe(lt - tB, 5, [1, 1, 1, 1, 4], false)) plate(g, '信号喪失', 'SIGNAL LOST', 'r');
-      if (reacq && strobe(lt - tF, 5, [1, 1, 3], false)) plate(g, '再捕捉', 'REACQUIRED', 'b');
-      if (ub > 0.4) plate(g, '回線確立', 'LINK ESTABLISHED', 'g');
       X.restore();
     },
   });
 });
-const LAMPS = [
-  ['CARRIER', '搬送波'],
-  ['BIT SYNC', 'ビット同期'],
-  ['FRAME SYNC', '枠同期'],
-  ['UPLINK', '送信'],
-];
