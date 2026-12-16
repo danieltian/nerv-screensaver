@@ -7,7 +7,7 @@
 // Options: --era tv|eoe|rb (tv)  --t seconds (4)  --size 1280x720  --free x,y,z,yaw,pitch,roll,fov (the free cam)
 //          --seed n (7)  --wid ids  --crt 0  --out dir (shots)  --nogpu  --import scenes/new.js
 //          --t also takes a list: --t 0.5,1,2.25 shoots each time;  --v <variant> pins a scene variant
-//          --ver nerv  the NERV version of a scene that has two (src/ui/version.js) → shots/tv-plugdepth.nerv-t4.png
+//          --ver nerv  the NERV version of a scene that has two (otherwise the original; scenes/registry.js) → shots/tv-plugdepth.nerv-t4.png
 import path from 'node:path';
 import { ROOT, args, launch, serve } from './browser.mjs';
 

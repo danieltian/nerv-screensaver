@@ -240,7 +240,7 @@ vol.addEventListener('input', () => {
 addEventListener('click', e => {
   if (!booted || state.trans || e.button !== 0) return;
   const tg = e.target;
-  if (tg && tg.closest && tg.closest('#hud,#gear,#boot,#fps,#fpsG,#pad,#ver')) return;
+  if (tg && tg.closest && tg.closest('#hud,#gear,#boot,#fps,#fpsG,#pad')) return;
   advance();
   wake();
 });

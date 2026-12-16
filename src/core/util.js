@@ -116,5 +116,5 @@ export function strobe(t, rate, pattern, after = true, loop = false) {
 export function setSeed(n) {
   sd = n >>> 0;
 }
-// the generator's state, to replay the same draws (ui/version.js: a scene's other version rolls what this one did)
+// the generator's state (to compare or replay draws, as the test tools do)
 export const rngState = () => sd;

@@ -1,6 +1,6 @@
 import { state } from './core/state.js';
 import { G, H, RM, W, X, cv, gc, root, zoomed } from './core/canvas.js';
-import { R, chance, clamp, pick, rngState, rr } from './core/util.js';
+import { R, chance, clamp, pick, rr } from './core/util.js';
 import { LS } from './core/storage.js';
 import { A, CEL, E, ERAS, setEra } from './core/era.js';
 import { CJK, FB, FM, T } from './core/type.js';
@@ -14,7 +14,6 @@ import { EVS, loadScene, loaded, makeOf } from './scenes/registry.js';
 import { GL, glDraw, glView } from './render/crt.js';
 import { SCN, goScene, scnI } from './ui/scene-picker.js';
 import { drawStandby } from './ui/standby.js';
-import { verShow } from './ui/version.js';
 
 state.cyc = +LS.get('nerv-cycle', '0') || 0;
 AU.mus = LS.get('nerv-mus', '1') === '1';
@@ -60,7 +59,6 @@ export function startDash() {
   setMood(DASH_MOOD[state.scene.alert]);
   cueScene('dash'); // cuts the last scene's sound with the picture
   if (state.scene.alert === 'alert') sfx('alarm3');
-  verShow();
 }
 // A random pick is made among the scenes whose code has loaded (the rest are still arriving in the background,
 // scenes/registry.js), all equally likely; explicit picks are loaded first by goScene (ui/scene-picker.js).
@@ -75,14 +73,21 @@ export function startEvent(id) {
   }
   shiftEra();
   state.lastEv = e.id;
-  // the version the slider at the foot of the screen picks, where the scene has two (ui/version.js)
-  const rng = rngState(),
-    o = makeOf(e)();
-  state.scene = { type: 'ev', id: e.id, dur: o.dur, draw: o.draw, t0: state.now, snd: o.snd, rng };
+  // where the scene has two versions, either one, at random (scenes/registry.js)
+  const mk = makeOf(e),
+    o = mk();
+  state.scene = {
+    type: 'ev',
+    id: e.id,
+    ver: e.alt && mk === e.alt.make ? 'nerv' : 'orig',
+    dur: o.dur,
+    draw: o.draw,
+    t0: state.now,
+    snd: o.snd,
+  };
   applyDur(state.scene);
   cueScene(e.id, o.snd);
   setMood(e.mood);
-  verShow();
 }
 export function advance() {
   const id = SCN[scnI][0];

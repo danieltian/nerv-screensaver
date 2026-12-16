@@ -902,98 +902,6 @@ body.nogear #gear {
 #sceneToast.on {
   opacity: 1;
 }
-/* the version slider (src/ui/version.js): ORIGINAL or NERV, bottom centre, only on scenes that have both; the scene
-   toast moves up above it */
-body.ver #sceneToast {
-  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
-}
-#ver {
-  position: fixed;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: stretch;
-  border: 2px solid var(--c);
-  background: rgba(0, 0, 0, 0.88);
-  z-index: 6;
-  -webkit-tap-highlight-color: transparent;
-}
-#ver[hidden] {
-  display: none;
-}
-#ver button {
-  margin: 0;
-  border: 0;
-  background: transparent;
-  color: var(--c);
-  font:
-    700 16px/1 'Archivo Narrow',
-    'Arial Narrow',
-    sans-serif;
-  letter-spacing: 0.1em;
-  cursor: pointer;
-}
-#verO,
-#verN {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 9px 14px;
-  opacity: 0.45;
-}
-#ver b {
-  font:
-    900 15px/1 'Noto Serif JP',
-    serif;
-  letter-spacing: 0;
-}
-#ver[data-v='orig'] #verO,
-#ver[data-v='nerv'] #verN {
-  opacity: 1;
-  background: var(--c);
-  color: #000;
-}
-#verSw {
-  position: relative;
-  width: 64px;
-  padding: 0;
-  border-left: 2px solid var(--c) !important;
-  border-right: 2px solid var(--c) !important;
-}
-#verSw::before {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  top: 50%;
-  height: 2px;
-  background: var(--c);
-}
-#verSw .kn {
-  position: absolute;
-  top: 50%;
-  left: 8px;
-  width: 18px;
-  height: 22px;
-  margin-top: -11px;
-  background: var(--c);
-  transition: left 0.12s steps(3);
-}
-#verSw[aria-checked='true'] .kn {
-  left: 34px;
-}
-#ver button:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: -4px;
-}
-/* with the free cam's touch pad along the foot of the screen, the slider sits at the top */
-@media (hover: none) and (pointer: coarse) {
-  body.free #ver {
-    bottom: auto;
-    top: calc(14px + env(safe-area-inset-top, 0px));
-  }
-}
 /* the launch screen: drawn on the canvas by src/ui/standby.js (the owner's pick, "console"); #boot is a clear
    full-screen layer holding its two controls, transparent buttons laid over their drawn plates, and visually
    hidden text for screen readers */
@@ -1394,7 +1302,6 @@ body.capture #fps,
 body.capture #fpsG,
 body.capture #hud,
 body.capture #toast,
-body.capture #sceneToast,
-body.capture #ver {
+body.capture #sceneToast {
   display: none !important;
 }

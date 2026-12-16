@@ -1,11 +1,12 @@
 // Settles the two versions of the original scenes (owner, 2026-12-12): each such scene has its original,
-// src/scenes/<id>.js, and a NERV version, src/scenes/<id>.nerv.js, and the slider at the foot of the screen
-// (src/ui/version.js) picks which one plays. Once the owner has chosen, this keeps one and deletes the other:
+// src/scenes/<id>.js, and a NERV version, src/scenes/<id>.nerv.js; since 2026-12-15 either plays, at random, each
+// time the scene starts (src/scenes/registry.js makeOf). Once the owner has chosen, this keeps one and deletes the
+// other:
 //   node tools/keep-version.mjs nerv plugdepth,radar   → the NERV version becomes src/scenes/<id>.js (EVN → EV)
 //   node tools/keep-version.mjs orig cardio            → src/scenes/<id>.nerv.js is deleted
 //   node tools/keep-version.mjs --list                 → the scenes that still have two versions
-// then rewrites src/scenes/index.js (tools/scene-list.mjs). A scene with one version left loses the slider; with
-// none left anywhere the slider never shows, and src/ui/version.js, EVN() and VER can go.
+// then rewrites src/scenes/index.js (tools/scene-list.mjs). A scene with one version left always plays it; with none
+// left anywhere, EVN(), VER, makeIcon and the version pick in makeOf can go.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';

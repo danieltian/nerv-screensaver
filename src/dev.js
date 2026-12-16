@@ -9,8 +9,9 @@
 //                        + up, out from the screen), its heading and roll in degrees and its lens (ui/freecam.js)
 //   ?seed=123            repeatable randomness
 //   ?v=error             pin a scene variant (scenes with variants read it themselves)
-//   ?ver=nerv|orig       which version plays where a scene has two (ui/version.js; not saved). The stress and perf
-//                        runs draw both versions of every such scene whatever it says.
+//   ?ver=nerv|orig       which version plays where a scene has two (scenes/registry.js). Without it, a capture
+//                        that names a ?scene= plays the original; otherwise either, at random, as in the show. The
+//                        stress and perf runs draw both versions of every such scene whatever it says.
 //   ?wid=hex,osc,route   monitor wall whose panels use these widgets, in order (repeats if needed)
 //   ?crt=0               no CRT pass
 //   ?view=0              the canvas holds the whole screen even in a close-up (render/crt.js GL.whole), to compare
@@ -35,7 +36,6 @@ import { makeDash, makePanel } from './dash/layout.js';
 import { drawDash } from './dash/chrome.js';
 import { EVS, VER, loadAll } from './scenes/registry.js';
 import { GL } from './render/crt.js';
-import { setVer } from './ui/version.js';
 import { applyDur, startEvent } from './app.js';
 
 const STEP = 1 / 30;
@@ -79,6 +79,7 @@ function forceWidgets(ids) {
 }
 
 function stress(only) {
+  const pin0 = VER.pin;
   const want = id => !only || only.includes(id);
   const errs = [];
   let n = 0;
@@ -101,7 +102,7 @@ function stress(only) {
         // both versions where the scene has two (scenes/registry.js)
         for (const v of EVS[id].alt ? ['orig', 'nerv'] : ['orig'])
           try {
-            VER.v = v;
+            VER.pin = v;
             startEvent(id);
             for (let lt = 0; lt < state.scene.dur + 0.5; lt += 0.1) {
               state.now += 0.1;
@@ -111,7 +112,7 @@ function stress(only) {
           } catch (e) {
             errs.push(`${era}/${id}${v === 'nerv' ? '.nerv' : ''}@${w}x${h}: ${e.message}`);
           }
-        VER.v = 'orig';
+        VER.pin = pin0;
       }
       for (let rep = 0; rep < (only ? 0 : 4); rep++) {
         try {
@@ -165,7 +166,8 @@ function stress(only) {
 }
 
 function perf() {
-  const rows = [];
+  const rows = [],
+    pin0 = VER.pin;
   for (const [id, v] of Object.keys(EVS).flatMap(id =>
     EVS[id].alt
       ? [
@@ -174,7 +176,7 @@ function perf() {
         ]
       : [[id, 'orig']]
   )) {
-    VER.v = v;
+    VER.pin = v;
     const t0 = performance.now();
     startEvent(id);
     const make = performance.now() - t0;
@@ -196,7 +198,7 @@ function perf() {
     }
     rows.push([id + (v === 'nerv' ? '.nerv' : ''), make, tot / 140, mx]);
   }
-  VER.v = 'orig';
+  VER.pin = pin0;
   rows.sort((a, b) => b[2] - a[2]);
   state.scene = makeDash();
   state.scene.t0 = state.now;
@@ -363,7 +365,8 @@ export async function setup(q) {
     GL.on = false;
     document.body.classList.remove('gl');
   }
-  if (q.has('ver')) setVer(q.get('ver'), false);
+  const ver = q.get('ver');
+  VER.pin = ver === 'orig' || ver === 'nerv' ? ver : q.has('scene') ? 'orig' : null;
   if (q.get('stress') === '1') return stress(q.has('only') ? q.get('only').split(',') : null);
   if (q.get('audiotest') === '1') return audioTest();
   if (q.get('perf') === '1') return perf();

@@ -110,7 +110,7 @@ Every full-screen scene, its file, its mood (the music's level under it, and unt
 
 ## NERV versions (2026-12-12)
 
-Every original scene (`plugdepth` and everything after it in the picker) also has a NERV version, `src/scenes/<id>.nerv.js`, redrawn in the 1995 monitors' language (DECISIONS.md §13, VISUALS.md → *The NERV versions*). The slider at the foot of the screen picks which plays; `?ver=nerv` / `tools/shoot.mjs --ver nerv` capture them. Each keeps its original's timeline, variants (`?v=`) and sounds, and rolls the same random draws, so both versions show the same run. Stills are `videoframe_<n>.png` in the reference folder's `screenshots\`. The 25 marked in DECISIONS.md §15 were redesigned on 2026-12-15 after the owner's review. Sixteen of those were redrawn again the same day (§16): each now an instrument display the operators read, not a picture of the thing.
+Every original scene (`plugdepth` and everything after it in the picker) also has a NERV version, `src/scenes/<id>.nerv.js`, redrawn in the 1995 monitors' language (DECISIONS.md §13, VISUALS.md → *The NERV versions*). Since 2026-12-15 either plays, at random, each time the scene starts (DECISIONS.md §17); `?ver=nerv` / `tools/shoot.mjs --ver nerv` capture the NERV version. Each keeps its original's timeline, variants (`?v=`) and sounds, and rolls the same random draws, so both versions show the same run. Stills are `videoframe_<n>.png` in the reference folder's `screenshots\`. The 25 marked in DECISIONS.md §15 were redesigned on 2026-12-15 after the owner's review. Sixteen of those were redrawn again the same day (§16): each now an instrument display the operators read, not a picture of the thing.
 
 | id | device | stills | what it shows |
 |---|---|---|---|

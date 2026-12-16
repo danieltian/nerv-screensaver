@@ -3,7 +3,7 @@
    bar at the foot of the launch screen names the one showing, with buttons to step through them, for the owner to
    choose. To keep some and delete the rest: node tools/keep-launch.mjs <ids> (it also turns PICKER off; --list
    shows what is left). This file is rewritten by that tool: keep one entry per line. */
-export const PICKER = true;
+export const PICKER = false;
 export const LAUNCHES = [
   ['signon', 'SIGN-ON', () => import('./signon.js')],
   ['emergency', 'EMERGENCY BAND', () => import('./emergency.js')],
