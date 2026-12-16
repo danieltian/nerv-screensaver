@@ -185,7 +185,7 @@ The original scenes (`plugdepth` and every scene after it in the picker) each ha
 
 ## Testing
 
-All tools start the static server on a free port and drive headless Edge or Chrome over the DevTools protocol. They need Node 22+ and no npm packages; `BROWSER=` overrides the browser path.
+All tools start the static server on a free port and drive headless Edge or Chrome over the DevTools protocol. They need Node 22+ and no npm packages; `BROWSER=` overrides the browser path. Each browser runs on a throwaway profile (`nerv-browser-*` in the temp folder, about 27 MB). `tools/browser.mjs` ends the browser and every process still using that profile (Edge's crash reporter outlives the browser), then deletes the profile. It does this when the page closes and again when the tool exits, even after an error or Ctrl+C. Profiles more than a day old, left by a run that was killed outright, are swept at the next launch. Until 2026-12-14 the profiles weren't removed: 4,173 had piled up, about 130 GB.
 
 | command | what it does |
 |---|---|
